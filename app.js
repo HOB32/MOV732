@@ -44,7 +44,7 @@ const listLabel = (t) =>
   icon(has(t) ? "check" : "plus") + (has(t) ? "In My List" : "My List");
 const playable = (t) => t.stream || t.episodes;
 const actions = (t) =>
-  `<div class="actions"><button class="primary" data-${playable(t) ? "play" : "trailer"}="${t.id}">${icon("play", 19)} ${playable(t) ? (series(t) ? "Play Series" : "Play Movie") : t.full ? "Play Film" : "Watch Trailer"}</button><button class="secondary" data-save="${t.id}">${listLabel(t)}</button></div>`;
+  `<div class="actions"><button class="primary" data-${playable(t) ? "play" : t.full ? "trailer" : "embed"}="${t.id}">${icon("play", 19)} ${playable(t) ? (series(t) ? "Play Series" : "Play Movie") : t.full ? "Play Film" : series(t) ? "Watch Series" : "Watch Movie"}</button><button class="secondary" data-save="${t.id}">${listLabel(t)}</button></div>`;
 const features = catalog.slice(0, 5);
 function feature() {
   const t = features[slide];
@@ -181,11 +181,21 @@ function details(t) {
     `<div class="art" style="background-image:linear-gradient(transparent 55%,#18191e),url('${t.back || t.poster}')"></div><div class="body"><h2>${esc(t.title)}</h2>${meta(t)}<p>${esc(t.summary)}</p>${actions(t)}<h3>Where to watch · ${esc(region)}</h3><div id="services"></div>${external("https://www.themoviedb.org/" + path(t) + "/watch?locale=" + region, "See watch options")}<small>Availability by JustWatch. A subscription or rental may be required.</small></div>`,
   );
   addFilePicker(t);
+  const alternate = document.createElement("button");
+  alternate.className = "files";
+  if (playable(t) || t.full) {
+    alternate.dataset.embed = t.id;
+    alternate.textContent = "Try 2Embed";
+  } else {
+    alternate.dataset.trailer = t.id;
+    alternate.textContent = "Watch Trailer";
+  }
+  modal.querySelector(".local").prepend(alternate);
   if (playable(t)) {
     modal.querySelector("h3").textContent = series(t)
       ? "30 episodes · 2 seasons"
       : "Full movie";
-    modal.querySelector("small").textContent =
+    modal.querySelector(".body > small").textContent =
       "Public domain selection from Internet Archive.";
     modal.querySelector("a").remove();
     return;
@@ -193,7 +203,7 @@ function details(t) {
   if (t.full) {
     modal.querySelector("h3").textContent = "Blender open film";
     modal.querySelector("a").remove();
-    modal.querySelector("small").textContent =
+    modal.querySelector(".body > small").textContent =
       "Watch the complete short film for free on YouTube.";
     return;
   }
@@ -205,6 +215,147 @@ function details(t) {
         .join("");
   });
 }
+function embedPlayer(t) {
+  const tv = series(t),
+    id = tv ? t.id.slice(1) : t.id;
+  if (!/^\d+$/.test(id)) return;
+  const root = "https://www.2embed.cc/";
+  const pref = "vanta:last:" + t.id + ":2embed";
+  const [savedSeason, savedEpisode] = (readPref(pref) || "1:1")
+    .split(":")
+    .map(Number);
+  openDialog(`<article class="cinema embed">
+ <div class="filmhead"><button data-detail="${t.id}">${icon("left", 16)} Details</button><h2>${esc(t.title)}</h2></div>
+ <div id="screen"><p>Loading player…</p></div>
+ ${tv ? '<div class="selectors"><select id="season" aria-label="Season" disabled><option>Loading seasons…</option></select><select id="episode" aria-label="Episode" disabled><option>Loading episodes…</option></select></div>' : ""}
+ <div class="transport"><button id="retry">Reload player</button>${tv ? '<button id="full">All seasons</button><button class="primary" id="next" disabled>Next episode ›</button>' : ""}</div>
+ <small id="embedNote">2Embed may show ads or open pop-ups. Use Details for other viewing options. <a id="directEmbed" target="_blank" rel="noopener noreferrer">Open on 2Embed ↗</a></small>
+ </article>`);
+  const screen = $("#screen"),
+    season = $("#season"),
+    episode = $("#episode"),
+    next = $("#next"),
+    full = $("#full");
+  let version = 0,
+    mode = "episode",
+    seasons = [],
+    episodes = [],
+    route = "";
+  function show(src) {
+    if (!screen.isConnected || !modal.open) return;
+    route = src;
+    $("#directEmbed").href = root + src;
+    const iframe = document.createElement("iframe");
+    iframe.title = t.title + " · 2Embed";
+    iframe.allow =
+      "autoplay; fullscreen; picture-in-picture; encrypted-media; camera 'none'; microphone 'none'; geolocation 'none'; payment 'none'; usb 'none'; clipboard-read 'none'; clipboard-write 'none'";
+    iframe.allowFullscreen = true;
+    iframe.referrerPolicy = "strict-origin";
+
+    iframe.src = root + src;
+    screen.replaceChildren(iframe);
+  }
+  $("#retry").onclick = () => {
+    if (route) show(route);
+    else embedPlayer(t);
+  };
+  if (!tv) {
+    show("embed/" + id);
+    return;
+  }
+  const options = (items, label) =>
+    items
+      .map(
+        (x) =>
+          `<option value="${x.number}">${label} ${x.number}${label === "E" && x.name ? " · " + esc(x.name) : ""}</option>`,
+      )
+      .join("");
+  function play() {
+    mode = "episode";
+    const s = Number(season.value),
+      e = Number(episode.value);
+    if (!s || !e) return;
+    writePref(pref, s + ":" + e);
+    full.textContent = "All seasons";
+    next.disabled =
+      episode.selectedIndex === episodes.length - 1 &&
+      season.selectedIndex === seasons.length - 1;
+    show("embedtv/" + id + "&s=" + s + "&e=" + e);
+  }
+  function all() {
+    mode = "all";
+    next.disabled = true;
+    full.textContent = episodes.length ? "Single episode" : "Retry menus";
+    show("embedtvfull/" + id);
+  }
+  async function loadSeason(preferred = 1) {
+    const v = ++version,
+      s = Number(season.value);
+    next.disabled = true;
+    episode.disabled = true;
+    full.disabled = true;
+    episode.innerHTML = "<option>Loading episodes…</option>";
+    screen.innerHTML = "<p>Loading episodes…</p>";
+    route = "";
+    $("#directEmbed").removeAttribute("href");
+    const data = await api("show/" + id + "/" + s);
+    if (v !== version || !screen.isConnected) return;
+    const count = seasons[season.selectedIndex].count;
+    episodes = data?.length
+      ? data
+      : Array.from({ length: Math.min(count, 5000) }, (_, i) => ({
+          number: i + 1,
+        }));
+    full.disabled = false;
+    if (!episodes.length) {
+      episode.innerHTML = "<option>No episode list</option>";
+      all();
+      return;
+    }
+    episode.innerHTML = options(episodes, "E");
+    episode.disabled = false;
+    if (episodes.some((x) => x.number === preferred))
+      episode.value = String(preferred);
+    play();
+  }
+  full.onclick = () => {
+    if (mode !== "all") {
+      version++;
+      all();
+    } else if (episodes.length) play();
+    else embedPlayer(t);
+  };
+  next.onclick = () => {
+    if (episode.selectedIndex + 1 < episodes.length) {
+      episode.selectedIndex++;
+      play();
+    } else if (season.selectedIndex + 1 < seasons.length) {
+      season.selectedIndex++;
+      loadSeason();
+    }
+  };
+  episode.onchange = play;
+  season.onchange = () => loadSeason();
+  full.disabled = true;
+  api("show/" + id).then((data) => {
+    if (!screen.isConnected) return;
+    if (!data?.length) {
+      season.innerHTML = "<option>All seasons</option>";
+      episode.innerHTML = "<option>Choose in player</option>";
+      full.disabled = false;
+      all();
+      return;
+    }
+    seasons = data;
+    season.innerHTML = options(seasons, "Season");
+    season.disabled = false;
+    if (seasons.some((x) => x.number === savedSeason)) {
+      season.value = String(savedSeason);
+      loadSeason(savedEpisode);
+    } else loadSeason();
+  });
+}
+
 async function trailer(t) {
   const link =
     "https://www.youtube.com/results?search_query=" +
@@ -279,6 +430,7 @@ document.addEventListener("click", (e) => {
   }
   if (d.detail) details(titles.get(d.detail));
   if (d.play) playTitle(titles.get(d.play));
+  if (d.embed) embedPlayer(titles.get(d.embed));
   if (d.trailer) trailer(titles.get(d.trailer));
   if (d.save) {
     const t = titles.get(d.save);

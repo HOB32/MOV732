@@ -41,3 +41,10 @@ The bundled Supabase JavaScript SDK is version 2.121.0. The public browser confi
 ## Source control
 
 The repository tracks source files, the local catalog, static assets and the SQL migration. The downloadable ZIP and local environment files are ignored. Use Git commits and pushes to save further edits. Running the preview locally does not publish a public website.
+## 2Embed playback
+
+Select Watch Movie or Watch Series to load the third-party player. The standard cross-origin iframe is created only on request. It may show ads or open pop-ups. Use Details for trailers, local files and provider listings. Archive and Blender titles retain their original players, with Try 2Embed as an alternative.
+
+WeeMovies uses numeric TMDB IDs with the 2Embed movie, TV episode and full-series embeds. The Node server requests TV and season metadata from the 2Embed JSON API, falling back to TMDB when configured. Only the public title ID and season are sent to the 2Embed API. Without season metadata, use the full-series player. The regular catalog, search and trends remain powered by TMDB.
+
+The season and episode menus remember your last selection. Exact playback time and automatic episode changes inside the third-party player are controlled by the provider. Source availability varies by title, browser and region.

@@ -1004,3 +1004,60 @@ dialog {
     gap: 12px;
   }
 }
+
+.local {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 20px;
+}
+.local small {
+  flex-basis: 100%;
+}
+.embed #screen {
+  aspect-ratio: 16/9;
+  background: #000;
+  border-radius: 10px;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  max-height: 56dvh;
+  margin: auto;
+}
+.embed iframe {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  aspect-ratio: auto;
+}
+.embed .transport {
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.embed .transport button {
+  font-size: 14px;
+}
+.embed small {
+  white-space: normal;
+  line-height: 1.5;
+}
+@media (max-width: 520px) {
+  .embed .transport button {
+    font-size: 12px;
+  }
+  .embed .transport {
+    gap: 8px;
+  }
+  .embed #next {
+    padding: 0 9px;
+    height: 36px;
+  }
+}
+#directEmbed {
+  color: white;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  margin-left: 4px;
+}
+#directEmbed:not([href]) {
+  display: none;
+}
