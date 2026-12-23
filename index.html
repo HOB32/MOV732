@@ -2,7 +2,10 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
+    />
     <meta name="theme-color" content="#09090b" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="WeeMovies" />
@@ -17,7 +20,7 @@
       <button class="brand" data-page="Home">
         <img src="assets/wee.svg" alt="" />WeeMovies
       </button>
-      <nav></nav>
+      <nav aria-label="Main navigation"></nav>
       <div class="tools">
         <button id="install" aria-label="Get the app" title="Get the app">
           <svg
@@ -36,19 +39,17 @@
           ><span>Get app</span></button
         ><button id="search" aria-label="Search"></button
         ><button id="profile" aria-label="Profile and viewing region">
-          <svg viewBox="0 0 36 36" width="36">
-            <rect width="36" height="36" rx="9" fill="#e50914" />
-            <g fill="white">
-              <circle cx="11" cy="14" r="2" />
-              <circle cx="25" cy="14" r="2" />
-            </g>
-            <path
-              d="M11 22 Q18 29 26 21"
-              fill="none"
-              stroke="white"
-              stroke-width="2.2"
-              stroke-linecap="round"
-            />
+          <svg
+            viewBox="0 0 24 24"
+            width="23"
+            height="23"
+            stroke="currentColor"
+            stroke-width="1.65"
+            stroke-linecap="round"
+            fill="none"
+          >
+            <circle cx="12" cy="8" r="4" />
+            <path d="M4 21a8 7 0 0 1 16 0" />
           </svg>
         </button>
       </div>
