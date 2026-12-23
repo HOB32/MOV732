@@ -34,58 +34,16 @@ const genres = {
   10767: "Talk",
   10768: "War & Politics",
 };
-// 2Embed receives only numeric title and season IDs, never the TMDB credential.
-async function showMenu(id, season) {
-  const isSeason = season !== undefined;
-  const field = isSeason ? "episodes" : "seasons";
-  const number = isSeason ? "episode_number" : "season_number";
-  const url = new URL("https://api.2embed.cc/" + (isSeason ? "season" : "tv"));
-  url.searchParams.set("tmdb_id", id);
-  if (isSeason) url.searchParams.set("season", season);
-  const sources = [[url, {}]];
-  if (key || token) {
-    const fallback = new URL(
-      "https://api.themoviedb.org/3/tv/" +
-        id +
-        (isSeason ? "/season/" + season : ""),
-    );
-    if (!token) fallback.searchParams.set("api_key", key);
-    sources.push([fallback, token ? { Authorization: "Bearer " + token } : {}]);
-  }
-  for (const [target, headers] of sources) {
-    try {
-      const response = await fetch(target, {
-        headers,
-        signal: AbortSignal.timeout(3400),
-        redirect: "error",
-      });
-      if (!response.ok) continue;
-      const details = await response.json();
-      const items = details[field]
-        ?.filter((x) => Number.isSafeInteger(x[number]) && x[number] > 0)
-        .map((x) => ({
-          number: x[number],
-          name: String(x.name || ""),
-          count: Number(x.episode_count) || 0,
-        }))
-        .sort((a, b) => a.number - b.number);
-      if (items?.length) return items;
-    } catch {
-      /* Use the next metadata source. */
-    }
-  }
-  return [];
-}
-
 async function api(url) {
   const show = url.pathname.match(/^\/api\/show\/(\d{1,10})(?:\/(\d{1,5}))?$/);
-  if (show) return showMenu(show[1], show[2]);
+
   if (!key && !token) return null;
   const method = url.pathname.slice(5),
     params = new URLSearchParams({ language: "en-US", include_adult: "false" });
   let route;
   const match = method.match(/^(video|providers)\/(movie|tv)\/(\d+)$/);
-  if (method === "search") {
+  if (show) route = "tv/" + show[1] + (show[2] ? "/season/" + show[2] : "");
+  else if (method === "search") {
     params.set("query", (url.searchParams.get("q") || "").slice(0, 150));
     route = "search/multi";
   } else if (method === "trending") route = "trending/all/week";
@@ -106,7 +64,20 @@ async function api(url) {
     },
   );
   if (!response.ok) throw Error();
-  const { results } = await response.json();
+  const data = await response.json();
+  if (show) {
+    const field = show[2] ? "episodes" : "seasons",
+      key = show[2] ? "episode_number" : "season_number";
+    return (data[field] || [])
+      .filter((x) => Number.isSafeInteger(x[key]) && x[key] > 0)
+      .map((x) => ({
+        number: x[key],
+        name: String(x.name || ""),
+        count: Number(x.episode_count) || 0,
+      }))
+      .sort((a, b) => a.number - b.number);
+  }
+  const { results } = data;
   if (match) {
     if (match[1] === "video") {
       const videos = results.filter(
@@ -183,5 +154,5 @@ const server = http.createServer(async (req, res) => {
   }
 });
 server.listen(Number(process.env.PORT || 3030), "127.0.0.1", () =>
-  console.log("Vanta running at http://127.0.0.1:" + server.address().port),
+  console.log("WeeMovies running at http://127.0.0.1:" + server.address().port),
 );

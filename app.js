@@ -185,7 +185,7 @@ function details(t) {
   alternate.className = "files";
   if (playable(t) || t.full) {
     alternate.dataset.embed = t.id;
-    alternate.textContent = "Try 2Embed";
+    alternate.textContent = "Try Vidzee";
   } else {
     alternate.dataset.trailer = t.id;
     alternate.textContent = "Watch Trailer";
@@ -218,98 +218,131 @@ function details(t) {
 function embedPlayer(t) {
   const tv = series(t),
     id = tv ? t.id.slice(1) : t.id;
-  if (!/^\d+$/.test(id)) return;
-  const root = "https://www.2embed.cc/";
-  const pref = "vanta:last:" + t.id + ":2embed";
-  const [savedSeason, savedEpisode] = (readPref(pref) || "1:1")
+  if (!/^[1-9]\d*$/.test(id)) return;
+  const origin = "https://vidzee.site";
+  const pref = "vanta:last:" + t.id + ":episode";
+  const [initialSeason, initialEpisode] = (readPref(pref) || "1:1")
     .split(":")
-    .map(Number);
+    .map((n) => (Number.isInteger(+n) && +n > 0 && +n <= 99999 ? +n : 1));
   openDialog(`<article class="cinema embed">
  <div class="filmhead"><button data-detail="${t.id}">${icon("left", 16)} Details</button><h2>${esc(t.title)}</h2></div>
  <div id="screen"><p>Loading player…</p></div>
  ${tv ? '<div class="selectors"><select id="season" aria-label="Season" disabled><option>Loading seasons…</option></select><select id="episode" aria-label="Episode" disabled><option>Loading episodes…</option></select></div>' : ""}
- <div class="transport"><button id="retry">Reload player</button>${tv ? '<button id="full">All seasons</button><button class="primary" id="next" disabled>Next episode ›</button>' : ""}</div>
- <small id="embedNote">2Embed may show ads or open pop-ups. Use Details for other viewing options. <a id="directEmbed" target="_blank" rel="noopener noreferrer">Open on 2Embed ↗</a></small>
+ <div class="transport"><button id="retry">Reload player</button><span id="embedNote" role="status">Vidzee</span>${tv ? '<button class="primary" id="next" disabled>Next episode ›</button>' : ""}</div>
  </article>`);
   const screen = $("#screen"),
-    season = $("#season"),
+    note = $("#embedNote"),
+    next = $("#next");
+  let season = $("#season"),
     episode = $("#episode"),
-    next = $("#next"),
-    full = $("#full");
-  let version = 0,
-    mode = "episode",
-    seasons = [],
-    episodes = [],
-    route = "";
-  function show(src) {
-    if (!screen.isConnected || !modal.open) return;
-    route = src;
-    $("#directEmbed").href = root + src;
-    const iframe = document.createElement("iframe");
-    iframe.title = t.title + " · 2Embed";
-    iframe.allow =
-      "autoplay; fullscreen; picture-in-picture; encrypted-media; camera 'none'; microphone 'none'; geolocation 'none'; payment 'none'; usb 'none'; clipboard-read 'none'; clipboard-write 'none'";
-    iframe.allowFullscreen = true;
-    iframe.referrerPolicy = "strict-origin";
-
-    iframe.src = root + src;
-    screen.replaceChildren(iframe);
+    version = 0,
+    frame = null,
+    current = "",
+    manual = false;
+  function message(e) {
+    if (!frame || e.source !== frame.contentWindow || e.origin !== origin)
+      return;
+    switch (e.data?.type) {
+      case "vidzee:play":
+        note.textContent = "Playing";
+        break;
+      case "vidzee:pause":
+        note.textContent = "Paused";
+        break;
+      case "vidzee:ended":
+        note.textContent = "Finished";
+        if (next && !next.disabled && !manual) next.click();
+        break;
+    }
   }
-  $("#retry").onclick = () => {
-    if (route) show(route);
-    else embedPlayer(t);
+  window.addEventListener("message", message);
+  disposePlayer = () => {
+    version++;
+    window.removeEventListener("message", message);
+    frame?.remove();
+    frame = null;
   };
+  function show(path) {
+    current = path;
+    const url = new URL("/embed/" + path, origin);
+    url.search = new URLSearchParams({
+      autoplay: "true",
+      theme: "e50914",
+      color: "e50914",
+      showRelated: "false",
+    });
+    frame = document.createElement("iframe");
+    frame.title = t.title + " · Vidzee";
+    frame.allow =
+      "autoplay; fullscreen; picture-in-picture; encrypted-media; camera 'none'; microphone 'none'; geolocation 'none'; payment 'none'; clipboard-read 'none'; clipboard-write 'none'";
+    frame.allowFullscreen = true;
+    frame.referrerPolicy = "strict-origin";
+    frame.setAttribute(
+      "sandbox",
+      "allow-scripts allow-same-origin allow-presentation",
+    );
+    frame.src = url.href;
+    note.textContent = "Vidzee";
+    screen.replaceChildren(frame);
+  }
+  $("#retry").onclick = () => (current ? show(current) : embedPlayer(t));
   if (!tv) {
-    show("embed/" + id);
+    show("movie/" + id);
     return;
   }
-  const options = (items, label) =>
-    items
+  function options(items, label) {
+    return items
       .map(
         (x) =>
           `<option value="${x.number}">${label} ${x.number}${label === "E" && x.name ? " · " + esc(x.name) : ""}</option>`,
       )
       .join("");
+  }
   function play() {
-    mode = "episode";
     const s = Number(season.value),
       e = Number(episode.value);
-    if (!s || !e) return;
+    if (![s, e].every((n) => Number.isInteger(n) && n >= 1 && n <= 99999))
+      return;
     writePref(pref, s + ":" + e);
-    full.textContent = "All seasons";
-    next.disabled =
-      episode.selectedIndex === episodes.length - 1 &&
-      season.selectedIndex === seasons.length - 1;
-    show("embedtv/" + id + "&s=" + s + "&e=" + e);
+    next.disabled = manual
+      ? e >= 99999
+      : episode.selectedIndex === episode.length - 1 &&
+        season.selectedIndex === season.length - 1;
+    show("tv/" + id + "/" + s + "/" + e);
   }
-  function all() {
-    mode = "all";
-    next.disabled = true;
-    full.textContent = episodes.length ? "Single episode" : "Retry menus";
-    show("embedtvfull/" + id);
+  function manualMenu(s, e) {
+    manual = true;
+    $(".embed .selectors").innerHTML =
+      `<label>Season <input id="season" type="number" min="1" max="99999" required value="${s}"></label><label>Episode <input id="episode" type="number" min="1" max="99999" required value="${e}"></label>`;
+    season = $("#season");
+    episode = $("#episode");
+    season.onchange = () => {
+      episode.value = 1;
+      play();
+    };
+    episode.onchange = play;
+    play();
   }
+  let seasons = [];
   async function loadSeason(preferred = 1) {
     const v = ++version,
       s = Number(season.value);
     next.disabled = true;
     episode.disabled = true;
-    full.disabled = true;
+    current = "";
+    frame = null;
     episode.innerHTML = "<option>Loading episodes…</option>";
     screen.innerHTML = "<p>Loading episodes…</p>";
-    route = "";
-    $("#directEmbed").removeAttribute("href");
     const data = await api("show/" + id + "/" + s);
     if (v !== version || !screen.isConnected) return;
     const count = seasons[season.selectedIndex].count;
-    episodes = data?.length
+    const episodes = data?.length
       ? data
       : Array.from({ length: Math.min(count, 5000) }, (_, i) => ({
           number: i + 1,
         }));
-    full.disabled = false;
     if (!episodes.length) {
-      episode.innerHTML = "<option>No episode list</option>";
-      all();
+      manualMenu(s, preferred);
       return;
     }
     episode.innerHTML = options(episodes, "E");
@@ -318,40 +351,32 @@ function embedPlayer(t) {
       episode.value = String(preferred);
     play();
   }
-  full.onclick = () => {
-    if (mode !== "all") {
-      version++;
-      all();
-    } else if (episodes.length) play();
-    else embedPlayer(t);
-  };
   next.onclick = () => {
-    if (episode.selectedIndex + 1 < episodes.length) {
+    if (manual) {
+      episode.stepUp();
+      play();
+    } else if (episode.selectedIndex + 1 < episode.length) {
       episode.selectedIndex++;
       play();
-    } else if (season.selectedIndex + 1 < seasons.length) {
+    } else if (season.selectedIndex + 1 < season.length) {
       season.selectedIndex++;
       loadSeason();
     }
   };
   episode.onchange = play;
   season.onchange = () => loadSeason();
-  full.disabled = true;
   api("show/" + id).then((data) => {
     if (!screen.isConnected) return;
     if (!data?.length) {
-      season.innerHTML = "<option>All seasons</option>";
-      episode.innerHTML = "<option>Choose in player</option>";
-      full.disabled = false;
-      all();
+      manualMenu(initialSeason, initialEpisode);
       return;
     }
     seasons = data;
     season.innerHTML = options(seasons, "Season");
     season.disabled = false;
-    if (seasons.some((x) => x.number === savedSeason)) {
-      season.value = String(savedSeason);
-      loadSeason(savedEpisode);
+    if (seasons.some((x) => x.number === initialSeason)) {
+      season.value = String(initialSeason);
+      loadSeason(initialEpisode);
     } else loadSeason();
   });
 }

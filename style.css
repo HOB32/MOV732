@@ -1052,12 +1052,20 @@ dialog {
     height: 36px;
   }
 }
-#directEmbed {
-  color: white;
-  text-decoration: underline;
-  text-underline-offset: 3px;
-  margin-left: 4px;
+
+#embedNote {
+  font-size: 13px;
+  color: #bbb;
 }
-#directEmbed:not([href]) {
-  display: none;
+.embed .selectors label {
+  margin: 0;
+}
+.embed input {
+  background: #24252a;
+  width: 6em;
+  padding: 8px;
+  border-radius: 6px;
+}
+.embed input:invalid {
+  outline: 2px solid var(--red);
 }
