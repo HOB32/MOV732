@@ -6,7 +6,7 @@
 
 Android phones and Android TV share one signed WebView APK. See android/README.md for building. Use Safari’s Add to Home Screen on iOS or install the web app in Chrome or Edge on desktop. Web use on other TV platforms requires a compatible browser. Poster badges show original language and first release year. Arrow keys support browsing. Lite mode disables motion, blur and unnecessary transitions on limited hardware.
 
-The gh-pages branch contains only the static site. Its searchable 156-title snapshot includes season counts. The live TMDB secret stays with the local server. Service worker caching covers the app shell and local art. Streaming, accounts and external artwork require internet access. Bump the shell cache version when publishing shell changes.
+The gh-pages branch contains only the static site. Live requests use the Supabase catalog function, with a cached 156-title catalog and saved category lists available as fallback. TMDB credentials are kept in Supabase Vault and in the local server environment. Service worker caching covers the app shell and local art. Streaming, accounts and external artwork require internet access. Bump the shell cache version when publishing shell changes.
 
 ## Desktop server
 
@@ -18,7 +18,7 @@ For embedded players and optional live TMDB data, run `node server.js` in this f
 
 Create a file named `.env` beside server.js with a single line such as `TMDB_READ_TOKEN=your_token_here`. Use your API Read Access Token from https://www.themoviedb.org/settings/api or use TMDB_API_KEY with a v3 key. Restart the server. Keep this file private and out of shared archives.
 
-Live mode requests weekly trends, the first page of TMDB search results, trailers and watch providers. Without credentials or when TMDB is unavailable, the home page uses curated picks, including a static Trending Now row. The 45 starter titles and featured picks are stored locally. My List and the selected region are saved per browser and origin.
+Live mode requests weekly trends, the first page of TMDB search results, trailers and watch providers. Without credentials or when TMDB is unavailable, the home page uses the saved snapshot when available. The 45 starter titles and featured picks are stored locally. My List and the selected region are saved per browser and origin.
 
 Select a poster or the information button for watch options. Commercial titles require your own playable copy or access through an external provider. Availability comes from JustWatch via TMDB. Select Free to Watch for complete Blender shorts via YouTube. Embedding depends on the video owner, network and region. Use Play on YouTube if embedding is blocked.
 
@@ -60,3 +60,11 @@ TMDB supplies the season and episode menus. If unavailable, enter positive seaso
 ## Local protected window
 
 On localhost the Vidzee player opens in a temporary Chrome or Edge session. The player uses the Ghostery network filter engine with EasyList and a targeted filter for misleading extension prompts. The first run needs network access to fetch the list. Rules are cached in node_modules and refreshed daily. Close the parent dialog to stop the window. Do not install software requested by a third-party player. The public web app and APK retain the iframe sandbox but cannot use the local browser filter.
+
+## Weekly discovery
+
+The regional cinema chart intersects the first two TMDB now-playing pages with the first two weekly movie trend pages. Remaining slots follow now-playing order. The TV chart uses global weekly TV trends. These are popularity rankings, not ticket sales. The service caches successful weekly results for up to an hour. Change your viewing region via the avatar.
+
+Christian and True Story use TMDB keywords. Their classifications depend on TMDB contributors. Surprise me makes a weighted random selection from unseen titles using recent genres and avoids the previous six suggestions when possible. Playback signals or Mark watched add to the list. Open the avatar → Watch history to remove a title. The signed-in library stores up to 40 entries.
+
+The hosted client calls the catalog Edge Function in backend/index.ts. It reads the weemovies_tmdb_v3 secret using its server-side database connection. The function serves public catalog data only, checks the site origin and publishable key, limits request rates per worker and allows only predefined TMDB routes. Never publish the TMDB key or a database password. The local Node server uses the same backend/catalog-api.mjs module.

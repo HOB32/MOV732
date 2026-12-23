@@ -256,8 +256,17 @@ function cards(items) {
 }
 const unique = (a) => [...new Map(a.map((t) => [t.id, t])).values()];
 function collections() {
-  const all = unique([...live, ...catalog]);
+  const all = unique([
+    ...live,
+    ...catalog,
+    ...otherTitles,
+    ...(charts?.cinema || []),
+    ...(charts?.tv || []),
+  ]);
   return {
+    ...categoryRows(all),
+    [cinemaRow]: charts?.cinema || [],
+    [tvRow]: charts?.tv || [],
     "Free to Watch": [
       ...catalog.filter(playable),
       ...catalog.filter((t) => t.full),
@@ -274,21 +283,212 @@ function collections() {
     "My List": saved,
   };
 }
+const cinemaRow = "In Cinemas",
+  tvRow = "TV Shows This Week";
+let charts = null,
+  chartVersion = 0,
+  otherTitles = [],
+  specials = {},
+  lastPick = "",
+  picks = [];
+const shelfIcons = {
+  Home: "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z",
+  Christian: "M10 2h4v6h6v4h-6v10h-4V12H4V8h6Z",
+  "True Story":
+    "M12 6C9 4 5 4 2 5v14c3-1 7-1 10 1 3-2 7-2 10-1V5c-3-1-7-1-10 1v14M5 9h4M5 13h4M15 9h4M15 13h4",
+  Action: "M14 2 4 14h7l-1 8 10-12h-7Z",
+  Comedy:
+    "M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0 M8 14q4 6 8 0M8 9h.1M16 9h.1",
+  Drama: "M4 3q8 4 16 0v9q-1 7-8 10-7-3-8-10ZM7 9l2 1m8-1-2 1M9 16q3-3 6 0",
+  "Sci-Fi": "M19 12a7 7 0 1 1-14 0 7 7 0 0 1 14 0M5 12Q-6 24 14 14T18 7",
+  Horror: "M4 21V10a8 8 0 1 1 16 0v11l-4-3-4 3-4-3Z M9 10v2M15 10v2",
+  Romance: "M12 21 3.5 12a5.6 5.6 0 0 1 8.5-7 5.6 5.6 0 0 1 8.5 7Z",
+  Family: "M2 11 12 3l10 8M5 9v12h14V9M10 21v-7h4v7",
+  Animation: "M12 2l2.5 7.5L22 12l-7.5 2.5L12 22l-2.5-7.5L2 12l7.5-2.5Z",
+};
+Object.assign(paths, shelfIcons, {
+  shuffle:
+    "M3 6h3c5 0 7 12 12 12h3m-3-3 3 3-3 3M3 18h3q2 0 4-3m4-6q2-3 4-3h3m-3-3 3 3-3 3",
+});
+function strip() {
+  return `<div class="categories" aria-label="Browse categories"><button class="surprise" data-random>${icon("shuffle", 19)} Surprise me</button>${Object.keys(
+    shelfIcons,
+  )
+    .map(
+      (name) =>
+        `<button data-page="${name}" aria-pressed="${page === name}">${icon(name, 18)}${name === "Home" ? "All" : name}</button>`,
+    )
+    .join("")}</div>`;
+}
+function matchesGenre(t, name) {
+  return t.genres.some(
+    (g) =>
+      g === name ||
+      (name === "Sci-Fi" &&
+        ["Science Fiction", "Sci-Fi & Fantasy"].includes(g)) ||
+      (name === "Action" && g === "Action & Adventure"),
+  );
+}
+function watched() {
+  try {
+    const list = JSON.parse(readPref("weeHistory") || "[]");
+    return Array.isArray(list)
+      ? list
+          .filter(
+            (x) =>
+              x &&
+              /^t?\d+$/.test(x.id) &&
+              Array.isArray(x.genres) &&
+              typeof x.title === "string",
+          )
+          .slice(0, 40)
+      : [];
+  } catch {
+    return [];
+  }
+}
+function recordView(t, remove = false) {
+  if (window.weeProtected) return;
+  const history = watched();
+  if (!remove && history[0]?.id === t.id) return;
+  const keep = history.filter((x) => x.id !== t.id);
+  if (!remove)
+    keep.unshift({
+      id: t.id,
+      title: t.title.slice(0, 100),
+      genres: t.genres.slice(0, 4),
+    });
+  writePref("weeHistory", JSON.stringify(keep.slice(0, 40)));
+}
+function surprise() {
+  const history = watched(),
+    seen = new Set(history.map((t) => t.id));
+  const pool = unique([
+    ...live,
+    ...catalog,
+    ...otherTitles,
+    ...Object.values(specials).flat(),
+    ...(charts?.cinema || []),
+    ...(charts?.tv || []),
+  ]).filter((t) => t.poster && !seen.has(t.id));
+  const preferences = new Map();
+  history.forEach((item, i) =>
+    item.genres.forEach((g) =>
+      preferences.set(g, (preferences.get(g) || 0) + 1 / (i + 1)),
+    ),
+  );
+  const candidates = pool.filter((t) => !picks.includes(t.id));
+  const ranked = (
+    candidates.length ? candidates : pool.filter((t) => t.id !== lastPick)
+  ).map((t) => ({
+    t,
+    score: t.genres.reduce((a, g) => a + (preferences.get(g) || 0), 0),
+  }));
+  const related = ranked.filter((x) => x.score > 0);
+  const options = related.length ? related : ranked;
+  if (!options.length) {
+    openDialog(
+      '<div class="body"><h2>All caught up</h2><p>No new titles available right now.</p></div>',
+    );
+    return;
+  }
+  let draw =
+    Math.random() * options.reduce((sum, x) => sum + (x.score || 1), 0);
+  const pick = (options.find((x) => (draw -= x.score || 1) < 0) || options[0])
+    .t;
+  lastPick = pick.id;
+  picks = [pick.id, ...picks].slice(0, 6);
+  titles.set(pick.id, pick);
+  details(pick);
+  const similar = history.find((h) =>
+    h.genres.some((g) => pick.genres.includes(g)),
+  );
+  modal
+    .querySelector(".body")
+    .insertAdjacentHTML(
+      "afterbegin",
+      `<div class="because"><span>${similar ? "Because you watched " + esc(similar.title) : "A random pick for you"}</span><button data-random>${icon("shuffle", 16)} Shuffle again</button></div>`,
+    );
+}
+function categoryRows(all) {
+  return Object.fromEntries(
+    Object.keys(shelfIcons)
+      .filter((n) => n !== "Home")
+      .map((n) => [n, specials[n] || all.filter((t) => matchesGenre(t, n))]),
+  );
+}
+function weekTitle(name) {
+  const cinema = name === cinemaRow;
+  const label = cinema ? "In Cinemas" : "TV Shows";
+  const period = charts?.offline ? "Saved chart" : "This week";
+  return `<span class="topLabel">TOP 10</span> ${label}<span class="period">${period}${cinema ? " · " + esc(charts?.region || region) : ""}</span>`;
+}
+function rankedRow(name) {
+  return name === cinemaRow || name === tvRow;
+}
+async function loadCharts() {
+  const id = ++chartVersion,
+    requested = region;
+  let data = await api("weekly?region=" + encodeURIComponent(requested));
+  if (id !== chartVersion || requested !== region) return;
+  if (!data?.tv) return;
+  charts = { ...data, cinema: remember(data.cinema), tv: remember(data.tv) };
+  if (page === "Home") homeRows();
+  else if (rankedRow(page)) render(page);
+}
+async function openCategory(name) {
+  if (!["Christian", "True Story"].includes(name)) return;
+  const results = await api(name === "Christian" ? "christian" : "true_story");
+  if (results?.length) specials[name] = remember(results);
+  if (page === name && !modal.open) {
+    const grid = $(".grid");
+    if (grid && specials[name]) {
+      if (!grid.contains(document.activeElement) && !$(".inner select")?.value)
+        grid.innerHTML = cards(specials[name]);
+    } else render(name);
+  }
+}
+function rowHeading(name) {
+  if (rankedRow(name)) return weekTitle(name);
+  return (name === "Trending Now" ? icon("trend", 25) : "") + name;
+}
 function homeRows() {
   const rows = collections();
-  browse.innerHTML = [
+  const names = [
+    cinemaRow,
+    tvRow,
     "Trending Now",
     "Free to Watch",
     "Movies",
     "TV Shows",
     "Top Rated",
-  ]
-    .map(
-      (name) =>
-        `<section><div class="heading"><h2>${name === "Trending Now" ? icon("trend", 25) : ""}${name}</h2><div class="rowTools"><button data-page="${name}">View all ${icon("right", 15)}</button><button data-step="-1" aria-label="Previous ${name}">${icon("left", 16)}</button><button data-step="1" aria-label="Next ${name}">${icon("right", 16)}</button></div></div><div class="rail">${cards(rows[name].slice(0, 12))}</div></section>`,
-    )
-    .join("");
+  ].filter((n) => rows[n]?.length);
+  const active = browse.contains(document.activeElement)
+    ? document.activeElement
+    : null;
+  const prev = active?.dataset.detail || active?.dataset.page;
+  const scrolls = Array.from(browse.querySelectorAll("[data-row]"), (el) => [
+    el.dataset.row,
+    el.scrollLeft,
+  ]);
+  browse.innerHTML =
+    strip() +
+    names
+      .map(
+        (name) =>
+          `<section><div class="heading"><h2>${rowHeading(name)}</h2><div class="rowTools"><button data-page="${name}">View all ${icon("right", 15)}</button><button data-step="-1" aria-label="Previous ${name}">${icon("left", 16)}</button><button data-step="1" aria-label="Next ${name}">${icon("right", 16)}</button></div></div><div data-row="${name}" class="rail ${rankedRow(name) ? "ranked" : ""}">${cards(rows[name].slice(0, 12))}</div></section>`,
+      )
+      .join("");
+  for (const [name, left] of scrolls) {
+    const r = browse.querySelector('[data-row="' + name + '"]');
+    if (r) r.scrollLeft = left;
+  }
+  if (prev)
+    Array.from(browse.querySelectorAll("button"))
+      .find((b) => b.dataset.detail === prev || b.dataset.page === prev)
+      ?.focus({ preventScroll: true });
 }
+
 const pages = ["Home", "Movies", "TV Shows", "Free to Watch", "My List"];
 function render(next) {
   page = next;
@@ -311,9 +511,30 @@ function render(next) {
     $(".query input").focus();
     search();
   } else {
-    const items = collections()[page],
+    const items = collections()[page] || [],
       genres = [...new Set(items.flatMap((t) => t.genres))].sort();
     browse.innerHTML = `<div class="heading"><h2>${page}</h2>${genres.length ? `<select aria-label="Genre"><option value="">All genres</option>${genres.map((g) => `<option>${esc(g)}</option>`).join("")}</select>` : ""}</div>${items.length ? `<div class="grid">${cards(items)}</div>` : '<p>Use + My List on a title to save it here.</p><button class="primary" data-page="Home">Browse titles</button>'}`;
+    if (Object.hasOwn(shelfIcons, page)) {
+      browse.insertAdjacentHTML("afterbegin", strip());
+      if (!items.length)
+        browse.querySelector(".heading").nextElementSibling.textContent =
+          "No titles available in this category yet.";
+    }
+    if (rankedRow(page)) {
+      browse.querySelector("h2").innerHTML = weekTitle(page);
+      browse.querySelector("select")?.remove();
+      browse.querySelector(".grid")?.classList.add("ranked");
+      browse
+        .querySelector(".heading")
+        .insertAdjacentHTML(
+          "afterend",
+          '<p class="method">' +
+            (page === cinemaRow
+              ? "Current cinema listings ranked by TMDB weekly movie trends, then listing order. This is not a box-office chart."
+              : "TMDB’s weekly TV trends worldwide.") +
+            "</p>",
+        );
+    }
     if ($("main select"))
       $("main select").onchange = (e) =>
         ($(".grid").innerHTML = cards(
@@ -325,28 +546,42 @@ function render(next) {
   window.scrollTo(0, 0);
 }
 let snapshot;
+function backupData() {
+  return (snapshot ||= fetch("./discover.json").then((r) => r.json()));
+}
 async function api(endpoint) {
-  if (location.hostname === "hob32.github.io") {
-    try {
-      snapshot ||= fetch("./discover.json").then((r) => r.json());
-      const data = await snapshot;
-      if (endpoint === "trending") return data.all;
-      const show = endpoint.match(/^show\/(\d+)$/);
-      if (show) return data.shows[show[1]];
-    } catch {
-      snapshot = null;
-    }
-    return null;
-  }
   if (location.protocol === "file:") return null;
+  const hosted = location.hostname === "hob32.github.io";
   try {
-    let r = await fetch("/api/" + endpoint, {
-      signal: AbortSignal.timeout(8000),
-    });
-    return r.ok ? await r.json() : null;
+    const response = await fetch(
+      (hosted
+        ? "https://ebrgwsdrdypsmosvmoqv.supabase.co/functions/v1/catalog/"
+        : "/api/") + endpoint,
+      {
+        headers: hosted
+          ? { apikey: "sb_publishable_Sj6vlCQ1oDy-f4Zr8o_OMg_k__mRP_b" }
+          : {},
+        signal: AbortSignal.timeout(9000),
+      },
+    );
+    if (response.ok) {
+      const value = await response.json();
+      if (value) return value;
+    }
+  } catch {}
+  try {
+    const data = await backupData();
+    if (endpoint.startsWith("weekly?"))
+      return { ...data.weekly, offline: true };
+    if (endpoint === "trending") return data.all;
+    if (endpoint === "christian" || endpoint === "true_story")
+      return data[endpoint];
+    const show = endpoint.match(/^show\/(\d+)$/);
+    if (show) return data.shows[show[1]];
   } catch {
-    return null;
+    snapshot = null;
   }
+  return null;
 }
 function remember(items) {
   for (let t of items) if (!titles.has(t.id)) titles.set(t.id, t);
@@ -395,6 +630,21 @@ function details(t) {
     alternate.textContent = "Watch Trailer";
   }
   modal.querySelector(".local").prepend(alternate);
+  const seenButton = document.createElement("button");
+  seenButton.className = "files";
+  const refreshSeen = () =>
+    (seenButton.textContent = watched().some((x) => x.id === t.id)
+      ? "✓ Watched"
+      : "Mark watched");
+  refreshSeen();
+  seenButton.onclick = () => {
+    recordView(
+      t,
+      watched().some((x) => x.id === t.id),
+    );
+    refreshSeen();
+  };
+  modal.querySelector(".local").append(seenButton);
   if (playable(t)) {
     modal.querySelector("h3").textContent = series(t)
       ? "30 episodes · 2 seasons"
@@ -460,6 +710,7 @@ function protectedPlayer(t) {
         button.textContent = "Reopen player";
         return;
       }
+      if (state.played) recordView(t);
       if (series(t) && last !== state.last) {
         last = state.last;
         writePref(pref, last);
@@ -522,6 +773,7 @@ function embedPlayer(t) {
       return;
     switch (e.data?.type) {
       case "vidzee:play":
+        recordView(t);
         note.textContent = "Playing";
         break;
       case "vidzee:pause":
@@ -672,14 +924,35 @@ async function trailer(t) {
     `<div class="body"><h3>${esc(t.title)}</h3>${video && location.protocol !== "file:" ? `<iframe allowfullscreen allow="autoplay; encrypted-media" title="${t.full ? "Film" : "Trailer"}" src="https://www.youtube-nocookie.com/embed/${video}?autoplay=1"></iframe>` : ""}<div class="buttons">${external(video ? "https://www.youtube.com/watch?v=" + video : link, video ? "Play on YouTube" : "Find trailer on YouTube")}<button class="secondary" data-detail="${t.id}">Where to watch</button></div></div>`,
   );
 }
+function historyPanel() {
+  const history = watched();
+  openDialog(
+    `<div class="body"><h2>Watch history</h2><p>Surprise me uses up to 40 recent titles. Remove a title to stop using it for recommendations.</p><div class="historyList">${history.map((x, i) => `<div><span>${esc(x.title)}</span><button data-remove="${i}" aria-label="Remove ${esc(x.title)}">Remove</button></div>`).join("") || "<p>No titles watched yet.</p>"}</div><button id="backProfile" class="secondary">Back to profile</button></div>`,
+  );
+  $("#backProfile").onclick = profile;
+  for (const b of modal.querySelectorAll("[data-remove]"))
+    b.onclick = () => {
+      recordView(history[+b.dataset.remove], true);
+      historyPanel();
+    };
+}
 function profile() {
   const names = new Intl.DisplayNames(["en"], { type: "region" });
   openDialog(
     `<div class="body"><h2>${user ? "Your account" : "Welcome to WeeMovies"}</h2><div id="account"></div><label>Viewing region <select id="region">${[...new Set([region, ..."US GB IN CA AU NZ IE DE FR ES IT NL PL PT BR MX AR ZA SE NO FI DK JP KR SG PH ID MY TH HK TW AE SA TR CH AT BE GR CZ HU RO IL PK EG NG CL CO PE UA".split(" ")])].map((r) => `<option value="${esc(r)}">${esc(names.of(r))}</option>`).join("")}</select></label><button class="primary" data-page="My List">My List (${saved.length})</button></div>`,
   );
+  modal
+    .querySelector(".body")
+    .insertAdjacentHTML(
+      "beforeend",
+      '<button id="historyButton" class="secondary">Watch history</button>',
+    );
+  $("#historyButton").onclick = historyPanel;
   accountPanel();
-  $("#region").onchange = (e) =>
+  $("#region").onchange = (e) => {
     writePref("vantaRegion", (region = e.target.value));
+    loadCharts();
+  };
 }
 $("#profile").innerHTML += icon("down", 15);
 $("#profile").onclick = profile;
@@ -724,9 +997,14 @@ document.addEventListener("click", (e) => {
       behavior: "smooth",
     });
   }
+  if ("random" in d) {
+    surprise();
+    return;
+  }
   if (d.page) {
     modal.close();
     render(d.page);
+    openCategory(d.page);
   }
   if ("close" in d) modal.close();
   if (d.slide !== undefined) {
@@ -878,6 +1156,7 @@ function playTitle(t, local) {
       msg.textContent = "";
     };
     video.onplaying = () => {
+      recordView(t);
       writePref(lastKey, trackKey(track), !!local);
       msg.textContent = "";
     };
@@ -1030,8 +1309,20 @@ function refreshLibrary() {
     .map(safeTitle)
     .filter(Boolean);
   region = readPref("vantaRegion") || defaultRegion;
+  picks = [];
+  lastPick = "";
+  if (charts?.region !== region) loadCharts();
   titles.clear();
-  for (const t of [...saved, ...catalog, ...live]) titles.set(t.id, t);
+  for (const t of [
+    ...saved,
+    ...catalog,
+    ...otherTitles,
+    ...live,
+    ...Object.values(specials).flat(),
+    ...(charts?.tv || []),
+    ...(charts?.cinema || []),
+  ])
+    titles.set(t.id, t);
   if (page === "Search") search();
   else if (page === "Home") {
     feature();
@@ -1068,6 +1359,8 @@ async function switchAccount(session) {
     for (const [key, value] of Object.entries(rows)) {
       if (key.startsWith("title:") && value) list.push(value);
       if (key === "vantaRegion" && /^[A-Z]{2}$/.test(value))
+        localWrite(key, value);
+      if (key === "weeHistory" && typeof value === "string")
         localWrite(key, value);
       if (/^vanta:(time|last):t?\d+/.test(key)) localWrite(key, value);
     }
@@ -1233,7 +1526,10 @@ document.addEventListener("keydown", (e) => {
   let best,
     score = Infinity;
   if (el === document.body) best = targets[0];
-  else if (horizontal && el.matches(".card") && el.closest(".rail"))
+  else if (
+    horizontal &&
+    ((el.matches(".card") && el.closest(".rail")) || el.closest(".categories"))
+  )
     best = sign === 1 ? el.nextElementSibling : el.previousElementSibling;
   else {
     const r = el.getBoundingClientRect();
@@ -1271,6 +1567,16 @@ if (window.weeProtected) {
 } else {
   render(location.hash === "#watch" ? "Free to Watch" : "Home");
   if (location.hash === "#install") installPanel();
+  loadCharts();
+  backupData()
+    .then((data) => {
+      otherTitles = remember(data.all);
+      specials["Christian"] ||= remember(data.christian || []);
+      specials["True Story"] ||= remember(data.true_story || []);
+      if (page === "Search") search();
+      else if (Object.hasOwn(shelfIcons, page) && page !== "Home") render(page);
+    })
+    .catch(() => {});
   api("trending").then((data) => {
     if (Array.isArray(data) && data.length) {
       live = remember(data);

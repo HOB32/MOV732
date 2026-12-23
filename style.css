@@ -1427,3 +1427,192 @@ body:not(.tv) .intro p {
     animation: none !important;
   }
 }
+.categories {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 5px 4px;
+  margin: 0 -4px 25px;
+  scroll-padding-inline: 4px;
+}
+.categories button,
+.because button {
+  flex: none;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 700;
+  border: 1px solid #ffffff1e;
+  border-radius: 30px;
+  background: #19191e;
+  padding: 10px 16px;
+}
+.categories button:hover,
+.categories button:focus-visible {
+  background: #303038;
+  border-color: #ffffff70;
+}
+.categories button[aria-pressed="true"] {
+  color: #121217;
+  background: #fafafa;
+}
+.categories .surprise,
+.because button {
+  background: #310e15;
+  color: #fff;
+  border-color: #ed263746;
+}
+.surprise svg,
+.because svg {
+  color: #ff4a58;
+}
+.topLabel {
+  display: inline-block;
+  background: var(--red);
+  color: white;
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+  padding: 6px 8px;
+  border-radius: 6px;
+}
+.period {
+  display: inline-block;
+  color: #acadb4;
+  font-size: 13px;
+  font-weight: 650;
+  letter-spacing: 0;
+  border-left: 1px solid #ffffff35;
+  padding-left: 12px;
+}
+.ranked {
+  counter-reset: ranking;
+}
+.ranked .card {
+  counter-increment: ranking;
+}
+.ranked .poster:before {
+  content: counter(ranking);
+  position: absolute;
+  z-index: 1;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  padding: 12% 0 0 5%;
+  height: 40%;
+  background: linear-gradient(transparent, #000b);
+  color: #fff;
+  font:
+    italic 900 clamp(54px, 5.4vw, 94px)/0.95 Arial,
+    sans-serif;
+  text-align: left;
+  letter-spacing: -0.09em;
+  text-shadow: 0 2px 8px #0008;
+  display: flex;
+  align-items: flex-end;
+  pointer-events: none;
+}
+.ranked .poster strong {
+  z-index: 2;
+}
+.ranked .card .poster:after {
+  z-index: 3;
+}
+.ranked .poster em {
+  display: none;
+}
+.method {
+  margin: 0 0 18px;
+  color: #aaa;
+}
+.because {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 18px;
+  color: #ddd;
+  font-size: 14px;
+}
+.because button {
+  font-size: 12px;
+  padding: 8px 12px;
+}
+@media (max-width: 680px) {
+  .categories {
+    margin-bottom: 17px;
+    gap: 8px;
+  }
+  .categories button {
+    font-size: 12px;
+    padding: 8px 12px;
+  }
+  .topLabel {
+    font-size: 11px;
+    padding: 5px 6px;
+  }
+  .period {
+    font-size: 11px;
+    padding-left: 7px;
+  }
+  .heading h2:has(.topLabel) {
+    font-size: 18px;
+    gap: 7px;
+  }
+  .ranked .poster:before {
+    font-size: clamp(48px, 15vw, 72px);
+  }
+  .because {
+    flex-wrap: wrap;
+  }
+}
+@media (max-width: 370px) {
+  .period {
+    border-left: 0;
+    padding: 0;
+    max-width: 62px;
+  }
+  .heading h2:has(.topLabel) {
+    font-size: 16px;
+  }
+}
+
+.historyList > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 13px 0;
+  border-bottom: 1px solid #ffffff18;
+}
+.historyList button {
+  color: #ff7c85;
+  font-size: 13px;
+}
+#historyButton {
+  margin-left: 10px;
+}
+#backProfile {
+  margin-top: 20px;
+}
+@media (min-width: 1100px) {
+  .categories {
+    gap: 0.56vw;
+  }
+  .categories button {
+    padding: 10px 0.86vw;
+    font-size: clamp(12px, 0.94vw, 15px);
+    gap: 6px;
+  }
+}
+@media (max-width: 600px) {
+  .categories [aria-pressed="true"][data-page="Home"] {
+    display: none;
+  }
+  .categories button {
+    padding: 9px 10px;
+    gap: 5px;
+  }
+}

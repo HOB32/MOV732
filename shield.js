@@ -64,6 +64,17 @@ async function filters() {
 // Runs before scripts in each third-party document, including nested frames.
 function guard() {
   if (window === window.top) return;
+  document.addEventListener(
+    "playing",
+    (event) => {
+      if (
+        event.target instanceof HTMLVideoElement &&
+        event.target.duration > 60
+      )
+        window.weePlayed?.();
+    },
+    true,
+  );
   // The player is isolated. Do not give its scripts access to normal browser tabs.
   const ads = [
     "[data-ad-slot]",
@@ -266,6 +277,14 @@ async function launch(origin, title, headless = false) {
         if (current === instance) current = null;
         browser.close().catch(() => {});
       });
+      await page.exposeBinding("weePlayed", ({ frame }) => {
+        if (
+          ["https://vidzee.site", "https://vidnest.pro"].includes(
+            new URL(frame.url()).origin,
+          )
+        )
+          instance.played = true;
+      });
       await page.exposeBinding("weeEpisode", ({ frame }, value) => {
         if (
           frame === page.mainFrame() &&
@@ -357,7 +376,12 @@ async function handle(req, res, port, headless = false) {
     current.title.id !== data.id
   )
     return reply(200, { open: false });
-  const state = { open: true, blocked: current.count(), last: current.last };
+  const state = {
+    open: true,
+    blocked: current.count(),
+    played: !!current.played,
+    last: current.last,
+  };
   if (data.action === "close") {
     await current.browser.close();
     state.open = false;
