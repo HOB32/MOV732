@@ -1,5 +1,5 @@
 const prefix = "weemovies-shell-";
-const cacheName = prefix + "2";
+const cacheName = prefix + "3";
 const shell = [
   "./",
   "index.html",
@@ -40,7 +40,7 @@ self.addEventListener("fetch", (event) => {
   )
     return;
   url.hash = "";
-  if(event.request.mode === "navigate") url.search = "";
+  if (event.request.mode === "navigate") url.search = "";
   const path = url.href.slice(self.registration.scope.length);
   if (
     !shell.includes(path || "./") &&
