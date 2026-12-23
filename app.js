@@ -3,6 +3,12 @@ const hero = $("#hero"),
   browse = $("#browse"),
   modal = $("dialog");
 const paths = {
+  house: "M3 10 12 3l9 7v11h-6v-7H9v7H3Z",
+  film: "M3 9h18v11H3ZM3 9l-1-5 18-2 1 5-18 2Zm4-5 3 4m3-5 3 4",
+  monitor: "M2 5h20v13H2zM8 21h8",
+  free: "M22 12a10 10 0 1 0-20 0 10 10 0 1 0 20 0M10 8l6 4-6 4z",
+  bookmark: "M5 3h14v18l-7-5-7 5z",
+
   search: "M17 17l5 5 M19 11a8 8 0 1 1-16 0 8 8 0 0 1 16 0",
   plus: "M12 4v16M4 12h16",
   check: "M3 13l6 6L21 5",
@@ -41,19 +47,19 @@ const score = (t) =>
 const meta = (t) =>
   `<div class="meta">${[score(t), esc(t.year), series(t) ? "TV Series" : esc(t.duration), esc(t.genres.slice(0, 2).join(" • ").replace("Science Fiction", "Sci-Fi"))].filter(Boolean).join("<i></i>")}</div>`;
 const listLabel = (t) =>
-  icon(has(t) ? "check" : "plus") + (has(t) ? "In My List" : "My List");
+  icon(has(t) ? "check" : "bookmark", 18) + (has(t) ? "In My List" : "My List");
 const playable = (t) => t.stream || t.episodes;
 const actions = (t) =>
-  `<div class="actions"><button class="primary" data-${playable(t) ? "play" : t.full ? "trailer" : "embed"}="${t.id}">${icon("play", 19)} ${playable(t) ? (series(t) ? "Play Series" : "Play Movie") : t.full ? "Play Film" : series(t) ? "Watch Series" : "Watch Movie"}</button><button class="secondary" data-save="${t.id}">${listLabel(t)}</button></div>`;
+  `<div class="actions"><button class="primary" data-${playable(t) ? "play" : t.full ? "trailer" : "embed"}="${t.id}">${icon("play", 19)} ${playable(t) ? (series(t) ? "Play Series" : "Play Movie") : t.full ? "Play film" : series(t) ? "Watch series" : "Watch movie"}</button><button class="secondary" data-save="${t.id}">${listLabel(t)}</button></div>`;
 const features = catalog.slice(0, 5);
 function feature() {
   const t = features[slide];
-  hero.innerHTML = `<img class="scene" alt="" src="${t.back}"><div class="shade"></div><div class="intro"><div class="featureTag">Featured ${series(t) ? "series" : "movie"}</div>
+  hero.innerHTML = `<img class="scene" alt="" src="${t.back}"><div class="shade"></div><div class="intro">
 ${slide === 0 ? `<h1 class="dune" aria-label="Dune Part Two"><svg viewBox="0 0 440 74" fill="none" stroke="currentColor" stroke-width="6"><path d="M3 4h31a33 33 0 0 1 0 66H3M126 4v33a33 33 0 0 0 66 0V4M249 70V37a33 33 0 0 1 66 0v33M438 4h-31a33 33 0 0 0 0 66h31"/><circle cx="413" cy="37" r="6" fill="currentColor" stroke="none"/></svg><span>PART TWO</span></h1>` : `<h1>${esc(t.title)}</h1>`}
 ${meta(t)}<p>${esc(t.summary)}</p><div class="buttons">${actions(t)}<button class="info round" data-detail="${t.id}" aria-label="More information and where to watch">${icon("info", 23)}</button></div></div>
-<div class="pager"><button class="round" aria-label="Previous feature" data-slide="${(slide + 4) % 5}">${icon("left")}</button>
-${features.map((x, i) => `<button class="dot ${slide === i ? "on" : ""}" data-slide="${i}" aria-label="${esc(x.title)}" aria-pressed="${slide === i}" title="${esc(x.title)}"><img src="${x.back.replace("-wide.", "-preview.")}" alt=""></button>`).join("")}
-<button class="round" aria-label="Next feature" data-slide="${(slide + 1) % 5}">${icon("right")}</button></div>`;
+<div class="pager" aria-label="Featured titles">
+ <div class="chapters"><span>0${slide + 1}</span>${features.map((x, i) => `<button class="dot ${slide === i ? "on" : ""}" data-slide="${i}" aria-label="${esc(x.title)}" aria-pressed="${slide === i}" title="${esc(x.title)}"></button>`).join("")}<span>05</span></div>
+ <button class="round" aria-label="Previous feature" data-slide="${(slide + 4) % 5}">${icon("left", 18)}</button><button class="round" aria-label="Next feature" data-slide="${(slide + 1) % 5}">${icon("right", 18)}</button></div>`;
 }
 const langCodes = {
   aa: "AAR",
@@ -419,9 +425,9 @@ function categoryRows(all) {
 }
 function weekTitle(name) {
   const cinema = name === cinemaRow;
-  const label = cinema ? "In Cinemas" : "TV Shows";
+  const label = cinema ? "in cinemas" : "TV shows";
   const period = charts?.offline ? "Saved chart" : "This week";
-  return `<span class="topLabel">TOP 10</span> ${label}<span class="period">${period}${cinema ? " · " + esc(charts?.region || region) : ""}</span>`;
+  return `<span class="topLabel">Top 10</span> ${label}<span class="period">${period}${cinema ? " · " + esc(charts?.region || region) : ""}</span>`;
 }
 function rankedRow(name) {
   return name === cinemaRow || name === tvRow;
@@ -450,7 +456,14 @@ async function openCategory(name) {
 }
 function rowHeading(name) {
   if (rankedRow(name)) return weekTitle(name);
-  return (name === "Trending Now" ? icon("trend", 25) : "") + name;
+  return (
+    {
+      "Trending Now": "Trending now",
+      "Free to Watch": "Free to watch",
+      "TV Shows": "TV shows",
+      "Top Rated": "Top rated",
+    }[name] || name
+  );
 }
 function homeRows() {
   const rows = collections();
@@ -489,15 +502,25 @@ function homeRows() {
       ?.focus({ preventScroll: true });
 }
 
+const pageIcons = ["house", "film", "monitor", "free", "bookmark"];
+let homeScroll = 0,
+  homeOffsets = [];
 const pages = ["Home", "Movies", "TV Shows", "Free to Watch", "My List"];
-function render(next) {
+function render(next, restore = false) {
+  if (page === "Home" && next !== "Home") {
+    homeScroll = scrollY;
+    homeOffsets = Array.from(
+      document.querySelectorAll(".rail"),
+      (el) => el.scrollLeft,
+    );
+  }
   page = next;
   version++;
   clearTimeout(timer);
   $("nav").innerHTML = pages
     .map(
-      (p) =>
-        `<button data-page="${p}" class="${p === page ? "active" : ""}">${p}</button>`,
+      (p, i) =>
+        `<button data-page="${p}" aria-label="${p}" ${p === page ? 'aria-current="page"' : ""} class="${p === page ? "active" : ""}">${icon(pageIcons[i], 21)}<span>${p === "Free to Watch" ? "Free" : p}</span></button>`,
     )
     .join("");
   hero.hidden = page !== "Home";
@@ -505,15 +528,22 @@ function render(next) {
   if (!hero.hidden) {
     feature();
     homeRows();
+    if (restore) {
+      window.scrollTo(0, homeScroll);
+      document
+        .querySelectorAll(".rail")
+        .forEach((el, i) => (el.scrollLeft = homeOffsets[i] || 0));
+      return;
+    }
   } else if (page === "Search") {
-    browse.innerHTML = `<div class="query">${icon("search")}<input placeholder="Search movies and TV shows" aria-label="Search titles" type="search"><button data-page="Home" aria-label="Close search">${icon("close")}</button></div><div id="results"></div>`;
+    browse.innerHTML = `<div class="query">${icon("search")}<input placeholder="Search movies and TV shows" aria-label="Search titles" type="search"><button data-return aria-label="Close search">${icon("close")}</button></div><div id="results"></div>`;
     $(".query input").oninput = search;
     $(".query input").focus();
     search();
   } else {
     const items = collections()[page] || [],
       genres = [...new Set(items.flatMap((t) => t.genres))].sort();
-    browse.innerHTML = `<div class="heading"><h2>${page}</h2>${genres.length ? `<select aria-label="Genre"><option value="">All genres</option>${genres.map((g) => `<option>${esc(g)}</option>`).join("")}</select>` : ""}</div>${items.length ? `<div class="grid">${cards(items)}</div>` : '<p>Use + My List on a title to save it here.</p><button class="primary" data-page="Home">Browse titles</button>'}`;
+    browse.innerHTML = `<div class="heading"><h2>${page}</h2>${genres.length ? `<select aria-label="Genre"><option value="">All genres</option>${genres.map((g) => `<option>${esc(g)}</option>`).join("")}</select>` : ""}</div>${items.length ? `<div class="grid">${cards(items)}</div>` : '<p>Choose My List on a title to save it here.</p><button class="primary" data-page="Home">Browse titles</button>'}`;
     if (Object.hasOwn(shelfIcons, page)) {
       browse.insertAdjacentHTML("afterbegin", strip());
       if (!items.length)
@@ -543,6 +573,13 @@ function render(next) {
           ),
         ));
   }
+  if (hero.hidden)
+    browse.insertAdjacentHTML(
+      "afterbegin",
+      '<button class="return" data-return>' +
+        icon("left", 15) +
+        " Back to browse</button>",
+    );
   window.scrollTo(0, 0);
 }
 let snapshot;
@@ -617,7 +654,7 @@ const external = (url, label) =>
   `<a target="_blank" rel="noopener" class="primary" href="${esc(url)}">${label} ↗</a>`;
 function details(t) {
   openDialog(
-    `<div class="art" style="background-image:linear-gradient(transparent 55%,#18191e),url('${t.back || t.poster}')"></div><div class="body"><h2>${esc(t.title)}</h2>${meta(t)}<p>${esc(t.summary)}</p>${actions(t)}<h3>Where to watch · ${esc(region)}</h3><div id="services"></div>${external("https://www.themoviedb.org/" + path(t) + "/watch?locale=" + region, "See watch options")}<small>Availability by JustWatch. A subscription or rental may be required.</small></div>`,
+    `<div class="art" style="background-image:linear-gradient(transparent 32%,#141416),url('${t.back || t.poster}')"></div><div class="body titleBody"><h2>${esc(t.title)}</h2>${meta(t)}${actions(t)}<p>${esc(t.summary)}</p><h3>Where to watch · ${esc(region)}</h3><div id="services"></div>${external("https://www.themoviedb.org/" + path(t) + "/watch?locale=" + region, "See watch options")}<small>Availability by JustWatch. A subscription or rental may be required.</small></div>`,
   );
   addFilePicker(t);
   const alternate = document.createElement("button");
@@ -954,14 +991,52 @@ function profile() {
     loadCharts();
   };
 }
-$("#profile").innerHTML += icon("down", 15);
+
 $("#profile").onclick = profile;
 $("#about").onclick = () =>
   openDialog(
     '<div class="body credits"><h2>About WeeMovies</h2><p>Discover movies and shows, save your favorites, and play selected films and episodes.</p><h3>Credits</h3><a href="https://www.themoviedb.org" target="_blank" rel="noopener"><img src="assets/tmdb.svg" width="98" alt="TMDB"></a><p>This product uses the TMDB API but is not endorsed or certified by TMDB.</p><p>Watch availability by JustWatch. Public domain selections from Internet Archive. Open films by Blender.</p></div>',
   );
-$("#search").innerHTML = icon("search", 25);
-$("#search").onclick = () => render("Search");
+$("#search").innerHTML = icon("search", 23);
+$("#search").onclick = () => (page === "Search" ? weeBack() : render("Search"));
+let swipe;
+hero.addEventListener(
+  "touchstart",
+  (e) => {
+    swipe = e.touches.length === 1 ? e.touches[0] : null;
+  },
+  { passive: true },
+);
+hero.addEventListener(
+  "touchend",
+  (e) => {
+    if (!swipe || !e.changedTouches.length) return;
+    const dx = e.changedTouches[0].clientX - swipe.clientX,
+      dy = e.changedTouches[0].clientY - swipe.clientY;
+    swipe = null;
+    if (Math.abs(dx) > 65 && Math.abs(dx) > 2 * Math.abs(dy)) {
+      slide = (slide + (dx < 0 ? 1 : features.length - 1)) % features.length;
+      feature();
+    }
+  },
+  { passive: true },
+);
+document.addEventListener("keydown", (e) => {
+  if (
+    modal.open ||
+    window.weeProtected ||
+    e.target.matches("input,textarea,select")
+  )
+    return;
+  if (
+    e.key === "/" ||
+    ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k")
+  ) {
+    e.preventDefault();
+    render("Search");
+  }
+});
+
 modal.onclose = () => {
   if (window.weeProtected) window.weeClose();
   stopPlayer();
@@ -982,6 +1057,10 @@ document.addEventListener("click", (e) => {
   let b = e.target.closest("button");
   if (!b) return;
   let d = b.dataset;
+  if ("return" in d) {
+    weeBack();
+    return;
+  }
   if ("top" in d) window.scrollTo({ top: 0, behavior: "smooth" });
   if (d.step) {
     const rail = b.closest("section").querySelector(".rail");
@@ -1086,7 +1165,7 @@ function addFilePicker(t) {
       "beforeend",
       "<small>Select multiple files named S01E01, S01E02, etc. to group them by season.</small>",
     );
-  modal.querySelector(".actions").after(area);
+  modal.querySelector(".titleBody > p").after(area);
 }
 function playTitle(t, local) {
   const tracks = local || t.episodes || [{ src: t.stream }];
@@ -1496,8 +1575,8 @@ function weeBack() {
     return true;
   }
   if (page !== "Home") {
-    render("Home");
-    $(".brand").focus();
+    render("Home", true);
+    $(".brand").focus({ preventScroll: true });
     return true;
   }
   return false;
