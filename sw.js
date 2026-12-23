@@ -1,5 +1,5 @@
 const prefix = "weemovies-shell-";
-const cacheName = prefix + "1";
+const cacheName = prefix + "2";
 const shell = [
   "./",
   "index.html",
@@ -39,6 +39,8 @@ self.addEventListener("fetch", (event) => {
     !url.href.startsWith(self.registration.scope)
   )
     return;
+  url.hash = "";
+  if(event.request.mode === "navigate") url.search = "";
   const path = url.href.slice(self.registration.scope.length);
   if (
     !shell.includes(path || "./") &&
@@ -48,10 +50,10 @@ self.addEventListener("fetch", (event) => {
   event.respondWith(
     (async () => {
       const cache = await caches.open(cacheName);
-      const stored = await cache.match(event.request);
+      const stored = await cache.match(url.href);
       if (stored) return stored;
       const response = await fetch(event.request);
-      if (response.ok) await cache.put(event.request, response.clone());
+      if (response.ok) await cache.put(url.href, response.clone());
       return response;
     })(),
   );
