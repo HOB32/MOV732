@@ -1,4 +1,4 @@
-# Vanta
+# WeeMovies
 
 Open index.html for the portable catalog. The built-in video player works in this mode. YouTube links open externally.
 

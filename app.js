@@ -48,11 +48,11 @@ const actions = (t) =>
 const features = catalog.slice(0, 5);
 function feature() {
   const t = features[slide];
-  hero.innerHTML = `<img class="scene" alt="" src="${t.back}"><div class="shade"></div><div class="intro">
+  hero.innerHTML = `<img class="scene" alt="" src="${t.back}"><div class="shade"></div><div class="intro"><div class="featureTag">Featured ${series(t) ? "series" : "movie"}</div>
 ${slide === 0 ? `<h1 class="dune" aria-label="Dune Part Two"><svg viewBox="0 0 440 74" fill="none" stroke="currentColor" stroke-width="6"><path d="M3 4h31a33 33 0 0 1 0 66H3M126 4v33a33 33 0 0 0 66 0V4M249 70V37a33 33 0 0 1 66 0v33M438 4h-31a33 33 0 0 0 0 66h31"/><circle cx="413" cy="37" r="6" fill="currentColor" stroke="none"/></svg><span>PART TWO</span></h1>` : `<h1>${esc(t.title)}</h1>`}
 ${meta(t)}<p>${esc(t.summary)}</p><div class="buttons">${actions(t)}<button class="info round" data-detail="${t.id}" aria-label="More information and where to watch">${icon("info", 23)}</button></div></div>
 <div class="pager"><button class="round" aria-label="Previous feature" data-slide="${(slide + 4) % 5}">${icon("left")}</button>
-${features.map((x, i) => `<button class="dot ${slide === i ? "on" : ""}" data-slide="${i}" aria-label="${esc(x.title)}"></button>`).join("")}
+${features.map((x, i) => `<button class="dot ${slide === i ? "on" : ""}" data-slide="${i}" aria-label="${esc(x.title)}" aria-pressed="${slide === i}" title="${esc(x.title)}"><img src="${x.back}" alt=""></button>`).join("")}
 <button class="round" aria-label="Next feature" data-slide="${(slide + 1) % 5}">${icon("right")}</button></div>`;
 }
 function cards(items) {
@@ -94,7 +94,7 @@ function homeRows() {
   ]
     .map(
       (name) =>
-        `<section><div class="heading"><h2>${name === "Trending Now" ? icon("trend", 25) : ""}${name}</h2><button data-page="${name}">View all ${icon("right", 15)}</button></div><div class="rail">${cards(rows[name].slice(0, 12))}</div></section>`,
+        `<section><div class="heading"><h2>${name === "Trending Now" ? icon("trend", 25) : ""}${name}</h2><div class="rowTools"><button data-page="${name}">View all ${icon("right", 15)}</button><button data-step="-1" aria-label="Previous ${name}">${icon("left", 16)}</button><button data-step="1" aria-label="Next ${name}">${icon("right", 16)}</button></div></div><div class="rail">${cards(rows[name].slice(0, 12))}</div></section>`,
     )
     .join("");
 }
@@ -157,7 +157,7 @@ function search() {
     );
   function results(a) {
     $("#results").innerHTML =
-      `<h2>${q ? "Search results" : "Popular picks"}</h2><div class="grid">${cards(a)}</div>${q ? `<p>${a.length ? "Looking for another title?" : "No matching titles here."} <a target="_blank" rel="noopener" href="https://www.themoviedb.org/search?query=${encodeURIComponent(q)}">Search TMDB ↗</a></p>` : ""}`;
+      `<h2>${q ? "Search results" : "Popular picks"}</h2><div class="grid">${cards(a)}</div>${q ? `<p>${a.length ? "Looking for another title?" : "No matching titles here."} <a target="_blank" rel="noopener" href="https://www.themoviedb.org/search?query=${encodeURIComponent(q)}">More results ↗</a></p>` : ""}`;
   }
   results(q ? items : collections()["Trending Now"]);
   if (q)
@@ -220,7 +220,7 @@ async function trailer(t) {
 function profile() {
   const names = new Intl.DisplayNames(["en"], { type: "region" });
   openDialog(
-    `<div class="body"><h2>${user ? "Your account" : "Welcome to Vanta"}</h2><div id="account"></div><label>Viewing region <select id="region">${[...new Set([region, ..."US GB IN CA AU NZ IE DE FR ES IT NL PL PT BR MX AR ZA SE NO FI DK JP KR SG PH ID MY TH HK TW AE SA TR CH AT BE GR CZ HU RO IL PK EG NG CL CO PE UA".split(" ")])].map((r) => `<option value="${esc(r)}">${esc(names.of(r))}</option>`).join("")}</select></label><button class="primary" data-page="My List">My List (${saved.length})</button></div>`,
+    `<div class="body"><h2>${user ? "Your account" : "Welcome to WeeMovies"}</h2><div id="account"></div><label>Viewing region <select id="region">${[...new Set([region, ..."US GB IN CA AU NZ IE DE FR ES IT NL PL PT BR MX AR ZA SE NO FI DK JP KR SG PH ID MY TH HK TW AE SA TR CH AT BE GR CZ HU RO IL PK EG NG CL CO PE UA".split(" ")])].map((r) => `<option value="${esc(r)}">${esc(names.of(r))}</option>`).join("")}</select></label><button class="primary" data-page="My List">My List (${saved.length})</button></div>`,
   );
   accountPanel();
   $("#region").onchange = (e) =>
@@ -228,6 +228,10 @@ function profile() {
 }
 $("#profile").innerHTML += icon("down", 15);
 $("#profile").onclick = profile;
+$("#about").onclick = () =>
+  openDialog(
+    '<div class="body credits"><h2>About WeeMovies</h2><p>Discover movies and shows, save your favorites, and play selected films and episodes.</p><h3>Credits</h3><a href="https://www.themoviedb.org" target="_blank" rel="noopener"><img src="assets/tmdb.svg" width="98" alt="TMDB"></a><p>This product uses the TMDB API but is not endorsed or certified by TMDB.</p><p>Watch availability by JustWatch. Public domain selections from Internet Archive. Open films by Blender.</p></div>',
+  );
 $("#search").innerHTML = icon("search", 25);
 $("#search").onclick = () => render("Search");
 modal.onclose = () => {
@@ -249,6 +253,21 @@ document.addEventListener("click", (e) => {
   let b = e.target.closest("button");
   if (!b) return;
   let d = b.dataset;
+  if ("top" in d) window.scrollTo({ top: 0, behavior: "smooth" });
+  if (d.step) {
+    const rail = b.closest("section").querySelector(".rail");
+    const end = rail.scrollWidth - rail.clientWidth;
+    const dir = Number(d.step);
+    rail.scrollTo({
+      left:
+        dir < 0 && rail.scrollLeft < 2
+          ? end
+          : dir > 0 && rail.scrollLeft >= end - 2
+            ? 0
+            : rail.scrollLeft + dir * rail.clientWidth,
+      behavior: "smooth",
+    });
+  }
   if (d.page) {
     modal.close();
     render(d.page);

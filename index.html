@@ -3,24 +3,21 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Vanta | Movies & TV Shows</title>
+    <title>WeeMovies | Movies & TV Shows</title>
     <link rel="stylesheet" href="style.css" />
-    <link rel="icon" href="data:," />
+    <link rel="icon" href="assets/wee.svg" />
   </head>
   <body>
     <header>
       <button class="brand" data-page="Home">
-        <svg viewBox="0 0 42 38">
-          <path fill="#c31533" d="M0 2h12l13 25-5 10H17Z" />
-          <path fill="#ff334c" d="M29 2h12L23 37h-6l-3-6Z" /></svg
-        >Vanta
+        <img src="assets/wee.svg" alt="" />WeeMovies
       </button>
       <nav></nav>
       <div class="tools">
         <button id="search" aria-label="Search"></button
         ><button id="profile" aria-label="Profile and viewing region">
           <svg viewBox="0 0 36 36" width="36">
-            <rect width="36" height="36" rx="9" fill="#e52b41" />
+            <rect width="36" height="36" rx="9" fill="#e50914" />
             <g fill="white">
               <circle cx="11" cy="14" r="2" />
               <circle cx="25" cy="14" r="2" />
@@ -41,13 +38,10 @@
       <div id="browse"></div>
     </main>
     <footer>
-      <a href="https://www.themoviedb.org"
-        ><img width="90" src="assets/tmdb.svg" alt="TMDB"
-      /></a>
-      <p>
-        This product uses the TMDB API but is not endorsed or certified by
-        TMDB.<br />Watch availability by JustWatch.
-      </p>
+      <button data-page="Home">
+        <img src="assets/wee.svg" alt="" width="22" />WeeMovies</button
+      ><button id="about">About &amp; credits</button
+      ><button data-top>Back to top ↑</button>
     </footer>
     <dialog aria-label="Title and viewing options"></dialog>
     <script src="assets/supabase.js"></script>
