@@ -1892,3 +1892,38 @@ nav .active:after {
     padding: 0 8px;
   }
 }
+
+.embed #screen:has(.guardNotice) {
+  aspect-ratio: auto;
+  max-height: none;
+  background: #09090b;
+}
+.guardNotice {
+  text-align: center;
+  padding: clamp(18px, 4vw, 50px);
+  max-width: 500px;
+}
+.guardNotice h3 {
+  margin: 0;
+}
+.guardNotice p {
+  font-size: 14px;
+  color: #d4d4da;
+  line-height: 1.55;
+}
+.guardNotice button {
+  min-height: 44px;
+  margin-inline: 8px;
+  font-size: 14px;
+}
+#allowPlayer {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.embed button[hidden] {
+  display: none;
+}
+.embed #embedNote {
+  font-size: 13px;
+  color: #c3c3cc;
+}
