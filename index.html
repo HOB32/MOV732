@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#09090b" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="WeeMovies" />
+    <link rel="apple-touch-icon" href="assets/icon-180.png" />
+    <link rel="manifest" href="manifest.webmanifest" />
+    <title>WeeMovies | Movies & TV Shows</title>
+    <link rel="stylesheet" href="style.css" />
+    <link rel="icon" href="assets/wee.svg" />
+  </head>
+  <body>
+    <header>
+      <button class="brand" data-page="Home">
+        <img src="assets/wee.svg" alt="" />WeeMovies
+      </button>
+      <nav></nav>
+      <div class="tools">
+        <button id="install" aria-label="Get the app" title="Get the app">
+          <svg
+            viewBox="0 0 24 24"
+            width="21"
+            height="21"
+            stroke="currentColor"
+            stroke-width="1.9"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            fill="none"
+          >
+            <path
+              d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"
+            /></svg
+          ><span>Get app</span></button
+        ><button id="search" aria-label="Search"></button
+        ><button id="profile" aria-label="Profile and viewing region">
+          <svg viewBox="0 0 36 36" width="36">
+            <rect width="36" height="36" rx="9" fill="#e50914" />
+            <g fill="white">
+              <circle cx="11" cy="14" r="2" />
+              <circle cx="25" cy="14" r="2" />
+            </g>
+            <path
+              d="M11 22 Q18 29 26 21"
+              fill="none"
+              stroke="white"
+              stroke-width="2.2"
+              stroke-linecap="round"
+            />
+          </svg>
+        </button>
+      </div>
+    </header>
+    <main>
+      <div id="hero"></div>
+      <div id="browse"></div>
+    </main>
+    <footer>
+      <button data-page="Home">
+        <img src="assets/wee.svg" alt="" width="22" />WeeMovies</button
+      ><button id="about">About &amp; credits</button
+      ><button data-top>Back to top ↑</button>
+    </footer>
+    <dialog aria-label="Title and viewing options"></dialog>
+    <script src="assets/supabase.js"></script>
+    <script src="catalog.js"></script>
+    <script src="app.js"></script>
+  </body>
+</html>
