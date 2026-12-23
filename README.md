@@ -59,7 +59,16 @@ TMDB supplies the season and episode menus. If unavailable, enter positive seaso
 
 ## Local protected window
 
-On localhost the Vidzee player opens in a temporary Chrome or Edge session. The player uses the Ghostery network filter engine with EasyList and a targeted filter for misleading extension prompts. The first run needs network access to fetch the list. Rules are cached in node_modules and refreshed daily. Close the parent dialog to stop the window. Do not install software requested by a third-party player. The public web app and APK retain the iframe sandbox but cannot use the local browser filter.
+On localhost the Vidzee player opens in a temporary Chrome or Edge session. The player uses the Ghostery network filter engine with EasyList and a targeted filter for misleading extension prompts. The first run needs network access to fetch the list. Rules are cached in node_modules and refreshed daily. Close the parent dialog to stop the window. Do not install software requested by a third-party player.
+## WeeMovies Shield
+
+Android and TV version 1.1.0 bundle the player filter and AndroidX WebKit 1.12.1. Update Android System WebView for document-start support. The app blocks known advertising hosts, new windows, downloads and scripted dialogs even when document-start is unavailable.
+
+For desktop Chrome or Edge, unzip WeeMovies-Shield.zip from the release, enable Developer mode on the extensions page, select Load unpacked and choose the folder containing manifest.json. Refresh the site. No store installation or automatic updates are provided. Never install software offered by a video frame.
+
+The extension filters network requests initiated by Vidzee and Vidnest, including when embedded elsewhere. The prompt filter runs in those frames under the WeeMovies host. No browsing data is sent to a filtering service. To build the extension zip, include guard.js, manifest.json, rules.json and status.js at its root.
+
+On browsers without Shield, Vidzee stays unloaded until the viewer opts in per player session. Stop player unloads the entire frame. Shield cannot guarantee removal of all ads, particularly those encoded in video. Host changes may require an update.
 
 ## Weekly discovery
 

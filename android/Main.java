@@ -1,6 +1,12 @@
 package io.github.hob32.weemovies;
 
 import android.app.Activity;
+import androidx.webkit.WebViewCompat;
+import androidx.webkit.WebViewFeature;
+import java.util.Collections;
+import java.io.InputStream;
+import java.io.ByteArrayInputStream;
+import java.util.Scanner;
 import android.content.Intent;
 import android.content.res.Configuration;
 import android.net.Uri;
@@ -11,6 +17,31 @@ import android.widget.*;
 
 public final class Main extends Activity {
     private static final String HOME = "https://hob32.github.io/MOV732/";
+    private static final String[] AD_HOSTS = {"doubleclick.net", "googlesyndication.com", "popads.net", "popcash.net", "adsterra.com", "propellerads.com", "adexchangeclear.com", "exoclick.com", "onclicka.com", "onclickalgo.com", "pushwoosh.com", "adnxs.com", "palledanswer.com"};
+    private boolean outsidePlayerScript(WebResourceRequest request, String host) {
+        String ref = request.getRequestHeaders().get("Referer");
+        if (ref == null) return false;
+        String source = Uri.parse(ref).getHost();
+        if (!"vidzee.site".equals(source) && !"vidnest.pro".equals(source)) return false;
+        String path = request.getUrl().getPath();
+        if (!"script".equals(request.getRequestHeaders().get("Sec-Fetch-Dest")) &&
+                (path == null || !(path.endsWith(".js") || path.endsWith(".mjs")))) return false;
+        return !(host.equals("vidzee.site") || host.endsWith(".vidzee.site") ||
+                host.equals("vidnest.pro") || host.endsWith(".vidnest.pro") ||
+                host.equals("cdn.jsdelivr.net") || host.equals("cdnjs.cloudflare.com") || host.equals("unpkg.com"));
+    }
+    private boolean installShield(WebView view) {
+        try {
+            if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return false;
+            try (InputStream in = getAssets().open("guard.js");
+                 Scanner reader = new Scanner(in, "UTF-8").useDelimiter("\\A")) {
+                WebViewCompat.addDocumentStartJavaScript(view, reader.next(), Collections.singleton("*"));
+                return true;
+            }
+        } catch (Exception | LinkageError unavailable) {
+            return false;
+        }
+    }
     private WebView web;
     private FrameLayout root;
     private View video;
@@ -39,8 +70,21 @@ public final class Main extends Activity {
         s.setSupportMultipleWindows(true);
         s.setMediaPlaybackRequiresUserGesture(false);
         boolean tv = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_TYPE_MASK) == Configuration.UI_MODE_TYPE_TELEVISION;
-        s.setUserAgentString(s.getUserAgentString() + (tv ? " WeeMoviesTV" : " WeeMoviesApp"));
+        s.setUserAgentString(s.getUserAgentString() + (tv ? " WeeMoviesTV" : " WeeMoviesApp")
+                + (installShield(web) ? " WeeShield/1" : ""));
+        web.setDownloadListener((url, agent, disposition, type, length) -> {});
         web.setWebViewClient(new WebViewClient() {
+            @Override public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
+                String host = r.getUrl().getHost();
+                if (host != null) {
+                    host = host.toLowerCase(java.util.Locale.ROOT);
+                    if (outsidePlayerScript(r, host)) return new WebResourceResponse("text/plain", "utf-8", new ByteArrayInputStream(new byte[0]));
+                    for (String ad : AD_HOSTS)
+                        if (host.equals(ad) || host.endsWith("." + ad))
+                            return new WebResourceResponse("text/plain", "utf-8", new ByteArrayInputStream(new byte[0]));
+                }
+                return null;
+            }
             @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
                 Uri uri = r.getUrl();
                 if (!"https".equals(uri.getScheme())) return true;
@@ -61,6 +105,10 @@ public final class Main extends Activity {
             }
         });
         web.setWebChromeClient(new WebChromeClient() {
+            @Override public boolean onCreateWindow(WebView v, boolean dialog, boolean gesture, android.os.Message msg) { return false; }
+            @Override public boolean onJsAlert(WebView v, String url, String text, JsResult result) { result.cancel(); return true; }
+            @Override public boolean onJsConfirm(WebView v, String url, String text, JsResult result) { result.cancel(); return true; }
+            @Override public boolean onJsPrompt(WebView v, String url, String text, String value, JsPromptResult result) { result.cancel(); return true; }
             @Override public void onShowCustomView(View view, CustomViewCallback cb) {
                 if (video != null) { cb.onCustomViewHidden(); return; }
                 callback = cb;

@@ -1,0 +1,62 @@
+[
+  {
+    "id": 1,
+    "action": {
+      "type": "block"
+    },
+    "condition": {
+      "initiatorDomains": [
+        "vidzee.site",
+        "vidnest.pro"
+      ],
+      "requestDomains": [
+        "doubleclick.net",
+        "googlesyndication.com",
+        "popads.net",
+        "popcash.net",
+        "adsterra.com",
+        "propellerads.com",
+        "adexchangeclear.com",
+        "exoclick.com",
+        "onclicka.com",
+        "onclickalgo.com",
+        "pushwoosh.com",
+        "adnxs.com",
+        "palledanswer.com"
+      ],
+      "resourceTypes": [
+        "script",
+        "image",
+        "stylesheet",
+        "font",
+        "sub_frame",
+        "xmlhttprequest",
+        "ping",
+        "other",
+        "websocket"
+      ]
+    }
+  },
+  {
+    "id": 2,
+    "action": {
+      "type": "block"
+    },
+    "condition": {
+      "initiatorDomains": [
+        "vidzee.site",
+        "vidnest.pro"
+      ],
+      "excludedRequestDomains": [
+        "vidzee.site",
+        "vidnest.pro",
+        "cdn.jsdelivr.net",
+        "cdnjs.cloudflare.com",
+        "unpkg.com"
+      ],
+      "resourceTypes": [
+        "script"
+      ]
+    }
+  }
+]

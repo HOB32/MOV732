@@ -57,16 +57,23 @@ test("player guard removes repeated installation pitches and keeps playback erro
     assert.equal(count(), 1);
     for (let attempt = 0; attempt < 3; attempt++) {
       await child.evaluate((attempt) => {
+        document.querySelector("video").style.filter = "blur(4px)";
         const layer = document.createElement("div");
         layer.style.cssText = "position:fixed;inset:0";
         document.body.appendChild(layer);
         const container =
           attempt === 1 ? layer.attachShadow({ mode: "open" }) : layer;
         container.innerHTML =
-          '<section role="dialog">Please install <b>Ad Blocker Pro</b> to unlock the content.<button>OK</button></section>';
+          '<section role="dialog">Please install <b>Ad Blocker Unlimited</b> to unlock the content.<button>OK</button></section>';
       }, attempt);
       assert.equal(await child.locator("[role=dialog]").count(), 0);
       assert.equal(await child.locator("video").count(), 1);
+      assert.equal(
+        await child
+          .locator("video")
+          .evaluate((v) => getComputedStyle(v).filter),
+        "none",
+      );
       assert.equal(
         await child.locator("[role=alert]").innerText(),
         "Cannot play this file",

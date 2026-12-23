@@ -9,3 +9,5 @@ node_modules/
 *.jks
 *.dpapi
 *.idsig
+
+blocker/_metadata/

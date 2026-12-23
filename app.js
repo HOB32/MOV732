@@ -777,6 +777,13 @@ function protectedPlayer(t) {
   run("open");
 }
 
+function shieldReady() {
+  return (
+    !!window.weeProtected ||
+    /\bWeeShield\/1\b/.test(navigator.userAgent) ||
+    document.documentElement.dataset.weeShield === "extension"
+  );
+}
 function embedPlayer(t) {
   const tv = series(t),
     id = tv ? t.id.slice(1) : t.id;
@@ -794,7 +801,7 @@ function embedPlayer(t) {
  <div class="filmhead"><button data-detail="${t.id}">${icon("left", 16)} Details</button><h2>${esc(t.title)}</h2></div>
  <div id="screen"><p>Loading player…</p></div>
  ${tv ? '<div class="selectors"><select id="season" aria-label="Season" disabled><option>Loading seasons…</option></select><select id="episode" aria-label="Episode" disabled><option>Loading episodes…</option></select></div>' : ""}
- <div class="transport"><button id="retry">Reload player</button><span id="embedNote" role="status">Vidzee</span>${tv ? '<button class="primary" id="next" disabled>Next episode ›</button>' : ""}</div>
+ <div class="transport"><button id="retry">Reload player</button><button id="shieldStop" hidden>Stop player</button><span id="embedNote" role="status">Vidzee</span>${tv ? '<button class="primary" id="next" disabled>Next episode ›</button>' : ""}</div>
  </article>`);
   const screen = $("#screen"),
     note = $("#embedNote"),
@@ -829,8 +836,36 @@ function embedPlayer(t) {
     frame?.remove();
     frame = null;
   };
-  function show(path) {
+  let allowed = false;
+  const stop = $("#shieldStop"),
+    retry = $("#retry");
+  stop.onclick = () => {
+    allowed = false;
+    frame?.remove();
+    frame = null;
+    show(current, true);
+  };
+  function show(path, stopped = false) {
     current = path;
+    const filtered = shieldReady();
+    if (stopped || (!filtered && !allowed)) {
+      stop.hidden = retry.hidden = true;
+      note.textContent = filtered ? "Player stopped" : "Shield unavailable";
+      screen.innerHTML = `<div class="guardNotice">
+        <h3>${filtered ? "Player stopped" : "WeeMovies Shield is off"}</h3>
+        <p>Vidzee can show misleading installation prompts. Never install anything a video asks for.</p>
+        ${filtered ? "" : packaged ? "<p>Update WeeMovies and Android System WebView for filtering.</p>" : '<button id="shieldHelp" class="primary">Get Shield</button>'}
+        <button id="allowPlayer">${filtered ? "Restart player" : "Continue without Shield"}</button>
+      </div>`;
+      const help = $("#shieldHelp");
+      if (help) help.onclick = installPanel;
+      $("#allowPlayer").onclick = () => {
+        allowed = true;
+        show(current);
+      };
+      return;
+    }
+    retry.hidden = stop.hidden = false;
     const url = new URL("/embed/" + path, origin);
     url.search = new URLSearchParams({
       autoplay: "true",
@@ -849,7 +884,7 @@ function embedPlayer(t) {
       "allow-scripts allow-same-origin allow-presentation",
     );
     frame.src = url.href;
-    note.textContent = "Vidzee";
+    note.textContent = filtered ? "Shield on" : "Shield off";
     screen.replaceChildren(frame);
   }
   $("#retry").onclick = () => (current ? show(current) : embedPlayer(t));
@@ -898,11 +933,13 @@ function embedPlayer(t) {
     next.disabled = true;
     episode.disabled = true;
     current = "";
+    stop.hidden = retry.hidden = true;
     frame = null;
     episode.innerHTML = "<option>Loading episodes…</option>";
     screen.innerHTML = "<p>Loading episodes…</p>";
     const data = await api("show/" + id + "/" + s);
     if (v !== version || !screen.isConnected) return;
+    retry.hidden = false;
     const count = seasons[season.selectedIndex].count;
     const episodes = data?.length
       ? data
@@ -1545,6 +1582,9 @@ function installPanel() {
  <a class="primary" href="${releaseBase}WeeMovies.apk">Download APK ↓</a>
  <small>Android 7 or newer with an updated WebView. On TV, transfer the APK by USB and open it with a file manager.</small>
  </div><figure><img width="134" height="134" src="assets/install.png" alt="Scan to open WeeMovies on your phone"><figcaption>Scan with your phone</figcaption></figure></div>
+ <h3>WeeMovies Shield</h3>
+ <p>Android and Android TV include filtering in version 1.1 with a compatible WebView. On desktop, <a href="${releaseBase}WeeMovies-Shield.zip">download Shield</a> and unzip it. Open Chrome or Edge extensions, enable Developer mode, choose Load unpacked, select the folder with manifest.json and refresh WeeMovies.</p>
+ <small>Shield filters known ad networks and fake installation prompts. New ads can slip through. Use Stop player if a prompt appears. Standard mobile Safari and TV browsers do not include Shield.</small>
  <h3>iPhone &amp; iPad</h3><p>Open <a href="https://hob32.github.io/MOV732/" target="_blank" rel="noopener">WeeMovies in Safari</a>, tap Share, then Add to Home Screen. Turn on Open as Web App if shown.</p>
  <h3>Computer</h3><p>Open the <a href="https://hob32.github.io/MOV732/" target="_blank" rel="noopener">web app</a> in Chrome or Edge and choose Install from the address bar or browser menu.</p>
  <h3>Other smart TVs</h3><p>In a compatible TV browser, go to <b>hob32.github.io/MOV732/</b> and bookmark it. Use the arrows and OK to browse.</p>
