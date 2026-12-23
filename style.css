@@ -331,14 +331,13 @@ h2 svg {
   gap: 4px;
 }
 .poster b {
-  left: 10px;
-  right: auto;
+  right: 9px;
   background: var(--red);
 }
 .poster svg {
   width: 12px;
 }
-.card span,
+.card > span,
 small {
   display: block;
   margin-top: 10px;
@@ -1068,4 +1067,363 @@ dialog {
 }
 .embed input:invalid {
   outline: 2px solid var(--red);
+}
+
+.isolated header,
+.isolated main,
+.isolated footer {
+  display: none;
+}
+.isolated dialog:has(.cinema) {
+  width: min(98vw, 1500px);
+  max-height: 99dvh;
+}
+.isolated .embed #screen {
+  max-height: calc(100dvh - 235px);
+}
+.isolated .filmhead {
+  margin-bottom: 10px;
+}
+.isolated .transport {
+  margin-bottom: 0;
+}
+.isolated .cinema {
+  padding: 14px 20px;
+}
+.protected button:disabled {
+  opacity: 0.55;
+}
+@media (max-width: 620px) {
+  .isolated .embed #screen {
+    max-height: 55dvh;
+  }
+}
+[hidden] {
+  display: none !important;
+}
+#install {
+  border: 1px solid #ffffff38;
+  border-radius: 30px;
+  padding: 9px 16px;
+  font-size: 13px;
+  font-weight: 750;
+  gap: 8px;
+  background: #16161975;
+}
+#install:hover {
+  background: #ffffff20;
+}
+#install svg {
+  width: 17px;
+  height: 17px;
+}
+.installGrid {
+  display: flex;
+  gap: 20px;
+  align-items: center;
+  justify-content: space-between;
+}
+.installGrid figure {
+  margin: 16px 0 0;
+  text-align: center;
+  color: #c6c6cc;
+  font-size: 12px;
+}
+.installGrid img {
+  border-radius: 12px;
+}
+.installBody p {
+  font-size: 14px;
+  margin: 6px 0 12px;
+}
+.installBody h3 {
+  margin: 18px 0 8px;
+}
+.installBody a:not(.primary) {
+  height: auto;
+  background: none;
+  color: white;
+}
+.installBody .liteOption {
+  margin: 20px 0 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.liteOption input {
+  flex: none;
+  accent-color: var(--red);
+  height: 17px;
+  width: 17px;
+}
+.poster {
+  isolation: isolate;
+  border-radius: 12px;
+}
+.badges {
+  position: absolute;
+  z-index: 1;
+  top: 9px;
+  left: 9px;
+  display: flex;
+  align-items: center;
+  color: #fff;
+  background: #08090deb;
+  font:
+    800 11px/1 Manrope,
+    Arial,
+    sans-serif;
+  letter-spacing: 0.03em;
+  border: 1px solid #ffffff2b;
+  padding: 6px 8px;
+  border-radius: 6px;
+  box-shadow: 0 2px 6px #0003;
+  pointer-events: none;
+}
+.badges span + span {
+  border-left: 1px solid #ffffff50;
+  margin-left: 7px;
+  padding-left: 7px;
+  font-weight: 700;
+  letter-spacing: 0.025em;
+}
+.poster strong {
+  top: auto;
+  bottom: 9px;
+  right: 9px;
+  backdrop-filter: none;
+}
+.poster em {
+  font-size: 10px;
+  padding: 6px;
+}
+.poster b {
+  left: auto;
+  right: 9px;
+}
+.card {
+  scroll-margin-block: 105px 20px;
+}
+.card:focus-visible {
+  outline: none;
+}
+.card:focus-visible .poster:after {
+  box-shadow: inset 0 0 0 2px white;
+  border: 2px solid white;
+}
+.card:focus-visible > span {
+  color: white;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.rail {
+  scroll-padding-inline: 0;
+}
+.card > span {
+  font-size: 16px;
+  font-weight: 750;
+  letter-spacing: -0.025em;
+}
+.card small {
+  color: #a5a5af;
+}
+.heading h2 {
+  font-weight: 800;
+  letter-spacing: -0.04em;
+}
+.primary,
+.secondary {
+  border-radius: 10px;
+}
+.primary {
+  background: linear-gradient(155deg, #fa1625, #d90419);
+}
+header {
+  gap: clamp(18px, 3.5vw, 76px);
+}
+body:not(.tv) .intro p {
+  text-wrap: pretty;
+}
+@media (prefers-reduced-motion: no-preference) {
+  html:not(.lite) .scene {
+    animation: reveal 0.48s ease-out;
+  }
+  html:not(.lite) .intro,
+  html:not(.lite) dialog[open],
+  html:not(.lite) .inner .grid {
+    animation: rise 0.32s cubic-bezier(0.22, 0.61, 0.36, 1);
+  }
+  html:not(.lite) .card .poster img {
+    transition: transform 0.42s cubic-bezier(0.17, 0.67, 0.31, 1);
+  }
+  html:not(.lite) .card:focus-visible .poster img {
+    transform: scale(1.045);
+  }
+  html:not(.lite) .primary:active,
+  html:not(.lite) .secondary:active {
+    transform: scale(0.97);
+  }
+}
+@keyframes reveal {
+  from {
+    opacity: 0.35;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes rise {
+  from {
+    opacity: 0.55;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@keyframes introRise {
+  from {
+    opacity: 0.6;
+    transform: translateY(calc(-50% + 9px));
+  }
+  to {
+    opacity: 1;
+    transform: translateY(-50%);
+  }
+}
+@media (min-width: 681px) {
+  html:not(.lite) .intro {
+    animation-name: introRise;
+  }
+}
+@media (max-width: 1170px) {
+  #install span {
+    display: none;
+  }
+  #install {
+    padding: 9px;
+  }
+}
+@media (max-width: 930px) {
+  .tools {
+    gap: 12px;
+  }
+  nav {
+    gap: 1.6vw;
+  }
+  .brand {
+    font-size: 22px;
+  }
+  .brand img {
+    width: 31px;
+  }
+}
+@media (max-width: 820px) {
+  header {
+    gap: 0;
+  }
+  .brand {
+    font-size: 24px;
+  }
+  .tools {
+    gap: 17px;
+  }
+  #install {
+    border: none;
+    background: none;
+    padding: 0;
+  }
+  #install svg {
+    width: 22px;
+    height: 22px;
+  }
+}
+@media (max-width: 490px) {
+  .installGrid figure {
+    display: none;
+  }
+  .badges {
+    font-size: 10px;
+    top: 7px;
+    left: 7px;
+  }
+  .poster strong {
+    bottom: 7px;
+    right: 7px;
+  }
+  .card > span {
+    font-size: 14px;
+  }
+  .card small {
+    font-size: 12px;
+  }
+  .tools {
+    gap: 13px;
+  }
+  .poster em {
+    font-size: 9px;
+    bottom: 7px;
+    left: 7px;
+  }
+}
+@media (max-width: 370px) {
+  .tools {
+    gap: 10px;
+  }
+  .brand {
+    font-size: 20px;
+    gap: 4px;
+  }
+  .poster em {
+    font-size: 0;
+  }
+  .poster em:after {
+    content: "Free";
+    font-size: 10px;
+  }
+}
+.lite *,
+.lite *:before,
+.lite *:after {
+  transition: none !important;
+  animation: none !important;
+  backdrop-filter: none !important;
+  scroll-behavior: auto !important;
+}
+.lite .primary,
+.lite .badges {
+  box-shadow: none;
+}
+.lite .scene {
+  filter: none;
+}
+.lite dialog::backdrop {
+  backdrop-filter: none;
+  background: #000e;
+}
+.lite .card:hover img {
+  transform: none;
+}
+.tv button:focus-visible {
+  outline: 3px solid white;
+  outline-offset: 3px;
+}
+.tv .card:focus-visible {
+  outline: none;
+}
+.tv .card:focus-visible .poster:after {
+  border-color: #fff;
+}
+.tv .rail,
+.tv .grid {
+  --cols: 5;
+}
+.tv .tools {
+  gap: 14px;
+}
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation: none !important;
+  }
 }

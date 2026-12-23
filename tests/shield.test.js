@@ -1,0 +1,78 @@
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+const { chromium } = require("playwright-core");
+const { FiltersEngine } = require("@ghostery/adblocker");
+const { protect, handle } = require("../shield");
+
+test("reject off-site calls before opening any window", async () => {
+  let code;
+  await handle(
+    {
+      method: "POST",
+      headers: { origin: "https://unrelated.example", host: "localhost:3030" },
+    },
+    {
+      writeHead(status) {
+        code = status;
+      },
+      end() {},
+    },
+    3030,
+    true,
+  );
+  assert.equal(code, 403);
+});
+
+test("player guard removes repeated installation pitches and keeps playback errors", async () => {
+  const options = { headless: true, chromiumSandbox: true };
+  const browser = await chromium
+    .launch({ ...options, channel: "chrome" })
+    .catch(() => chromium.launch({ ...options, channel: "msedge" }));
+  try {
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    const origin = "http://127.0.0.1:3030";
+    // Serve an offline test page containing a nested, sandboxed player.
+    await context.route("**/*", (route) => {
+      const host = new URL(route.request().url()).hostname;
+      const body =
+        host === "127.0.0.1"
+          ? '<iframe sandbox="allow-scripts allow-same-origin" src="https://vidzee.site/test"></iframe>'
+          : host === "vidzee.site"
+            ? '<iframe src="https://player.example/test"></iframe>'
+            : '<video controls></video><div role="alert">Cannot play this file</div><script src="https://ad.example/pitch.js"></script>';
+      return route.fulfill({ contentType: "text/html", body });
+    });
+    const count = await protect(
+      context,
+      page,
+      origin,
+      FiltersEngine.parse("||ad.example^"),
+    );
+    await page.goto(origin);
+    const child = page
+      .frames()
+      .find((f) => f.url().startsWith("https://player.example"));
+    assert.ok(child);
+    assert.equal(count(), 1);
+    for (let attempt = 0; attempt < 3; attempt++) {
+      await child.evaluate((attempt) => {
+        const layer = document.createElement("div");
+        layer.style.cssText = "position:fixed;inset:0";
+        document.body.appendChild(layer);
+        const container =
+          attempt === 1 ? layer.attachShadow({ mode: "open" }) : layer;
+        container.innerHTML =
+          '<section role="dialog">Please install <b>Ad Blocker Pro</b> to unlock the content.<button>OK</button></section>';
+      }, attempt);
+      assert.equal(await child.locator("[role=dialog]").count(), 0);
+      assert.equal(await child.locator("video").count(), 1);
+      assert.equal(
+        await child.locator("[role=alert]").innerText(),
+        "Cannot play this file",
+      );
+    }
+  } finally {
+    await browser.close();
+  }
+});

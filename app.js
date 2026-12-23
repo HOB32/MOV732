@@ -52,14 +52,205 @@ function feature() {
 ${slide === 0 ? `<h1 class="dune" aria-label="Dune Part Two"><svg viewBox="0 0 440 74" fill="none" stroke="currentColor" stroke-width="6"><path d="M3 4h31a33 33 0 0 1 0 66H3M126 4v33a33 33 0 0 0 66 0V4M249 70V37a33 33 0 0 1 66 0v33M438 4h-31a33 33 0 0 0 0 66h31"/><circle cx="413" cy="37" r="6" fill="currentColor" stroke="none"/></svg><span>PART TWO</span></h1>` : `<h1>${esc(t.title)}</h1>`}
 ${meta(t)}<p>${esc(t.summary)}</p><div class="buttons">${actions(t)}<button class="info round" data-detail="${t.id}" aria-label="More information and where to watch">${icon("info", 23)}</button></div></div>
 <div class="pager"><button class="round" aria-label="Previous feature" data-slide="${(slide + 4) % 5}">${icon("left")}</button>
-${features.map((x, i) => `<button class="dot ${slide === i ? "on" : ""}" data-slide="${i}" aria-label="${esc(x.title)}" aria-pressed="${slide === i}" title="${esc(x.title)}"><img src="${x.back}" alt=""></button>`).join("")}
+${features.map((x, i) => `<button class="dot ${slide === i ? "on" : ""}" data-slide="${i}" aria-label="${esc(x.title)}" aria-pressed="${slide === i}" title="${esc(x.title)}"><img src="${x.back.replace("-wide.", "-preview.")}" alt=""></button>`).join("")}
 <button class="round" aria-label="Next feature" data-slide="${(slide + 1) % 5}">${icon("right")}</button></div>`;
+}
+const langCodes = {
+  aa: "AAR",
+  ab: "ABK",
+  ae: "AVE",
+  af: "AFR",
+  ak: "AKA",
+  am: "AMH",
+  an: "ARG",
+  ar: "ARA",
+  as: "ASM",
+  av: "AVA",
+  ay: "AYM",
+  az: "AZE",
+  ba: "BAK",
+  be: "BEL",
+  bg: "BUL",
+  bh: "BIH",
+  bi: "BIS",
+  bm: "BAM",
+  bn: "BEN",
+  bo: "BOD",
+  br: "BRE",
+  bs: "BOS",
+  ca: "CAT",
+  ce: "CHE",
+  ch: "CHA",
+  co: "COS",
+  cr: "CRE",
+  cs: "CES",
+  cu: "CHU",
+  cv: "CHV",
+  cy: "CYM",
+  da: "DAN",
+  de: "DEU",
+  dv: "DIV",
+  dz: "DZO",
+  ee: "EWE",
+  el: "ELL",
+  en: "ENG",
+  eo: "EPO",
+  es: "SPA",
+  et: "EST",
+  eu: "EUS",
+  fa: "FAS",
+  ff: "FUL",
+  fi: "FIN",
+  fj: "FIJ",
+  fo: "FAO",
+  fr: "FRA",
+  fy: "FRY",
+  ga: "GLE",
+  gd: "GLA",
+  gl: "GLG",
+  gn: "GRN",
+  gu: "GUJ",
+  gv: "GLV",
+  ha: "HAU",
+  he: "HEB",
+  hi: "HIN",
+  ho: "HMO",
+  hr: "HRV",
+  ht: "HAT",
+  hu: "HUN",
+  hy: "HYE",
+  hz: "HER",
+  ia: "INA",
+  id: "IND",
+  ie: "ILE",
+  ig: "IBO",
+  ii: "III",
+  ik: "IPK",
+  io: "IDO",
+  is: "ISL",
+  it: "ITA",
+  iu: "IKU",
+  ja: "JPN",
+  jv: "JAV",
+  ka: "KAT",
+  kg: "KON",
+  ki: "KIK",
+  kj: "KUA",
+  kk: "KAZ",
+  kl: "KAL",
+  km: "KHM",
+  kn: "KAN",
+  ko: "KOR",
+  kr: "KAU",
+  ks: "KAS",
+  ku: "KUR",
+  kv: "KOM",
+  kw: "COR",
+  ky: "KIR",
+  la: "LAT",
+  lb: "LTZ",
+  lg: "LUG",
+  li: "LIM",
+  ln: "LIN",
+  lo: "LAO",
+  lt: "LIT",
+  lu: "LUB",
+  lv: "LAV",
+  mg: "MLG",
+  mh: "MAH",
+  mi: "MRI",
+  mk: "MKD",
+  ml: "MAL",
+  mn: "MON",
+  mr: "MAR",
+  ms: "MSA",
+  mt: "MLT",
+  my: "MYA",
+  na: "NAU",
+  nb: "NOB",
+  nd: "NDE",
+  ne: "NEP",
+  ng: "NDO",
+  nl: "NLD",
+  nn: "NNO",
+  no: "NOR",
+  nr: "NBL",
+  nv: "NAV",
+  ny: "NYA",
+  oc: "OCI",
+  oj: "OJI",
+  om: "ORM",
+  or: "ORI",
+  os: "OSS",
+  pa: "PAN",
+  pi: "PLI",
+  pl: "POL",
+  ps: "PUS",
+  pt: "POR",
+  qu: "QUE",
+  rm: "ROH",
+  rn: "RUN",
+  ro: "RON",
+  ru: "RUS",
+  rw: "KIN",
+  sa: "SAN",
+  sc: "SRD",
+  sd: "SND",
+  se: "SME",
+  sg: "SAG",
+  si: "SIN",
+  sk: "SLK",
+  sl: "SLV",
+  sm: "SMO",
+  sn: "SNA",
+  so: "SOM",
+  sq: "SQI",
+  sr: "SRP",
+  ss: "SSW",
+  st: "SOT",
+  su: "SUN",
+  sv: "SWE",
+  sw: "SWA",
+  ta: "TAM",
+  te: "TEL",
+  tg: "TGK",
+  th: "THA",
+  ti: "TIR",
+  tk: "TUK",
+  tl: "TGL",
+  tn: "TSN",
+  to: "TON",
+  tr: "TUR",
+  ts: "TSO",
+  tt: "TAT",
+  tw: "TWI",
+  ty: "TAH",
+  ug: "UIG",
+  uk: "UKR",
+  ur: "URD",
+  uz: "UZB",
+  ve: "VEN",
+  vi: "VIE",
+  vo: "VOL",
+  wa: "WLN",
+  wo: "WOL",
+  xh: "XHO",
+  yi: "YID",
+  yo: "YOR",
+  za: "ZHA",
+  zh: "ZHO",
+  zu: "ZUL",
+};
+function badges(t) {
+  const lang = langCodes[t.language] || "UND";
+  const year = /^\d{4}$/.test(t.year) ? t.year : "TBA";
+  return `<div class="badges" title="Original language and release year"><span aria-label="Original language ${lang}">${lang}</span><span aria-label="Release year ${year}">${year}</span></div>`;
 }
 function cards(items) {
   return items
     .map(
       (t) =>
-        `<button class="card" data-detail="${t.id}"><div class="poster">${playable(t) ? "<em>▶ Watch free</em>" : ""}${t.poster ? `<img alt="" loading="lazy" src="${esc(t.poster)}">` : ""}${score(t)}${has(t) ? "<b>✓</b>" : ""}</div><span>${esc(t.title)}</span><small>${esc(t.year)} · ${series(t) ? "TV Show" : "Movie"}</small></button>`,
+        `<button class="card" data-detail="${t.id}"><div class="poster">${badges(t)}${playable(t) ? "<em>▶ Watch free</em>" : ""}${t.poster ? `<img alt="" loading="lazy" decoding="async" src="${esc(t.poster)}">` : ""}${score(t)}${has(t) ? "<b>✓</b>" : ""}</div><span>${esc(t.title)}</span><small>${series(t) ? "TV Show" : "Movie"}${t.genres?.length ? " · " + esc(t.genres[0]) : ""}</small></button>`,
     )
     .join("");
 }
@@ -116,8 +307,8 @@ function render(next) {
     homeRows();
   } else if (page === "Search") {
     browse.innerHTML = `<div class="query">${icon("search")}<input placeholder="Search movies and TV shows" aria-label="Search titles" type="search"><button data-page="Home" aria-label="Close search">${icon("close")}</button></div><div id="results"></div>`;
-    $("input").oninput = search;
-    $("input").focus();
+    $(".query input").oninput = search;
+    $(".query input").focus();
     search();
   } else {
     const items = collections()[page],
@@ -133,7 +324,20 @@ function render(next) {
   }
   window.scrollTo(0, 0);
 }
+let snapshot;
 async function api(endpoint) {
+  if (location.hostname === "hob32.github.io") {
+    try {
+      snapshot ||= fetch("./discover.json").then((r) => r.json());
+      const data = await snapshot;
+      if (endpoint === "trending") return data.all;
+      const show = endpoint.match(/^show\/(\d+)$/);
+      if (show) return data.shows[show[1]];
+    } catch {
+      snapshot = null;
+    }
+    return null;
+  }
   if (location.protocol === "file:") return null;
   try {
     let r = await fetch("/api/" + endpoint, {
@@ -151,7 +355,7 @@ function remember(items) {
 function search() {
   clearTimeout(timer);
   const v = ++version,
-    q = $("input").value.trim(),
+    q = $(".query input").value.trim(),
     items = [...titles.values()].filter((t) =>
       t.title.toLowerCase().includes(q.toLowerCase()),
     );
@@ -215,13 +419,87 @@ function details(t) {
         .join("");
   });
 }
+function protectedPlayer(t) {
+  const session = crypto.randomUUID(),
+    pref = "vanta:last:" + t.id + ":episode";
+  let last = readPref(pref) || "1:1",
+    timer,
+    stopped = false;
+  openDialog(
+    `<div class="body protected"><h2>${esc(t.title)}</h2><p id="shieldStatus" role="status">Opening the filtered player in a separate window…</p><div class="buttons"><button class="primary" id="shieldOpen" disabled>Show player</button><button class="secondary" data-detail="${t.id}">Other options</button></div><small>Only this player uses a temporary Chrome or Edge session. Closing this panel also closes the player.</small></div>`,
+  );
+  const status = $("#shieldStatus"),
+    button = $("#shieldOpen");
+  async function command(action) {
+    const response = await fetch("/api/player", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        id: t.id,
+        title: t.title.slice(0, 250),
+        session,
+        last,
+        action,
+      }),
+      keepalive: action === "close",
+    });
+    if (!response.ok) throw Error();
+    return response.json();
+  }
+  async function run(action) {
+    clearTimeout(timer);
+    if (action === "open") button.disabled = true;
+    try {
+      const state = await command(action);
+      if (stopped) {
+        if (state.open) command("close").catch(() => {});
+        return;
+      }
+      if (!state.open) {
+        status.textContent = "Player closed.";
+        button.textContent = "Reopen player";
+        return;
+      }
+      if (series(t) && last !== state.last) {
+        last = state.last;
+        writePref(pref, last);
+      }
+      status.textContent =
+        "Filtered player open · " + state.blocked + " requests blocked";
+      button.textContent = "Show player";
+      timer = setTimeout(() => run("status"), 2000);
+    } catch {
+      status.textContent =
+        "The filtered player could not connect. Check that the local server and Chrome or Edge are available.";
+      button.textContent = "Retry";
+    } finally {
+      button.disabled = false;
+    }
+  }
+  button.onclick = () => run("open");
+  function finish() {
+    if (stopped) return;
+    stopped = true;
+    clearTimeout(timer);
+    window.removeEventListener("pagehide", finish);
+    command("close").catch(() => {});
+  }
+  disposePlayer = finish;
+  window.addEventListener("pagehide", finish);
+  run("open");
+}
+
 function embedPlayer(t) {
   const tv = series(t),
     id = tv ? t.id.slice(1) : t.id;
   if (!/^[1-9]\d*$/.test(id)) return;
   const origin = "https://vidzee.site";
   const pref = "vanta:last:" + t.id + ":episode";
-  const [initialSeason, initialEpisode] = (readPref(pref) || "1:1")
+  const [initialSeason, initialEpisode] = (
+    window.weeProtected?.last ||
+    readPref(pref) ||
+    "1:1"
+  )
     .split(":")
     .map((n) => (Number.isInteger(+n) && +n > 0 && +n <= 99999 ? +n : 1));
   openDialog(`<article class="cinema embed">
@@ -304,6 +582,7 @@ function embedPlayer(t) {
     if (![s, e].every((n) => Number.isInteger(n) && n >= 1 && n <= 99999))
       return;
     writePref(pref, s + ":" + e);
+    if (window.weeProtected) window.weeEpisode(s + ":" + e);
     next.disabled = manual
       ? e >= 99999
       : episode.selectedIndex === episode.length - 1 &&
@@ -411,6 +690,7 @@ $("#about").onclick = () =>
 $("#search").innerHTML = icon("search", 25);
 $("#search").onclick = () => render("Search");
 modal.onclose = () => {
+  if (window.weeProtected) window.weeClose();
   stopPlayer();
   modal.innerHTML = "";
 };
@@ -453,9 +733,21 @@ document.addEventListener("click", (e) => {
     slide = +d.slide;
     feature();
   }
-  if (d.detail) details(titles.get(d.detail));
+  if (d.detail) {
+    if (window.weeProtected) modal.close();
+    else details(titles.get(d.detail));
+  }
   if (d.play) playTitle(titles.get(d.play));
-  if (d.embed) embedPlayer(titles.get(d.embed));
+  if (d.embed) {
+    const target = titles.get(d.embed);
+    if (
+      location.protocol === "http:" &&
+      ["127.0.0.1", "localhost"].includes(location.hostname) &&
+      !window.weeProtected
+    )
+      protectedPlayer(target);
+    else embedPlayer(target);
+  }
   if (d.trailer) trailer(titles.get(d.trailer));
   if (d.save) {
     const t = titles.get(d.save);
@@ -641,10 +933,12 @@ function playTitle(t, local) {
   load(index);
 }
 
-const db = window.supabase?.createClient(
-  "https://ebrgwsdrdypsmosvmoqv.supabase.co",
-  "sb_publishable_Sj6vlCQ1oDy-f4Zr8o_OMg_k__mRP_b",
-);
+const db = !window.weeProtected
+  ? window.supabase?.createClient(
+      "https://ebrgwsdrdypsmosvmoqv.supabase.co",
+      "sb_publishable_Sj6vlCQ1oDy-f4Zr8o_OMg_k__mRP_b",
+    )
+  : null;
 let user = null,
   syncStatus = "",
   generation = 0,
@@ -726,6 +1020,7 @@ function safeTitle(t) {
     summary: String(t.summary || ""),
     rating: Number(t.rating) || 0,
     year: String(t.year || ""),
+    language: String(t.language || ""),
     poster: art(t.poster),
     back: art(t.back),
   };
@@ -842,10 +1137,145 @@ db?.auth.onAuthStateChange((event, session) => {
   setTimeout(() => switchAccount(session), 0);
 });
 
-render(location.hash === "#watch" ? "Free to Watch" : "Home");
-api("trending").then((data) => {
-  if (Array.isArray(data) && data.length) {
-    live = remember(data);
-    if (page === "Home") homeRows();
+let installPrompt = null;
+const packaged = /WeeMovies(App|TV)/.test(navigator.userAgent);
+const television = /WeeMoviesTV|SmartTV|Android TV|Tizen|Web0S/i.test(
+  navigator.userAgent,
+);
+const liteMode = () =>
+  matchMedia("(prefers-reduced-motion: reduce)").matches ||
+  navigator.connection?.saveData ||
+  navigator.deviceMemory <= 4 ||
+  navigator.hardwareConcurrency <= 4 ||
+  television;
+function setMotion() {
+  document.documentElement.classList.toggle(
+    "lite",
+    liteMode() || localStorage.weeLite === "yes",
+  );
+}
+setMotion();
+if (television) document.body.classList.add("tv");
+if (packaged || window.weeProtected) $("#install").hidden = true;
+const releaseBase = "https://github.com/HOB32/MOV732/releases/latest/download/";
+window.addEventListener("beforeinstallprompt", (event) => {
+  event.preventDefault();
+  installPrompt = event;
+  if ($("#installNow")) $("#installNow").hidden = false;
+});
+function installPanel() {
+  openDialog(`<div class="body installBody">
+ <h2>Get WeeMovies</h2>
+ <p>Use the same account on your phone, computer and TV.</p>
+ <div class="installGrid"><div>
+ <button class="primary" id="installNow" hidden>Install on this device</button>
+ <h3>Android &amp; Android TV</h3>
+ <a class="primary" href="${releaseBase}WeeMovies.apk">Download APK ↓</a>
+ <small>Android 7 or newer with an updated WebView. On TV, transfer the APK by USB and open it with a file manager.</small>
+ </div><figure><img width="134" height="134" src="assets/install.png" alt="Scan to open WeeMovies on your phone"><figcaption>Scan with your phone</figcaption></figure></div>
+ <h3>iPhone &amp; iPad</h3><p>Open <a href="https://hob32.github.io/MOV732/" target="_blank" rel="noopener">WeeMovies in Safari</a>, tap Share, then Add to Home Screen. Turn on Open as Web App if shown.</p>
+ <h3>Computer</h3><p>Open the <a href="https://hob32.github.io/MOV732/" target="_blank" rel="noopener">web app</a> in Chrome or Edge and choose Install from the address bar or browser menu.</p>
+ <h3>Other smart TVs</h3><p>In a compatible TV browser, go to <b>hob32.github.io/MOV732/</b> and bookmark it. Use the arrows and OK to browse.</p>
+ <label class="liteOption"><input id="lightMode" type="checkbox"> Reduce motion and visual effects</label></div>`);
+  const button = $("#installNow");
+  button.hidden =
+    !installPrompt || matchMedia("(display-mode: standalone)").matches;
+  button.onclick = async () => {
+    if (!installPrompt) return;
+    await installPrompt.prompt();
+    installPrompt = null;
+    button.hidden = true;
+  };
+  const box = $("#lightMode");
+  box.checked = document.documentElement.classList.contains("lite");
+  box.disabled = !!liteMode();
+  box.onchange = () => {
+    localStorage.weeLite = box.checked ? "yes" : "no";
+    setMotion();
+  };
+}
+$("#install").onclick = installPanel;
+if (location.protocol === "https:" && "serviceWorker" in navigator)
+  navigator.serviceWorker.register("./sw.js").catch(() => {});
+function weeBack() {
+  if (modal.open) {
+    modal.close();
+    return true;
+  }
+  if (page !== "Home") {
+    render("Home");
+    $(".brand").focus();
+    return true;
+  }
+  return false;
+}
+// Use the remote's D-pad without taking arrow keys away from the player or form controls.
+document.addEventListener("keydown", (e) => {
+  if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+  const el = document.activeElement;
+  if ((e.key === "Escape" || e.key === "GoBack") && !modal.open) {
+    if (weeBack()) e.preventDefault();
+    return;
+  }
+  if (
+    !["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.key) ||
+    el.matches("video,iframe,input,select,textarea")
+  )
+    return;
+  const parent = modal.open ? modal : document;
+  const targets = [
+    ...parent.querySelectorAll(
+      "button:not(:disabled),a[href],select:not(:disabled),input:not(:disabled),iframe,video",
+    ),
+  ].filter((x) => x.getClientRects().length);
+  const horizontal = ["ArrowLeft", "ArrowRight"].includes(e.key);
+  const sign = ["ArrowUp", "ArrowLeft"].includes(e.key) ? -1 : 1;
+  let best,
+    score = Infinity;
+  if (el === document.body) best = targets[0];
+  else if (horizontal && el.matches(".card") && el.closest(".rail"))
+    best = sign === 1 ? el.nextElementSibling : el.previousElementSibling;
+  else {
+    const r = el.getBoundingClientRect();
+    for (const item of targets) {
+      if (item === el) continue;
+      const b = item.getBoundingClientRect();
+      if (b.left >= innerWidth || b.right <= 0) continue;
+      const dx = b.left + b.width / 2 - r.left - r.width / 2,
+        dy = b.top + b.height / 2 - r.top - r.height / 2;
+      const distance = sign * (horizontal ? dx : dy),
+        offset = Math.abs(horizontal ? dy : dx);
+      if (distance < 5 || offset > Math.max(70, distance * 2)) continue;
+      const cost = distance + offset * 2.4;
+      if (cost < score) {
+        best = item;
+        score = cost;
+      }
+    }
+  }
+  if (best) {
+    e.preventDefault();
+    best.focus({ preventScroll: true });
+    best.scrollIntoView({
+      block: "nearest",
+      inline: "nearest",
+      behavior: "instant",
+    });
   }
 });
+
+if (window.weeProtected) {
+  document.body.classList.add("isolated");
+  embedPlayer(window.weeProtected);
+  $(".filmhead button").textContent = "Close player";
+} else {
+  render(location.hash === "#watch" ? "Free to Watch" : "Home");
+  if (location.hash === "#install") installPanel();
+  api("trending").then((data) => {
+    if (Array.isArray(data) && data.length) {
+      live = remember(data);
+      if (page === "Home") homeRows();
+      else if (page === "Search") search();
+    }
+  });
+}

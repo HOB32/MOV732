@@ -11,6 +11,7 @@ const catalog = [
     back: "assets/693134-wide.jpg",
     summary:
       "Paul Atreides unites with Chani and the Fremen on a warpath of revenge against the conspirators who destroyed his family.",
+    language: "en",
   },
   {
     id: "533535",
@@ -24,6 +25,7 @@ const catalog = [
     back: "assets/533535-wide.jpg",
     summary:
       "A listless Wade Wilson toils away in civilian life with his days as the morally flexible mercenary, Deadpool, behind him. But when his homeworld faces an existential threat, Wade must reluctantly suit-up again with an even more reluctant Wolverine.",
+    language: "en",
   },
   {
     id: "t66732",
@@ -37,6 +39,7 @@ const catalog = [
     back: "assets/t66732-wide.jpg",
     summary:
       "When a young boy vanishes, a small town uncovers a mystery involving secret experiments, terrifying supernatural forces, and one strange little girl.",
+    language: "en",
   },
   {
     id: "872585",
@@ -50,6 +53,7 @@ const catalog = [
     back: "assets/872585-wide.jpg",
     summary:
       "The story of J. Robert Oppenheimer's role in the development of the atomic bomb during World War II.",
+    language: "en",
   },
   {
     id: "t106379",
@@ -63,6 +67,7 @@ const catalog = [
     back: "assets/t106379-wide.jpg",
     summary:
       "The story of haves and have-nots in a world in which there's almost nothing left to have. 200 years after the apocalypse, the gentle denizens of luxury fallout shelters are forced to return to the irradiated hellscape their ancestors left behind — and are shocked to discover an incredibly complex, gleefully weird, and highly violent universe waiting for them.",
+    language: "en",
   },
   {
     id: "569094",
@@ -76,6 +81,7 @@ const catalog = [
     back: "https://image.tmdb.org/t/p/w780/kVd3a9YeLGkoeR50jGEXM6EqseS.jpg",
     summary:
       "After reuniting with Gwen Stacy, Brooklyn’s full-time, friendly neighborhood Spider-Man is catapulted across the Multiverse, where he encounters the Spider Society, a team of Spider-People charged with protecting the Multiverse's very existence. But when the heroes clash on how to handle a new threat, Miles finds himself pitted against the other Spiders and must set out on his own to save those he loves most.",
+    language: "en",
   },
   {
     id: "t1396",
@@ -89,6 +95,7 @@ const catalog = [
     back: "https://image.tmdb.org/t/p/w780/tsRy63Mu5cu8etL1X7ZLyf7UP1M.jpg",
     summary:
       "Walter White, a New Mexico chemistry teacher, is diagnosed with Stage III cancer and given a prognosis of only two years left to live. He becomes filled with a sense of fearlessness and an unrelenting desire to secure his family's financial future at any cost as he enters the dangerous world of drugs and crime.",
+    language: "en",
   },
   {
     id: "414906",
@@ -102,6 +109,7 @@ const catalog = [
     back: "https://image.tmdb.org/t/p/w780/rvtdN5XkWAfGX6xDuPL6yYS2seK.jpg",
     summary:
       "In his second year of fighting crime, Batman uncovers corruption in Gotham City that connects to his own family while facing a serial killer known as the Riddler.",
+    language: "en",
   },
   {
     id: "157336",
@@ -115,6 +123,7 @@ const catalog = [
     back: "https://image.tmdb.org/t/p/w780/8sNiAPPYU14PUepFNeSNGUTiHW.jpg",
     summary:
       "The adventures of a group of explorers who make use of a newly discovered wormhole to surpass the limitations on human space travel and conquer the vast distances involved in an interstellar voyage.",
+    language: "en",
   },
   {
     id: "t100088",
@@ -128,6 +137,7 @@ const catalog = [
     back: "https://image.tmdb.org/t/p/w780/lY2DhbA7Hy44fAKddr06UrXWWaQ.jpg",
     summary:
       "Twenty years after modern civilization has been destroyed, Joel, a hardened survivor, is hired to smuggle Ellie, a 14-year-old girl, out of an oppressive quarantine zone. What starts as a small job soon becomes a brutal, heartbreaking journey, as they both must traverse the United States and depend on each other for survival.",
+    language: "en",
   },
   {
     id: "126889",
@@ -141,6 +151,7 @@ const catalog = [
     back: "https://image.tmdb.org/t/p/w780/agdo4KNe15yYQWyieUITpp4hppC.jpg",
     summary:
       "The crew of the colony ship Covenant, bound for a remote planet on the far side of the galaxy, discovers what they think is an uncharted paradise but is actually a dark, dangerous world.",
+    language: "en",
   },
   {
     id: "t95396",
@@ -154,6 +165,7 @@ const catalog = [
     back: "https://image.tmdb.org/t/p/w780/ixgFmf1X59PUZam2qbAfskx2gQr.jpg",
     summary:
       "Mark leads a team of office workers whose memories have been surgically divided between their work and personal lives. When a mysterious colleague appears outside of work, it begins a journey to discover the truth about their jobs.",
+    language: "en",
   },
   {
     id: "76341",
@@ -167,6 +179,7 @@ const catalog = [
     back: "https://image.tmdb.org/t/p/w780/uT895WNwm0aIJRtGizcQhrejWUo.jpg",
     summary:
       "An apocalyptic story set in the furthest reaches of our planet, in a stark desert landscape where humanity is broken, and most everyone is crazed fighting for the necessities of life. Within this world exist two rebels on the run who just might be able to restore order.",
+    language: "en",
   },
   {
     id: "t94997",
@@ -180,6 +193,7 @@ const catalog = [
     back: "https://image.tmdb.org/t/p/w780/577eXC8wFQT0eUrJcgznSiFPRmk.jpg",
     summary:
       "The Targaryen dynasty is at the absolute apex of its power, with more than 15 dragons under their yoke. Most empires crumble from such heights. In the case of the Targaryens, their slow fall begins when King Viserys breaks with a century of tradition by naming his daughter Rhaenyra heir to the Iron Throne. But when Viserys later fathers a son, the court is shocked when Rhaenyra retains her status as his heir, and seeds of division sow friction across the realm.",
+    language: "en",
   },
   {
     id: "299536",
@@ -193,6 +207,7 @@ const catalog = [
     back: "https://image.tmdb.org/t/p/w780/mDfJG3LC3Dqb67AZ52x3Z0jU0uB.jpg",
     summary:
       "As the Avengers and their allies have continued to protect the world from threats too large for any one hero to handle, a new danger has emerged from the cosmic shadows: Thanos. A despot of intergalactic infamy, his goal is to collect all six Infinity Stones, artifacts of unimaginable power, and use them to inflict his twisted will on all of reality. Everything the Avengers have fought for has led up to this moment - the fate of Earth and existence itself has never been more uncertain.",
+    language: "en",
   },
   {
     id: "t119051",
@@ -206,6 +221,7 @@ const catalog = [
     back: "https://image.tmdb.org/t/p/w780/iHSwvRVsRyxpX7FE7GbviaDvgGZ.jpg",
     summary:
       "Smart, sarcastic and a little dead inside, Wednesday Addams investigates twisted mysteries while making new friends — and foes — at Nevermore Academy.",
+    language: "en",
   },
   {
     id: "27205",
@@ -219,6 +235,7 @@ const catalog = [
     back: "https://image.tmdb.org/t/p/w780/8ZTVqvKDQ8emSGUEMjsS4yHAwrp.jpg",
     summary:
       "Cobb, a skilled thief who commits corporate espionage by infiltrating the subconscious of his targets is offered a chance to regain his old life as payment for a task considered to be impossible: \"inception\", the implantation of another person's idea into a target's subconscious.",
+    language: "en",
   },
   {
     id: "t60059",
@@ -232,6 +249,7 @@ const catalog = [
     back: "https://image.tmdb.org/t/p/w780/rfxryDIv8huejujg4JueDJx8zCz.jpg",
     summary:
       'Six years before Saul Goodman meets Walter White. We meet him when the man who will become Saul Goodman is known as Jimmy McGill, a small-time lawyer searching for his destiny, and, more immediately, hustling to make ends meet. Working alongside, and, often, against Jimmy, is “fixer” Mike Ehrmantraut. The series tracks Jimmy’s transformation into Saul Goodman, the man who puts “criminal” in “criminal lawyer".',
+    language: "en",
   },
   {
     id: "335984",
@@ -245,6 +263,7 @@ const catalog = [
     back: "https://image.tmdb.org/t/p/w780/gNdLJU9TxrpGx4dkZidjys3fyy0.jpg",
     summary:
       "Thirty years after the events of the first film, a new blade runner, LAPD Officer K, unearths a long-buried secret that has the potential to plunge what's left of society into chaos. K's discovery leads him on a quest to find Rick Deckard, a former LAPD blade runner who has been missing for 30 years.",
+    language: "en",
   },
   {
     id: "t60625",
@@ -258,6 +277,7 @@ const catalog = [
     back: "https://image.tmdb.org/t/p/w780/iFOkrSrJRwE27PwbyQeYLlMJXzw.jpg",
     summary:
       "Follows a sociopathic genius scientist who drags his inherently timid grandson on adventures across the universe.",
+    language: "en",
   },
   {
     id: "354912",
@@ -271,6 +291,7 @@ const catalog = [
     back: "https://image.tmdb.org/t/p/w780/g7CHF8gTLGooTbP4GznIGwaqAGL.jpg",
     summary:
       "Despite his family’s baffling generations-old ban on music, Miguel dreams of becoming an accomplished musician like his idol, Ernesto de la Cruz. Desperate to prove his talent, Miguel finds himself in the stunning and colorful Land of the Dead following a mysterious chain of events. Along the way, he meets charming trickster Hector, and together, they set off on an extraordinary journey to unlock the real story behind Miguel's family history.",
+    language: "en",
   },
   {
     id: "t1399",
@@ -284,6 +305,7 @@ const catalog = [
     back: "https://image.tmdb.org/t/p/w780/zZqpAXxVSBtxV9qPBcscfXBcL2w.jpg",
     summary:
       "Seven noble families fight for control of the mythical land of Westeros. Friction between the houses leads to full-scale war. All while a very ancient evil awakens in the farthest north. Amidst the war, a neglected military order of misfits, the Night's Watch, is all that stands between the realms of men and icy horrors beyond.",
+    language: "en",
   },
   {
     id: "244786",
@@ -297,6 +319,7 @@ const catalog = [
     back: "https://image.tmdb.org/t/p/w780/fRGxZuo7jJUWQsVg9PREb98Aclp.jpg",
     summary:
       "Under the direction of a ruthless instructor, a talented young drummer begins to pursue perfection at any cost, even his humanity.",
+    language: "en",
   },
   {
     id: "t136315",
@@ -310,6 +333,7 @@ const catalog = [
     back: "https://image.tmdb.org/t/p/w780/aJtG4txtmiRHwAAqENQHZvBs6kY.jpg",
     summary:
       "Carmy, a young fine-dining chef, comes home to Chicago to run his family sandwich shop. As he fights to transform the shop and himself, he works alongside a rough-around-the-edges crew that ultimately reveal themselves as his chosen family.",
+    language: "en",
   },
   {
     id: "438631",
@@ -323,6 +347,7 @@ const catalog = [
     back: "https://image.tmdb.org/t/p/w780/fAccm71iLrz8MTZ5ite2hgWV7I4.jpg",
     summary:
       "Paul Atreides, a brilliant and gifted young man born into a great destiny beyond his understanding, must travel to the most dangerous planet in the universe to ensure the future of his family and his people. As malevolent forces explode into conflict over the planet's exclusive supply of the most precious resource in existence - a commodity capable of unlocking humanity's greatest potential - only those who can conquer their fear will survive.",
+    language: "en",
   },
   {
     id: "t87739",
@@ -336,6 +361,7 @@ const catalog = [
     back: "https://image.tmdb.org/t/p/w780/ktZaQ4FEmKpRgetiBooZETYQbmQ.jpg",
     summary:
       "In a 1950s orphanage, a young girl reveals an astonishing talent for chess and begins an unlikely journey to stardom while grappling with addiction.",
+    language: "en",
   },
   {
     id: "671",
@@ -349,6 +375,7 @@ const catalog = [
     back: "https://image.tmdb.org/t/p/w780/lvOLivVeX3DVVcwfVkxKf0R22D8.jpg",
     summary:
       "Harry Potter has lived under the stairs at his aunt and uncle's house his whole life. But on his 11th birthday, he learns he's a powerful wizard—with a place waiting for him at the Hogwarts School of Witchcraft and Wizardry. As he learns to harness his newfound powers with the help of the school's kindly headmaster, Harry uncovers the truth about his parents' deaths—and about the villain who's to blame.",
+    language: "en",
   },
   {
     id: "t2316",
@@ -362,6 +389,7 @@ const catalog = [
     back: "https://image.tmdb.org/t/p/w780/bY2J2Jq8rSrKm5xCFtzYzqFh44o.jpg",
     summary:
       "The everyday lives of office employees in the Scranton, Pennsylvania branch of the fictional Dunder Mifflin Paper Company.",
+    language: "en",
   },
   {
     id: "11",
@@ -375,6 +403,7 @@ const catalog = [
     back: "https://image.tmdb.org/t/p/w780/zqkmTXzjkAgXmEWLRsY4UpTWCeo.jpg",
     summary:
       "Princess Leia is captured and held hostage by the evil Imperial forces in their effort to take over the galactic Empire. Venturesome Luke Skywalker and dashing captain Han Solo team together with the loveable robot duo R2-D2 and C-3PO to rescue the beautiful princess and restore peace and justice in the Empire.",
+    language: "en",
   },
   {
     id: "t76479",
@@ -388,6 +417,7 @@ const catalog = [
     back: "https://image.tmdb.org/t/p/w780/bq28ajZaoMyzEIm6REelqyqtEDZ.jpg",
     summary:
       "A group of vigilantes known informally as “The Boys” set out to take down corrupt superheroes with no more than blue-collar grit and a willingness to fight dirty.",
+    language: "en",
   },
   {
     id: "496243",
@@ -401,6 +431,7 @@ const catalog = [
     back: "https://image.tmdb.org/t/p/w780/hiKmpZMGZsrkA3cdce8a7Dpos1j.jpg",
     summary:
       "All unemployed, Ki-taek's family takes peculiar interest in the wealthy and glamorous Parks for their livelihood until they get entangled in an unexpected incident.",
+    language: "ko",
   },
   {
     id: "t94605",
@@ -414,6 +445,7 @@ const catalog = [
     back: "https://image.tmdb.org/t/p/w780/5cvnxEHT3e39DvT6ARw4GNCFrB0.jpg",
     summary:
       "Amid the stark discord of twin cities Piltover and Zaun, two sisters fight on rival sides of a war between magic technologies and clashing convictions.",
+    language: "en",
   },
   {
     id: "129",
@@ -427,6 +459,7 @@ const catalog = [
     back: "https://image.tmdb.org/t/p/w780/mSDsSDwaP3E7dEfUPWy4J0djt4O.jpg",
     summary:
       "A young girl, Chihiro, becomes trapped in a strange new world of spirits. When her parents undergo a mysterious transformation, she must call upon the courage she never knew she had to free her family.",
+    language: "ja",
   },
   {
     id: "t111110",
@@ -440,6 +473,7 @@ const catalog = [
     back: "https://image.tmdb.org/t/p/w780/qD211Hb5XwFxrszzBBe5EUYJerh.jpg",
     summary:
       "With his straw hat and ragtag crew, young pirate Monkey D. Luffy goes on an epic voyage for treasure.",
+    language: "en",
   },
   {
     id: "155",
@@ -453,6 +487,7 @@ const catalog = [
     back: "https://image.tmdb.org/t/p/w780/cfT29Im5VDvjE0RpyKOSdCKZal7.jpg",
     summary:
       "Batman raises the stakes in his war on crime. With the help of Lt. Jim Gordon and District Attorney Harvey Dent, Batman sets out to dismantle the remaining criminal organizations that plague the streets. The partnership proves to be effective, but they soon find themselves prey to a reign of chaos unleashed by a rising criminal mastermind known to the terrified citizens of Gotham as the Joker.",
+    language: "en",
   },
   {
     id: "t86031",
@@ -466,6 +501,7 @@ const catalog = [
     back: "https://image.tmdb.org/t/p/w780/lN13BPAEnc5iXmoxxBQHOZ1ScfZ.jpg",
     summary:
       "One fateful day, all of humanity was petrified by a blinding flash of light. After several millennia, high schooler Taiju awakens and finds himself lost in a world of statues. However, he’s not alone! His science-loving friend Senku’s been up and running for a few months and he's got a grand plan in mind—to kickstart civilization with the power of science!",
+    language: "ja",
   },
   {
     id: "t37854",
@@ -479,6 +515,7 @@ const catalog = [
     back: "https://image.tmdb.org/t/p/w780/2rmK7mnchw9Xr3XdiTFSxTTLXqv.jpg",
     summary:
       'Years ago, the fearsome Pirate King, Gol D. Roger was executed leaving a huge pile of treasure and the famous "One Piece" behind. Whoever claims the "One Piece" will be named the new King of the Pirates.\n\nMonkey D. Luffy, a boy who consumed a "Devil Fruit," decides to follow in the footsteps of his idol, the pirate Shanks, and find the One Piece. It helps, of course, that his body has the properties of rubber and that he\'s surrounded by a bevy of skilled fighters and thieves to help him along the way.\n\nLuffy will do anything to get the One Piece and become King of the Pirates!',
+    language: "ja",
   },
   {
     id: "945961",
@@ -492,6 +529,7 @@ const catalog = [
     back: "https://image.tmdb.org/t/p/w780/iYqSQaWDttQIQzsxg9xHyg0bttG.jpg",
     summary:
       "While scavenging the deep ends of a derelict space station, a group of young space colonizers come face to face with the most terrifying life form in the universe.",
+    language: "en",
   },
   {
     id: "10378",
@@ -506,6 +544,7 @@ const catalog = [
     summary:
       "Follow a day of the life of Big Buck Bunny when he meets three bullying rodents: Frank, Rinky, and Gamera. The rodents amuse themselves by harassing helpless creatures by throwing fruits, nuts and rocks at them. After the deaths of two of Bunny's favorite butterflies, and an offensive attack on Bunny himself, Bunny sets aside his gentle nature and orchestrates a complex plan for revenge.",
     full: "aqz-KE-bpKQ",
+    language: "en",
   },
   {
     id: "45745",
@@ -520,6 +559,7 @@ const catalog = [
     summary:
       "A wandering warrior finds an unlikely friend in the form of a young dragon. The two develop a close bond, until one day the dragon is snatched away. She then sets out on a relentless quest to reclaim her friend, finding in the end that her quest exacts a far greater price than she had ever imagined.",
     full: "eRsGyueVLvQ",
+    language: "en",
   },
   {
     id: "9761",
@@ -534,6 +574,7 @@ const catalog = [
     summary:
       "Elephants Dream is the story of two strange characters exploring a capricious and seemingly infinite machine. The elder, Proog, acts as a tour-guide and protector, happily showing off the sights and dangers of the machine to his initially curious but increasingly skeptical protege Emo. As their journey unfolds we discover signs that the machine is not all Proog thinks it is, and his guiding takes on a more desperate aspect.  Elephants Dream is a story about communication and fiction, made purposefully open-ended as the world’s first 3D animated “Open movie”. The film itself is released under the Creative Commons license, along with the entirety of the production files used to make it (roughly 7 Gigabytes of data). The software used to make the movie is the free/open source animation suite Blender along with other open source software, thus allowing the movie to be remade, remixed and re-purposed with only a computer and the data on the DVD or download.",
     full: "TLkA0RELQ1g",
+    language: "en",
   },
   {
     id: "358332",
@@ -548,6 +589,7 @@ const catalog = [
     summary:
       "On a desolate island, a suicidal sheep named Franck meets his fate…in the form of a quirky salesman named Victor, who offers him the gift of a lifetime. The gift is many lifetimes, actually, in many different worlds – each lasting just a few minutes. In the sequel to the pilot, Franck will find a new reason to live…in the form of a bewitching female adventurer named Tara, who awakens his long-lost lust for life. But can Franck keep up with her?",
     full: "wgcfwWw7Mj4",
+    language: "en",
   },
   {
     id: "t1018",
@@ -743,6 +785,7 @@ const catalog = [
         src: "https://archive.org/download/Bonanza_pd/BonanzaS02e17.mp4",
       },
     ],
+    language: "en",
   },
   {
     id: "3085",
@@ -757,6 +800,7 @@ const catalog = [
     summary:
       "Walter Burns is an irresistibly conniving newspaper publisher desperate to woo back his paper’s star reporter, who also happens to be his estranged wife. She’s threatening to quit and settle down with a new beau, but, as Walter knows, she has a weakness: she can’t resist a juicy scoop.",
     stream: "https://archive.org/download/his_girl_friday/his_girl_friday.mp4",
+    language: "en",
   },
   {
     id: "10331",
@@ -772,5 +816,6 @@ const catalog = [
       "A ragtag group barricade themselves in an old Pennsylvania farmhouse to remain safe from a horde of flesh-eating ghouls ravaging the Northeast.",
     stream:
       "https://archive.org/download/night_of_the_living_dead_dvd/Night.mp4",
+    language: "en",
   },
 ];

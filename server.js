@@ -111,10 +111,11 @@ async function api(url) {
     .map((t) => ({
       id: (t.media_type === "tv" ? "t" : "") + t.id,
       title: t.title || t.name,
+      language: t.original_language,
       year: (t.release_date || t.first_air_date || "").slice(0, 4),
       genres: (t.genre_ids || []).map((g) => genres[g]).filter(Boolean),
       rating: t.vote_average,
-      poster: image(t.poster_path, "w500"),
+      poster: image(t.poster_path, "w342"),
       back: image(t.backdrop_path, "w780"),
       summary: t.overview,
     }));
@@ -127,10 +128,21 @@ const types = {
   svg: "image/svg+xml",
   woff2: "font/woff2",
   txt: "text/plain",
+  png: "image/png",
+  json: "application/json",
+  webmanifest: "application/manifest+json",
 };
 const server = http.createServer(async (req, res) => {
   try {
     const url = new URL(req.url, "http://localhost");
+    if (url.pathname === "/api/player") {
+      return await require("./shield.js").handle(
+        req,
+        res,
+        server.address().port,
+        process.env.WEE_PLAYER_TEST === "1",
+      );
+    }
     if (url.pathname.startsWith("/api/")) {
       const data = await api(url);
       res.writeHead(200, { "Content-Type": "application/json" });
@@ -138,7 +150,7 @@ const server = http.createServer(async (req, res) => {
     }
     const file = url.pathname === "/" ? "index.html" : url.pathname.slice(1);
     if (
-      !/^(assets\/supabase\.js|index\.html|style\.css|app\.js|catalog\.js|assets\/[\w-]+\.(jpg|svg|woff2|txt))$/.test(
+      !/^(assets\/supabase\.js|manifest\.webmanifest|sw\.js|discover\.json|index\.html|style\.css|app\.js|catalog\.js|assets\/[\w-]+\.(jpg|svg|woff2|txt|png))$/.test(
         file,
       )
     ) {

@@ -1,0 +1,18 @@
+# Android phone and TV client
+
+The small Android WebView client opens https://hob32.github.io/MOV732/ and needs internet access and a current Android System WebView. It has a standard launcher and a Leanback launcher. It requests only Internet access. It does not bundle a browser, title database, video files or API keys.
+
+Use Android SDK platform 35 and build tools 35 or compatible tools with JDK 17. Run the following from this directory in a POSIX shell with ANDROID_HOME set and build-tools on PATH. For updates increase versionCode and sign with the original release key. Do not commit signing credentials.
+
+```sh
+mkdir -p build/classes build/dex
+aapt2 compile --dir res -o build/res.zip
+aapt2 link -I "$ANDROID_HOME/platforms/android-35/android.jar" --manifest AndroidManifest.xml -o build/base.apk build/res.zip
+javac --release 8 -cp "$ANDROID_HOME/platforms/android-35/android.jar" -d build/classes Main.java
+jar cf build/classes.jar -C build/classes .
+d8 --min-api 24 --lib "$ANDROID_HOME/platforms/android-35/android.jar" --output build/dex build/classes.jar
+jar uf build/base.apk -C build/dex classes.dex
+zipalign -f 4 build/base.apk build/aligned.apk
+apksigner sign --ks "$WM_KEYSTORE" --out build/WeeMovies.apk build/aligned.apk
+apksigner verify --verbose build/WeeMovies.apk
+```

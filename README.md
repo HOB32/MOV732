@@ -1,8 +1,18 @@
 # WeeMovies
 
+[Web app](https://hob32.github.io/MOV732/) · [Installation and QR code](https://hob32.github.io/MOV732/#install) · [Android and Android TV APK](https://github.com/HOB32/MOV732/releases/latest/download/WeeMovies.apk)
+
+## Devices
+
+Android phones and Android TV share one signed WebView APK. See android/README.md for building. Use Safari’s Add to Home Screen on iOS or install the web app in Chrome or Edge on desktop. Web use on other TV platforms requires a compatible browser. Poster badges show original language and first release year. Arrow keys support browsing. Lite mode disables motion, blur and unnecessary transitions on limited hardware.
+
+The gh-pages branch contains only the static site. Its searchable 156-title snapshot includes season counts. The live TMDB secret stays with the local server. Service worker caching covers the app shell and local art. Streaming, accounts and external artwork require internet access. Bump the shell cache version when publishing shell changes.
+
+## Desktop server
+
 Open index.html for the portable catalog. The built-in video player works in this mode. YouTube links open externally.
 
-For embedded players and optional live TMDB data, run `node server.js` in this folder using Node.js 22 or later and open http://127.0.0.1:3030. No package install is needed. PORT overrides the default port.
+For embedded players and optional live TMDB data, run `node server.js` in this folder using Node.js 22 or later and open http://127.0.0.1:3030. First run `npm ci --ignore-scripts` for the desktop playback filter. PORT overrides the default port.
 
 ## Live data
 
@@ -46,3 +56,7 @@ The repository tracks source files, the local catalog, static assets and the SQL
 Watch Movie and Watch Series load Vidzee in a 16:9 iframe after a user action. The player receives the public TMDB ID, season and episode, with autoplay requested, red controls and related titles disabled. The iframe sandbox restricts pop-ups, downloads and top-level redirects. It cannot remove ads inside the video itself.
 
 TMDB supplies the season and episode menus. If unavailable, enter positive season and episode numbers manually. WeeMovies remembers the last selected episode. The player accepts play, pause and ended events only from the active Vidzee frame at https://vidzee.site. An ended event advances to the next listed episode when available. Exact resume timestamps depend on the provider. Provider availability may vary. Use Details for other viewing options.
+
+## Local protected window
+
+On localhost the Vidzee player opens in a temporary Chrome or Edge session. The player uses the Ghostery network filter engine with EasyList and a targeted filter for misleading extension prompts. The first run needs network access to fetch the list. Rules are cached in node_modules and refreshed daily. Close the parent dialog to stop the window. Do not install software requested by a third-party player. The public web app and APK retain the iframe sandbox but cannot use the local browser filter.

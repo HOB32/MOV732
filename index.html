@@ -3,6 +3,11 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#09090b" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="WeeMovies" />
+    <link rel="apple-touch-icon" href="assets/icon-180.png" />
+    <link rel="manifest" href="manifest.webmanifest" />
     <title>WeeMovies | Movies & TV Shows</title>
     <link rel="stylesheet" href="style.css" />
     <link rel="icon" href="assets/wee.svg" />
@@ -14,7 +19,22 @@
       </button>
       <nav></nav>
       <div class="tools">
-        <button id="search" aria-label="Search"></button
+        <button id="install" aria-label="Get the app" title="Get the app">
+          <svg
+            viewBox="0 0 24 24"
+            width="21"
+            height="21"
+            stroke="currentColor"
+            stroke-width="1.9"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            fill="none"
+          >
+            <path
+              d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"
+            /></svg
+          ><span>Get app</span></button
+        ><button id="search" aria-label="Search"></button
         ><button id="profile" aria-label="Profile and viewing region">
           <svg viewBox="0 0 36 36" width="36">
             <rect width="36" height="36" rx="9" fill="#e50914" />
