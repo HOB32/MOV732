@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Vanta | Movies & TV Shows</title>
+    <link rel="stylesheet" href="style.css" />
+    <link rel="icon" href="data:," />
+  </head>
+  <body>
+    <header>
+      <button class="brand" data-page="Home">
+        <svg viewBox="0 0 42 38">
+          <path fill="#c31533" d="M0 2h12l13 25-5 10H17Z" />
+          <path fill="#ff334c" d="M29 2h12L23 37h-6l-3-6Z" /></svg
+        >Vanta
+      </button>
+      <nav></nav>
+      <div class="tools">
+        <button id="search" aria-label="Search"></button
+        ><button id="profile" aria-label="Profile and viewing region">
+          <svg viewBox="0 0 36 36" width="36">
+            <rect width="36" height="36" rx="9" fill="#e52b41" />
+            <g fill="white">
+              <circle cx="11" cy="14" r="2" />
+              <circle cx="25" cy="14" r="2" />
+            </g>
+            <path
+              d="M11 22 Q18 29 26 21"
+              fill="none"
+              stroke="white"
+              stroke-width="2.2"
+              stroke-linecap="round"
+            />
+          </svg>
+        </button>
+      </div>
+    </header>
+    <main>
+      <div id="hero"></div>
+      <div id="browse"></div>
+    </main>
+    <footer>
+      <a href="https://www.themoviedb.org"
+        ><img width="90" src="assets/tmdb.svg" alt="TMDB"
+      /></a>
+      <p>
+        This product uses the TMDB API but is not endorsed or certified by
+        TMDB.<br />Watch availability by JustWatch.
+      </p>
+    </footer>
+    <dialog aria-label="Title and viewing options"></dialog>
+    <script src="assets/supabase.js"></script>
+    <script src="catalog.js"></script>
+    <script src="app.js"></script>
+  </body>
+</html>
