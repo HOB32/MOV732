@@ -2323,7 +2323,7 @@ function cleanPlayback(value) {
       : "standard",
     binge: p.binge !== false,
     fallback: p.fallback !== false,
-    server: ["0", "1", "2"].includes(p.server) ? p.server : "",
+    server: ["0", "1", "2", "3"].includes(p.server) ? p.server : "",
     idle: [0, 30, 60, 90, 120].includes(p.idle) ? p.idle : 90,
   };
 }
@@ -2359,7 +2359,7 @@ function playerPreferences(container, embedded = true, onChange) {
   options.className = "playbackSettings";
   const serverOptions = playbackServers
     .map((s, i) => [i, s.name])
-    .filter(([i]) => i !== 0 || nativePlayback());
+    .filter(([i]) => availableServers().includes(i));
   options.innerHTML = `<summary>Playback settings ${icon("down", 16)}</summary>
  <div class="prefGrid">
  ${field("Playback speed", "rate", {})}
@@ -3144,7 +3144,20 @@ const playbackServers = [
   { name: "Vidzee", origin: "https://player.vidzee.wtf" },
   { name: "MultiEmbed", origin: "https://multiembed.mov" },
   { name: "Videasy", origin: "https://videasy.xyz" },
+  { name: "PlayAPI", origin: "https://playapi.cyou" },
 ];
+// Older native installs have a fixed frame allowlist. Do not route
+// them to the new player until their bundled Shield supports it.
+function availableServers(tv = false) {
+  const client = window.weeClient;
+  const olderApp =
+    client &&
+    ["windows", "android", "tv"].includes(client.platform) &&
+    !client.playApi;
+  if (nativePlayback()) return olderApp ? [0, 1, 2] : [0, 3, 2, 1];
+  if (olderApp) return [2, 1];
+  return tv ? [2, 3, 1] : [3, 2, 1];
+}
 function playerURL(server, path, imdbId) {
   if (server !== playbackServers[1]) {
     const url = new URL("/embed/" + path, server.origin);
@@ -3173,7 +3186,7 @@ function embedPlayer(t) {
   // Only current native builds enforce frame navigation, permissions and popup
   // policy at the WebView boundary. Never infer this capability from a user agent.
   const nativeFrames = nativePlayback();
-  const available = nativeFrames ? [0, 1, 2] : [2, 1];
+  const available = availableServers(tv);
   const selectedServer = (value) =>
     playbackServers[
       value !== "" && available.includes(Number(value))
@@ -3192,6 +3205,7 @@ function embedPlayer(t) {
   openDialog(`<article class="cinema embed">
  <div class="filmhead"><button data-detail="${t.id}">${icon("left", 16)} Details</button><h2>${esc(t.title)}</h2></div>
  <div id="screen"><p>Loading player…</p></div>
+ <div id="loadHelp" hidden><span role="status"></span><button type="button"></button></div>
  <div class="serverBar" role="group" aria-label="Playback server">${available.map((i, position) => `<button type="button" aria-pressed="${server === playbackServers[i]}" data-server="${i}"><span>${position ? "Server " + position : "Default"}</span>${playbackServers[i].name}</button>`).join("")}</div>
  <div class="shieldInfo"><span id="shieldState">${shieldLabel()}</span><small>Never install software offered inside a video.</small></div>
  ${tv ? '<div class="selectors"><select id="season" aria-label="Season" disabled><option>Loading seasons…</option></select><select id="episode" aria-label="Episode" disabled><option>Loading episodes…</option></select></div>' : ""}
@@ -3230,27 +3244,95 @@ function embedPlayer(t) {
   }
   function prefer(value) {
     const choice = selectedServer(value);
-    if (server === choice) return;
-    server = choice;
-    markServer();
-    if (frame && current) show(current);
-  }
-  function failed() {
-    if (!frame || !screen.isConnected) return;
-    clearTimeout(loadTimer);
-    clock.pause();
-    const alternate = available
-      .map((i) => playbackServers[i])
-      .find((s) => !attempted.has(s));
-    if (!playbackPrefs().fallback || !alternate) {
-      note.textContent = "Playback failed. Reload or choose a server.";
+    if (server === choice) {
+      if (!frame && current && !$("#resumePlayer")) show(current);
       return;
     }
-    const previous = server;
-    server = alternate;
-    show(current, false, true);
-    note.textContent = previous.name + " failed. Trying " + server.name + "…";
+    server = choice;
+    markServer();
+    if (current && !$("#resumePlayer")) show(current);
   }
+  const help = $("#loadHelp"),
+    hint = help.querySelector("span"),
+    switchButton = help.querySelector("button");
+  let hintTimer;
+  function clearStartup() {
+    clearTimeout(loadTimer);
+    clearTimeout(hintTimer);
+    help.hidden = true;
+  }
+  function alternate() {
+    return available
+      .map((i) => playbackServers[i])
+      .find((s) => !attempted.has(s));
+  }
+  function tryAnother() {
+    const target = alternate();
+    if (!target) return show(current);
+    server = target;
+    show(current, false, true);
+  }
+  switchButton.onclick = tryAnother;
+  function offerHelp() {
+    if (!frame || ended || !screen.isConnected) return;
+    hint.textContent = "Still loading?";
+    const other = alternate();
+    switchButton.textContent = other ? "Try " + other.name : "Try again";
+    help.hidden = false;
+  }
+  function failed() {
+    if (!frame || ended || !screen.isConnected) return;
+    clearStartup();
+    clock.pause();
+    if (playbackPrefs().fallback && alternate()) {
+      const previous = server;
+      tryAnother();
+      note.textContent = previous.name + " failed. Trying " + server.name + "…";
+      return;
+    }
+    // A definite failure should never leave an empty cross-origin document.
+    note.textContent = "Playback failed. Reload or choose a server.";
+    frame.remove();
+    frame = null;
+    cancelCountdown();
+    tools.start("");
+    const failure = document.createElement("div");
+    failure.className = "loadFailure";
+    failure.innerHTML =
+      '<strong role="alert">This server couldn’t start the video.</strong><button class="primary"></button><button class="files" data-detail="' +
+      t.id +
+      '">Back to details</button>';
+    const action = failure.querySelector(".primary");
+    action.textContent = alternate()
+      ? "Try " + alternate().name
+      : "Retry playback";
+    action.onclick = () => {
+      if (alternate()) tryAnother();
+      else {
+        server = selectedServer(playbackPrefs().server);
+        show(current);
+      }
+    };
+    screen.replaceChildren(failure);
+    if (!window.weeProtected) addFilePicker(t, failure);
+    action.focus({ preventScroll: true });
+  }
+  function frameBlocked(event) {
+    if (
+      event.disposition !== "enforce" ||
+      event.effectiveDirective !== "frame-src" ||
+      !frame ||
+      !current
+    )
+      return;
+    // Only the active movie/episode frame is mounted by this dialog.
+    if (
+      document.querySelectorAll("iframe").length === 1 &&
+      event.target === document
+    )
+      failed();
+  }
+
   const tools = mountPlayback(t, null, {
     upcoming,
     finished: () => ended,
@@ -3270,7 +3352,7 @@ function embedPlayer(t) {
     const position = Number(data.currentTime ?? data.time),
       duration = Number(data.duration);
     tools.sync(position, duration);
-    if (Number.isFinite(duration) && duration > 0) clearTimeout(loadTimer);
+    if (Number.isFinite(duration) && duration > 0) clearStartup();
     if (
       Number.isFinite(position) &&
       Number.isFinite(duration) &&
@@ -3288,6 +3370,7 @@ function embedPlayer(t) {
   let ended = false;
   function finished() {
     if (ended) return;
+    clearStartup();
     ended = true;
     clock.pause();
     checkpoint(t, 0, 0, code(), true);
@@ -3299,7 +3382,7 @@ function embedPlayer(t) {
       frame &&
       e.source === frame.contentWindow &&
       e.origin === server.origin &&
-      server === playbackServers[2] &&
+      (server === playbackServers[2] || server === playbackServers[3]) &&
       e.data?.type !== "wee:state"
     ) {
       let msg = e.data;
@@ -3310,6 +3393,28 @@ function embedPlayer(t) {
           return;
         }
       }
+
+      if (server === playbackServers[3] && msg?.type === "MEDIA_DATA") {
+        const item = msg.data?.[id];
+        if (
+          !item ||
+          String(item.id) !== id ||
+          item.type !== (tv ? "tv" : "movie")
+        )
+          return;
+        if (tv && [item.season, item.episode].join(":") !== code()) return;
+        const pos = item.progress?.watched,
+          total = item.progress?.duration;
+        if (
+          !ended &&
+          Number.isFinite(pos) &&
+          pos > 0 &&
+          Number.isFinite(total) &&
+          total >= pos
+        )
+          report({ currentTime: pos, duration: total });
+        return;
+      }
       if (msg?.type !== "PLAYER_EVENT") return;
       const evt = msg.data;
       if (evt?.event === "error") return failed();
@@ -3318,6 +3423,7 @@ function embedPlayer(t) {
         return;
       }
       if (evt?.event === "play") {
+        clearStartup();
         ended = false;
         cancelCountdown();
         clock.start();
@@ -3391,6 +3497,7 @@ function embedPlayer(t) {
     report(e.data);
     switch (e.data?.type) {
       case "vidzee:play":
+        clearStartup();
         ended = false;
         cancelCountdown();
         clock.start();
@@ -3407,12 +3514,14 @@ function embedPlayer(t) {
         break;
     }
   }
+  document.addEventListener("securitypolicyviolation", frameBlocked);
   window.addEventListener("message", message);
   disposePlayer = () => {
+    document.removeEventListener("securitypolicyviolation", frameBlocked);
     clock.pause();
     version++;
     window.removeEventListener("message", message);
-    clearTimeout(loadTimer);
+    clearStartup();
     tools.dispose();
     frame?.remove();
     frame = null;
@@ -3436,7 +3545,7 @@ function embedPlayer(t) {
     show(current, true);
   };
   function show(path, stopped = false, automatic = false) {
-    clearTimeout(loadTimer);
+    clearStartup();
     if (!automatic) attempted.clear();
     ended = false;
     attempted.add(server);
@@ -3468,7 +3577,7 @@ function embedPlayer(t) {
       !savedPoint.done &&
       savedPoint.episode === code() &&
       savedPoint.position > 3 &&
-      server === playbackServers[0]
+      (server === playbackServers[0] || server === playbackServers[3])
     )
       url.searchParams.set("startAt", Math.floor(savedPoint.position));
     if (
@@ -3502,6 +3611,7 @@ function embedPlayer(t) {
       if (frame === loading) failed();
     };
     loadTimer = setTimeout(onError, 18000);
+    hintTimer = setTimeout(offerHelp, 7500);
     loading.addEventListener("error", onError, { once: true });
     note.textContent = "Starting player…";
     frame.addEventListener(
@@ -3860,7 +3970,7 @@ function stopPlayer() {
   disposePlayer?.();
   disposePlayer = null;
 }
-function addFilePicker(t) {
+function addFilePicker(t, container) {
   const chooser = document.createElement("input");
   chooser.type = "file";
   chooser.accept = "video/mp4,video/webm,video/ogg,.m4v,.mkv";
@@ -3892,6 +4002,10 @@ function addFilePicker(t) {
       .sort((a, b) => a.season - b.season || a.episode - b.episode);
     playTitle(t, tracks);
   };
+  if (container) {
+    container.append(button);
+    return;
+  }
   const area = document.createElement("div");
   area.className = "local";
   area.append(button);
