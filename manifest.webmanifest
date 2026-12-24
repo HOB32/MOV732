@@ -27,8 +27,8 @@
   ],
   "shortcuts": [
     {
-      "name": "Free to Watch",
-      "url": "./#watch"
+      "name": "Recently Watched",
+      "url": "./#recent"
     }
   ]
 }
