@@ -1869,13 +1869,13 @@ function installPanel() {
       "Android & Android TV",
       "WeeMovies.apk",
       "Download APK",
-      "Install once, then open WeeMovies from your apps. Use Android 7+ with an updated System WebView. On TV, transfer the APK by USB.",
+      "Open the installed APK to start Shield automatically. Use Android 7+ with an updated System WebView. On TV, transfer the APK by USB.",
     ],
     windows: [
       "Windows 10 & 11",
       "WeeMovies-Windows.exe",
       "Download for Windows",
-      "Open the portable app on a 64-bit Windows PC with Edge WebView2. The EXE is unsigned.",
+      "Open the portable app to install Shield automatically inside WeeMovies. Requires 64-bit Windows and Edge WebView2. The EXE is unsigned.",
     ],
   };
   const download = (platform) => {
@@ -1887,11 +1887,14 @@ function installPanel() {
   const webInfo = shieldReady()
     ? "Your browser already has Shield."
     : "Web shortcuts use browser pop-up protection. Ads inside a video can still appear.";
-  const status = shieldReady()
-    ? "Shield starts automatically with playback. No separate install is needed."
-    : window.weeClient
-      ? "Network blocking is active. Update Android System WebView to enable in-player filtering."
-      : "Player pop-ups are restricted. Messages inside videos can still appear.";
+  const status =
+    window.weeClient?.extension === true
+      ? "The Shield extension is installed and active inside WeeMovies."
+      : shieldReady()
+        ? "Shield starts automatically with playback. No separate install is needed."
+        : window.weeClient
+          ? "Network blocking is active. Update Android System WebView to enable in-player filtering."
+          : "Player pop-ups are restricted. Messages inside videos can still appear.";
   openDialog(`<div class="body installBody">
   <h2>${packaged() || standalone() ? "App settings" : "Get WeeMovies"}</h2>
   ${packaged() || standalone() ? `<h3>${shieldLabel()}</h3><p>${status}</p>` : ""}
@@ -1903,7 +1906,7 @@ function installPanel() {
     ${ios ? '<details class="deviceOptions"><summary>Android, TV &amp; Windows downloads</summary>' : ""}
     <div class="installGrid"><div>
       <h3 class="shieldIncluded">Shield included</h3>
-      <p>These apps filter known ad networks and fake install prompts automatically. No extension needed.</p>
+      <p>One download includes the app and Shield. Filtering starts when you open WeeMovies.</p>
       ${download(windows ? "windows" : "android")}
     </div><figure><img width="126" height="126" src="assets/install.png" alt="Open the WeeMovies download page on your phone"><figcaption>Scan to download</figcaption></figure></div>
     <details class="deviceOptions"><summary>${windows ? "Android & Android TV" : "Windows 10 & 11"}</summary>${download(windows ? "android" : "windows")}</details>
