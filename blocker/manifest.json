@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "WeeMovies Shield",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Blocks known ad requests on Vidzee and Vidnest and removes misleading installation prompts in the WeeMovies player.",
   "permissions": [
     "declarativeNetRequest"

@@ -2,6 +2,8 @@
 
 [Web app](https://hob32.github.io/MOV732/) · [Installation and QR code](https://hob32.github.io/MOV732/#install) · [Android and Android TV APK](https://github.com/HOB32/MOV732/releases/latest/download/WeeMovies.apk)
 
+[Windows x64 with Shield](https://github.com/HOB32/MOV732/releases/latest/download/WeeMovies-Windows.exe)
+
 ## Devices
 
 Android phones and Android TV share one signed WebView APK. See android/README.md for building. Use Safari’s Add to Home Screen on iOS or install the web app in Chrome or Edge on desktop. Web use on other TV platforms requires a compatible browser. Poster badges show original language and first release year. Arrow keys support browsing. Lite mode disables motion, blur and unnecessary transitions on limited hardware.
@@ -62,13 +64,15 @@ TMDB supplies the season and episode menus. If unavailable, enter positive seaso
 On localhost the Vidzee player opens in a temporary Chrome or Edge session. The player uses the Ghostery network filter engine with EasyList and a targeted filter for misleading extension prompts. The first run needs network access to fetch the list. Rules are cached in node_modules and refreshed daily. Close the parent dialog to stop the window. Do not install software requested by a third-party player.
 ## WeeMovies Shield
 
-Android and TV version 1.2.0 bundle the player filter and AndroidX WebKit 1.12.1. Update Android System WebView for document-start support. The app blocks known advertising hosts, new windows, downloads and scripted dialogs even when document-start is unavailable.
+Android and TV version 1.3.0 bundle the player filter and AndroidX WebKit 1.12.1. Update Android System WebView for document-start support. The app blocks known advertising hosts, new windows, downloads and scripted dialogs even when document-start is unavailable.
 
-For desktop Chrome or Edge, unzip WeeMovies-Shield.zip from the release, enable Developer mode on the extensions page, select Load unpacked and choose the folder containing manifest.json. Refresh the site. No store installation or automatic updates are provided. Never install software offered by a video frame.
+On Windows 10 or 11 x64, open the portable WeeMovies-Windows.exe with Microsoft Edge WebView2 Runtime installed. The EXE is unsigned. It includes the filter and uses a dedicated profile under LocalAppData/WeeMovies. Build with .NET 10 SDK using `dotnet publish windows/WeeMovies.csproj -c Release` on Windows. The Android and Windows builds load local rules and send no filtering logs. They communicate protection status to the WeeMovies page without modifying the browser user agent. Providers still receive normal requests, including your IP address, and may observe that some resources did not load.
+
+The browser extension is optional. For desktop Chrome or Edge, unzip WeeMovies-Shield.zip from the release, enable Developer mode on the extensions page, select Load unpacked and choose the folder containing manifest.json. Refresh the site. No store installation or automatic updates are provided. Never install software offered by a video frame.
 
 The extension filters network requests initiated by Vidzee and Vidnest, including when embedded elsewhere. The prompt filter runs in those frames under the WeeMovies host. No browsing data is sent to a filtering service. To build the extension zip, include guard.js, manifest.json, rules.json and status.js at its root.
 
-On browsers without Shield, Vidzee stays unloaded until the viewer opts in per player session. Stop player unloads the entire frame. Shield cannot guarantee removal of all ads, particularly those encoded in video. Host changes may require an update.
+Watch opens the sandboxed player directly. The browser and home-screen shortcuts restrict new windows and top-level navigation, but cannot filter inside an external player by themselves. Profile → App settings shows the current protection level. Stop player unloads the entire frame. Shield cannot guarantee removal of all ads, particularly those encoded in video. Host changes may require an update.
 
 ## Weekly discovery
 

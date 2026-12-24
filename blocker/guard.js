@@ -58,28 +58,51 @@
     ".popup-ad",
     ".popunder",
     ".ad-container",
+    ".ad-interstitial",
+    "[data-ad-unit]",
+    "[data-ad-banner]",
     'iframe[src*="doubleclick.net"]',
   ].join(",");
   const pitch =
-    /ad\s*blocker\s*(?:unlimited|pro)|(?:please\s+)?install[\s\S]{0,100}(?:unlock|continue watching|play (?:this |the )?video)/i;
+    /ad\s*blocker\s*(?:unlimited|pro)|(?:install|download|add to (?:chrome|edge))[^.]{0,115}(?:unlock|continue (?:watching|playing)|play (?:this |the )?video|watch (?:this |the )?video)|(?:allow|enable) notifications to (?:play|watch|continue|unlock)/i;
+  const isPitch = (text) =>
+    pitch.test(text.replace(/[\u200b-\u200f\ufeff]/g, "").replace(/\s+/g, " "));
+  const media =
+    'video,audio,[role="region"],iframe:not([src*="doubleclick.net"])';
   const observeRoot = (root) =>
     observer.observe(root, {
       subtree: true,
       childList: true,
       characterData: true,
       attributes: true,
-      attributeFilter: ["id", "data-ad-slot", "data-ad-client"],
+      attributeFilter: [
+        "id",
+        "class",
+        "role",
+        "data-ad-slot",
+        "data-ad-client",
+        "data-ad-unit",
+        "data-ad-banner",
+      ],
     });
   function removePitch(node) {
     let el = node.nodeType === 3 ? node.parentElement : node;
-    if (!el || !pitch.test((el.textContent || "").trim().slice(0, 700))) return;
+    if (!el || el.closest("script,style,textarea,template")) return;
+    // A prompt can be assembled from several spans in separate updates.
+    for (let i = 0; i < 4 && el; i++) {
+      if (
+        el === document.body ||
+        el === document.documentElement ||
+        el.matches("video,audio")
+      )
+        return;
+      if (isPitch((el.textContent || "").slice(0, 800))) break;
+      if (i === 3 || el.querySelector(media)) return;
+      el = el.parentElement;
+    }
     let layer;
     while (el && el !== document.body && el !== document.documentElement) {
-      if (
-        el.matches("video,audio") ||
-        el.querySelector('video,audio,[role="region"],iframe')
-      )
-        break;
+      if (el.matches("video,audio") || el.querySelector(media)) break;
       if (
         el.matches("[role=dialog],dialog,[role=alertdialog]") ||
         ["fixed", "absolute"].includes(getComputedStyle(el).position)
@@ -98,35 +121,59 @@
       }
     }
   }
+  function removeAd(el) {
+    if (
+      el.matches(ads) &&
+      !el.matches("html, body, video, audio") &&
+      !el.querySelector(media)
+    ) {
+      el.remove();
+      return true;
+    }
+    return false;
+  }
   function inspect(node) {
     if (node.nodeType === 3) {
-      removePitch(node);
+      if (node.parentElement?.closest("script,style,textarea,template")) return;
+      if (node.data.trim()) removePitch(node);
       return;
     }
-    if (!(node instanceof Element)) return;
-    if (node.matches(ads)) {
-      node.remove();
+    if (
+      !(node instanceof Element) ||
+      node.matches("script,style,template") ||
+      removeAd(node)
+    )
       return;
-    }
-    for (const ad of node.querySelectorAll(ads)) ad.remove();
+    for (const ad of node.querySelectorAll(ads)) removeAd(ad);
     if (node.shadowRoot) observeRoot(node.shadowRoot);
-    if (node.matches("script,style,template")) return;
-    if (pitch.test((node.textContent || "").slice(0, 2000))) {
+    if (!node.childNodes.length) return;
+    const text = (node.textContent || "").slice(0, 3000);
+    if (text.length < 800 && text.trim() && !node.querySelector(media)) {
+      removePitch(node);
+    }
+    if (node.isConnected && isPitch(text)) {
       const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
       const matches = [];
-      while (walker.nextNode())
+      while (walker.nextNode() && matches.length < 16)
         if (
-          !walker.currentNode.parentElement?.closest("script,style") &&
-          pitch.test(walker.currentNode.data)
+          /install|download|blocker|notification|unlock/i.test(
+            walker.currentNode.data,
+          )
         )
           matches.push(walker.currentNode);
       for (const match of matches) removePitch(match);
-      removePitch(node);
     }
   }
   const observer = new MutationObserver((changes) => {
     for (const c of changes) {
-      if (c.type !== "childList") inspect(c.target);
+      if (c.type === "attributes") {
+        if (
+          !removeAd(c.target) &&
+          c.attributeName === "role" &&
+          c.target.matches("[role=dialog],[role=alertdialog]")
+        )
+          removePitch(c.target);
+      } else if (c.type === "characterData") inspect(c.target);
       else for (const node of c.addedNodes) inspect(node);
     }
   });

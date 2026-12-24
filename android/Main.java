@@ -17,7 +17,29 @@ import android.widget.*;
 
 public final class Main extends Activity {
     private static final String HOME = "https://hob32.github.io/MOV732/";
-    private static final String[] AD_HOSTS = {"doubleclick.net", "googlesyndication.com", "popads.net", "popcash.net", "adsterra.com", "propellerads.com", "adexchangeclear.com", "exoclick.com", "onclicka.com", "onclickalgo.com", "pushwoosh.com", "adnxs.com", "palledanswer.com"};
+    private final java.util.Set<String> adHosts = new java.util.HashSet<>();
+
+    private String asset(String file) throws java.io.IOException {
+        try (InputStream in = getAssets().open(file);
+             Scanner reader = new Scanner(in, "UTF-8").useDelimiter("\\A")) {
+            return reader.next();
+        }
+    }
+    private boolean blockedHost(String host) {
+        while (!host.isEmpty()) {
+            if (adHosts.contains(host)) return true;
+            int dot = host.indexOf('.');
+            if (dot < 0) break;
+            host = host.substring(dot+1);
+        }
+        return false;
+    }
+    private static String clientStatus(boolean tv, boolean filtered) {
+        // Only the WeeMovies top-level document receives app status.
+        return "if (self === top && location.href.startsWith('" + HOME + "')) {"
+            + "window.weeClient={platform:'" + (tv ? "tv" : "android") + "',filtered:" + filtered + "};"
+            + "window.dispatchEvent(new Event('weeclient'));}";
+    }
     private boolean outsidePlayerScript(WebResourceRequest request, String host) {
         String ref = request.getRequestHeaders().get("Referer");
         if (ref == null) return false;
@@ -30,14 +52,15 @@ public final class Main extends Activity {
                 host.equals("vidnest.pro") || host.endsWith(".vidnest.pro") ||
                 host.equals("cdn.jsdelivr.net") || host.equals("cdnjs.cloudflare.com") || host.equals("unpkg.com"));
     }
-    private boolean installShield(WebView view) {
+    private boolean installShield(WebView view, boolean tv) {
         try {
+            org.json.JSONArray rules = new org.json.JSONArray(asset("rules.json"));
+            org.json.JSONArray hosts = rules.getJSONObject(0).getJSONObject("condition").getJSONArray("requestDomains");
+            for (int i=0; i<hosts.length(); i++) adHosts.add(hosts.getString(i));
             if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return false;
-            try (InputStream in = getAssets().open("guard.js");
-                 Scanner reader = new Scanner(in, "UTF-8").useDelimiter("\\A")) {
-                WebViewCompat.addDocumentStartJavaScript(view, reader.next(), Collections.singleton("*"));
-                return true;
-            }
+            WebViewCompat.addDocumentStartJavaScript(view, asset("guard.js"), Collections.singleton("*"));
+            WebViewCompat.addDocumentStartJavaScript(view, clientStatus(tv, true), Collections.singleton("https://hob32.github.io"));
+            return true;
         } catch (Exception | LinkageError unavailable) {
             return false;
         }
@@ -70,17 +93,18 @@ public final class Main extends Activity {
         s.setSupportMultipleWindows(true);
         s.setMediaPlaybackRequiresUserGesture(false);
         boolean tv = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_TYPE_MASK) == Configuration.UI_MODE_TYPE_TELEVISION;
-        s.setUserAgentString(s.getUserAgentString() + (tv ? " WeeMoviesTV" : " WeeMoviesApp")
-                + (installShield(web) ? " WeeShield/1" : ""));
+        final boolean filtered = installShield(web, tv);
         web.setDownloadListener((url, agent, disposition, type, length) -> {});
         web.setWebViewClient(new WebViewClient() {
+            @Override public void onPageFinished(WebView v, String url) {
+                if (url.startsWith(HOME)) v.evaluateJavascript(clientStatus(tv, filtered), null);
+            }
             @Override public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
                 String host = r.getUrl().getHost();
                 if (host != null) {
                     host = host.toLowerCase(java.util.Locale.ROOT);
                     if (outsidePlayerScript(r, host)) return new WebResourceResponse("text/plain", "utf-8", new ByteArrayInputStream(new byte[0]));
-                    for (String ad : AD_HOSTS)
-                        if (host.equals(ad) || host.endsWith("." + ad))
+                    if (blockedHost(host))
                             return new WebResourceResponse("text/plain", "utf-8", new ByteArrayInputStream(new byte[0]));
                 }
                 return null;

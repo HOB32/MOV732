@@ -79,6 +79,40 @@ test("player guard removes repeated installation pitches and keeps playback erro
         "Cannot play this file",
       );
     }
+
+    await child.evaluate(async () => {
+      const overlay = document.createElement("aside");
+      overlay.style.position = "absolute";
+      document.body.append(overlay);
+      for (const value of [
+        "Please install ",
+        "Ad Blo",
+        "cker Unlimited",
+        " to unlock the content.",
+      ]) {
+        const span = document.createElement("span");
+        span.textContent = value;
+        overlay.append(span);
+        await Promise.resolve();
+      }
+      const ad = document.createElement("aside");
+      document.body.append(ad);
+      ad.className = "ad-interstitial";
+      document.body.insertAdjacentHTML(
+        "beforeend",
+        '<aside role="alertdialog">Allow notifications to watch now</aside><div id="subtitles" role="dialog">English subtitles</div>',
+      );
+      const player = document.createElement("div");
+      player.append(document.querySelector("video"));
+      document.body.append(player);
+      player.className = "ad-overlay";
+    });
+    assert.equal(await child.locator("aside").count(), 0);
+    assert.equal(await child.locator("video[controls]").count(), 1);
+    assert.equal(
+      await child.locator("#subtitles").textContent(),
+      "English subtitles",
+    );
   } finally {
     await browser.close();
   }

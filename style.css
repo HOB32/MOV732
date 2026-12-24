@@ -1902,23 +1902,6 @@ nav .active:after {
   padding: clamp(18px, 4vw, 50px);
   max-width: 500px;
 }
-.guardNotice h3 {
-  margin: 0;
-}
-.guardNotice p {
-  font-size: 14px;
-  color: #d4d4da;
-  line-height: 1.55;
-}
-.guardNotice button {
-  min-height: 44px;
-  margin-inline: 8px;
-  font-size: 14px;
-}
-#allowPlayer {
-  text-decoration: underline;
-  text-underline-offset: 4px;
-}
 .embed button[hidden] {
   display: none;
 }
@@ -1975,5 +1958,69 @@ nav .active:after {
   .inner .heading {
     flex-wrap: wrap;
     gap: 10px;
+  }
+}
+
+.shieldInfo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 14px;
+  flex-wrap: wrap;
+  margin: 12px 0 16px;
+  color: #bfc0c5;
+  font-size: 12px;
+}
+.shieldInfo span {
+  font-weight: 700;
+  color: #ddd;
+}
+.shieldInfo small {
+  margin: 0;
+  font-size: 12px;
+}
+.appSettings {
+  display: flex;
+  font-size: 13px;
+  color: #cbcbd2;
+  margin-top: 18px;
+  min-height: 38px;
+}
+.installGrid h3.shieldIncluded {
+  color: #94dfbd;
+  font-size: 14px;
+}
+.installBody .nativeOption h3 {
+  margin-bottom: 4px;
+}
+.installBody .nativeOption .primary {
+  background: #f6f6f6;
+  color: #101014;
+  box-shadow: none;
+  border-radius: 6px;
+  font-size: 14px;
+}
+.deviceOptions {
+  border-top: 1px solid #ffffff21;
+  margin-top: 14px;
+}
+.deviceOptions summary {
+  padding: 14px 0 0;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.deviceOptions p {
+  padding-top: 6px;
+}
+.deviceOptions a:not(.primary) {
+  text-decoration: underline;
+}
+.shieldInfo + .transport #embedNote:empty {
+  display: none;
+}
+@media (max-width: 490px) {
+  .installBody .nativeOption .primary {
+    width: 100%;
   }
 }

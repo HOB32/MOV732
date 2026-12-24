@@ -1,5 +1,5 @@
 const prefix = "weemovies-shell-";
-const cacheName = prefix + "6";
+const cacheName = prefix + "7";
 const shell = [
   "./",
   "index.html",
@@ -18,7 +18,9 @@ self.addEventListener("install", (event) =>
   event.waitUntil(
     caches
       .open(cacheName)
-      .then((c) => c.addAll(shell))
+      .then((c) =>
+        c.addAll(shell.map((path) => new Request(path, { cache: "reload" }))),
+      )
       .then(() => self.skipWaiting()),
   ),
 );
