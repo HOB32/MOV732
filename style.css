@@ -1961,6 +1961,52 @@ nav .active:after {
   }
 }
 
+.serverBar {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin: 12px 0;
+}
+.serverBar button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  min-height: 46px;
+  background: #222328;
+  color: #e1e1e6;
+  border: 1px solid #ffffff18;
+  border-radius: 8px;
+  font-size: 14px;
+  font-weight: 700;
+  padding: 6px 2px;
+}
+.serverBar span {
+  font-size: 11px;
+  font-weight: 600;
+  color: #b6b6be;
+}
+.serverBar button:hover {
+  background: #303137;
+}
+.serverBar [aria-pressed="true"] {
+  background: #35171e;
+  border-color: #e33847;
+  color: white;
+}
+.serverBar [aria-pressed="true"] span {
+  color: #ff9ca4;
+}
+@media (max-width: 620px) {
+  .serverBar {
+    gap: 6px;
+  }
+  .serverBar button {
+    flex-direction: column;
+    gap: 2px;
+    font-size: 12px;
+  }
+}
 .shieldInfo {
   display: flex;
   align-items: center;
@@ -2016,7 +2062,7 @@ nav .active:after {
 .deviceOptions a:not(.primary) {
   text-decoration: underline;
 }
-.shieldInfo + .transport #embedNote:empty {
+.embed #embedNote:empty {
   display: none;
 }
 @media (max-width: 490px) {
@@ -2393,6 +2439,14 @@ dialog.theatre:has(.cinema) {
 }
 .theatre .cinema:has(.selectors) {
   max-width: min(100%, calc((100dvh - 225px) * 1.7778 + 48px));
+}
+@media (min-width: 681px) and (min-height: 580px) {
+  .theatre .cinema.embed {
+    max-width: min(100%, calc((100dvh - 245px) * 1.7778 + 48px));
+  }
+  .theatre .cinema.embed:has(.selectors) {
+    max-width: min(100%, calc((100dvh - 310px) * 1.7778 + 48px));
+  }
 }
 .theatre .cinema video,
 .theatre .embed #screen {

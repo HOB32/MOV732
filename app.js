@@ -1238,11 +1238,33 @@ function shieldReady() {
     document.documentElement.dataset.weeShield === "extension"
   );
 }
+const playbackServers = [
+  { name: "Vidzee", label: "Default", origin: "https://player.vidzee.wtf" },
+  { name: "MultiEmbed", label: "Server 1", origin: "https://multiembed.mov" },
+  { name: "Videasy", label: "Server 2", origin: "https://videasy.xyz" },
+];
+function playerURL(server, path, imdbId) {
+  if (server !== playbackServers[1])
+    return new URL("/embed/" + path, server.origin);
+  const [kind, id, season, episode] = path.split("/");
+  const url = new URL(server.origin);
+  if (typeof imdbId === "string" && /^tt\d{7,12}$/.test(imdbId)) {
+    url.searchParams.set("video_id", imdbId);
+  } else {
+    url.searchParams.set("video_id", id);
+    url.searchParams.set("tmdb", "1");
+  }
+  if (kind === "tv") {
+    url.searchParams.set("s", season);
+    url.searchParams.set("e", episode);
+  }
+  return url;
+}
 function embedPlayer(t) {
   const tv = series(t),
     id = tv ? t.id.slice(1) : t.id;
   if (!/^[1-9]\d*$/.test(id)) return;
-  const origin = "https://vidzee.site";
+  let server = playbackServers[0];
   const pref = episodeKey(t);
   const [initialSeason, initialEpisode] = (
     window.weeProtected?.last ||
@@ -1254,9 +1276,10 @@ function embedPlayer(t) {
   openDialog(`<article class="cinema embed">
  <div class="filmhead"><button data-detail="${t.id}">${icon("left", 16)} Details</button><h2>${esc(t.title)}</h2></div>
  <div id="screen"><p>Loading player…</p></div>
+ <div class="serverBar" role="group" aria-label="Playback server">${playbackServers.map((item, i) => `<button type="button" aria-pressed="${i === 0}" data-server="${i}"><span>${item.label}</span>${item.name}</button>`).join("")}</div>
  <div class="shieldInfo"><span id="shieldState">${shieldLabel()}</span><small>Never install software offered inside a video.</small></div>
  ${tv ? '<div class="selectors"><select id="season" aria-label="Season" disabled><option>Loading seasons…</option></select><select id="episode" aria-label="Episode" disabled><option>Loading episodes…</option></select></div>' : ""}
- <div class="transport"><button id="retry">Reload player</button><button id="shieldStop" hidden>Stop player</button><span id="embedNote" role="status">Vidzee</span>${tv ? '<button class="primary" id="next" disabled>Next episode ›</button>' : ""}</div>
+ <div class="transport"><button id="retry" hidden>Reload player</button><button id="shieldStop" hidden>Stop player</button><span id="embedNote" role="status"></span>${tv ? '<button class="primary" id="next" disabled>Next episode ›</button>' : ""}</div>
  </article>`);
   const screen = $("#screen"),
     note = $("#embedNote"),
@@ -1271,7 +1294,10 @@ function embedPlayer(t) {
   function message(e) {
     if (
       frame &&
-      e.origin === "https://vidnest.pro" &&
+      (e.origin === "https://vidnest.pro" ||
+        e.origin === server.origin ||
+        (server === playbackServers[1] &&
+          e.origin === "https://streamingnow.mov")) &&
       e.data?.type === "wee:state"
     ) {
       let source = e.source;
@@ -1290,7 +1316,12 @@ function embedPlayer(t) {
       } catch {}
       return;
     }
-    if (!frame || e.source !== frame.contentWindow || e.origin !== origin)
+    if (
+      !frame ||
+      server !== playbackServers[0] ||
+      e.source !== frame.contentWindow ||
+      e.origin !== server.origin
+    )
       return;
     switch (e.data?.type) {
       case "vidzee:play":
@@ -1319,6 +1350,17 @@ function embedPlayer(t) {
 
   const stop = $("#shieldStop"),
     retry = $("#retry");
+  const choices = screen.parentElement.querySelectorAll("[data-server]");
+  for (const button of choices) {
+    button.onclick = () => {
+      const selected = playbackServers[button.dataset.server];
+      if (!selected || selected === server) return;
+      server = selected;
+      for (const item of choices)
+        item.setAttribute("aria-pressed", String(item === button));
+      if (frame && current) show(current);
+    };
+  }
   stop.onclick = () => {
     frame?.remove();
     frame = null;
@@ -1338,15 +1380,9 @@ function embedPlayer(t) {
     // The Watch action loads a sandboxed frame. Installation is never part of playback.
     $("#shieldState").textContent = shieldLabel();
     retry.hidden = stop.hidden = false;
-    const url = new URL("/embed/" + path, origin);
-    url.search = new URLSearchParams({
-      autoplay: "true",
-      theme: "e50914",
-      color: "e50914",
-      showRelated: "false",
-    });
+    const url = playerURL(server, path, t.imdb_id);
     frame = document.createElement("iframe");
-    frame.title = t.title + " · Vidzee";
+    frame.title = t.title + " · " + server.name;
     frame.allow =
       "autoplay; fullscreen; picture-in-picture; encrypted-media; camera 'none'; microphone 'none'; geolocation 'none'; payment 'none'; clipboard-read 'none'; clipboard-write 'none'";
     frame.allow +=
