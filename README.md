@@ -22,7 +22,7 @@ Create a file named `.env` beside server.js with a single line such as `TMDB_REA
 
 Live mode requests weekly trends, the first page of TMDB search results, trailers and watch providers. Without credentials or when TMDB is unavailable, the home page uses the saved snapshot when available. The 45 starter titles and featured picks are stored locally. My List and the selected region are saved per browser and origin.
 
-Select a poster or the information button for watch options. Commercial titles require your own playable copy or access through an external provider. Availability comes from JustWatch via TMDB. Search for a Blender short to play it via YouTube. Embedding depends on the video owner, network and region. Use Play on YouTube if embedding is blocked.
+Select a poster and choose Watch here for a movie or Choose episode for a series. Commercial titles require your own playable copy or access through an external provider. Search for a Blender short to play it via YouTube. Embedding depends on the video owner, network and region. Use Play on YouTube if embedding is blocked.
 
 ## Credits
 
@@ -55,7 +55,7 @@ The bundled Supabase JavaScript SDK is version 2.121.0. The public browser confi
 The repository tracks source files, the local catalog, static assets and the SQL migration. The downloadable ZIP and local environment files are ignored. Use Git commits and pushes to save further edits. Running the preview locally does not publish a public website.
 ## Vidzee playback
 
-Watch Movie and Watch Series load Vidzee in a 16:9 iframe after a user action. The player receives the public TMDB ID, season and episode, with autoplay requested, red controls and related titles disabled. The iframe sandbox restricts pop-ups, downloads and top-level redirects. It cannot remove ads inside the video itself.
+Watch here and episode selection load Vidzee in a 16:9 iframe after a user action. The player receives the public TMDB ID, season and episode, with autoplay requested, red controls and related titles disabled. The iframe sandbox restricts pop-ups, downloads and top-level redirects. It cannot remove ads inside the video itself.
 
 TMDB supplies the season and episode menus. If unavailable, enter positive season and episode numbers manually. WeeMovies remembers the last selected episode. The player accepts play, pause and ended events only from the active Vidzee frame at https://vidzee.site. An ended event advances to the next listed episode when available. Exact resume timestamps depend on the provider. Provider availability may vary. Use Details for other viewing options.
 
