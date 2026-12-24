@@ -1963,7 +1963,8 @@ nav .active:after {
 
 .serverBar {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
   gap: 8px;
   margin: 12px 0;
 }
@@ -2032,9 +2033,46 @@ nav .active:after {
   margin-top: 18px;
   min-height: 38px;
 }
-.installGrid h3.shieldIncluded {
-  color: #94dfbd;
+.webInstall {
+  padding: 18px;
+  border-radius: 12px;
+  background: #232326;
+  border: 1px solid #ffffff14;
+}
+.webInstall > div {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.webInstall h3 {
+  margin: 0;
+  font-size: 18px;
+}
+.webInstall p {
+  line-height: 1.55;
+}
+.webInstall small {
+  display: block;
+  margin: 12px 0 0;
+  color: #c3c3ca;
+  line-height: 1.5;
+}
+#installSteps {
+  border-left: 2px solid var(--red);
+  padding-left: 12px;
+}
+#installStatus:empty {
+  display: none;
+}
+#installStatus {
+  color: #b3edce;
+}
+#installNow {
   font-size: 14px;
+  min-height: 44px;
+}
+.deviceOptions summary:focus-visible {
+  outline-offset: 2px;
 }
 .installBody .nativeOption h3 {
   margin-bottom: 4px;
