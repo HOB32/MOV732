@@ -3154,3 +3154,105 @@ nav button {
     gap: 22px 14px;
   }
 }
+
+.marketSettings {
+  margin: 24px 0;
+  padding: 20px 0;
+  border-block: 1px solid #ffffff1f;
+}
+.marketSettings h3 {
+  margin: 0 0 6px;
+  font-size: 20px;
+  letter-spacing: -0.03em;
+}
+.marketSettings p {
+  margin: 0 0 18px;
+  font-size: 14px;
+  color: #b6b6bf;
+}
+.marketSettings > div {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+.marketSettings label {
+  display: grid;
+  gap: 7px;
+  font-weight: 650;
+  color: #d0d0d5;
+  font-size: 13px;
+  min-width: 0;
+  margin: 0;
+}
+.marketSettings select {
+  width: 100%;
+  min-width: 0;
+  cursor: pointer;
+  font-size: 16px;
+  color: white;
+  min-height: 46px;
+  border-radius: 8px;
+}
+#marketStatus {
+  color: #b5b5be;
+  font-size: 13px;
+}
+.emptyFeature {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  align-items: center;
+  justify-content: center;
+  color: #eee;
+  position: absolute;
+  inset: 0;
+  padding: var(--pad);
+}
+.offlineMarket {
+  font-size: 14px;
+  color: #bbb;
+}
+.offlineMarket button,
+#feedback button {
+  font-weight: 700;
+  text-decoration: underline;
+  color: white;
+}
+@media (max-width: 550px) {
+  .marketSettings > div {
+    grid-template-columns: 1fr;
+  }
+  .filters.byTitle label {
+    flex: 1 1 110px;
+  }
+}
+
+.intro h1:not(.dune) {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+.intro h1.longTitle {
+  font-size: clamp(32px, 3.55vw, 65px);
+}
+.resultLine .activeMarket {
+  padding: 0 5px;
+  color: #e1e1e6;
+  gap: 5px;
+  font-weight: 600;
+  font-size: 0.94em;
+}
+.resultLine .activeMarket:hover {
+  text-decoration: underline;
+}
+@media (max-width: 820px) {
+  .intro h1:not(.dune) {
+    font-size: clamp(30px, 8vw, 42px);
+    margin-bottom: 16px;
+  }
+}

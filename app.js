@@ -35,11 +35,24 @@ let page = "Home",
   live = [],
   timer,
   version = 0;
+// Countries with availability information in TMDB's watch provider directory.
+const regions =
+  "AD AE AG AL AO AR AT AU AZ BA BB BE BF BG BH BM BO BR BS BY BZ CA CD CH CI CL CM CO CR CU CV CY CZ DE DK DO DZ EC EE EG ES FI FJ FR GB GF GH GI GP GQ GR GT GY HK HN HR HU ID IE IL IN IQ IS IT JM JO JP KE KR KW LB LC LI LT LU LV LY MA MC MD ME MG MK ML MT MU MW MX MY MZ NE NG NI NL NO NZ OM PA PE PF PG PH PK PL PS PT PY QA RO RS RU SA SC SE SG SI SK SM SN SV TC TD TH TN TR TT TW TZ UA UG US UY VA VE XK YE ZA ZM ZW".split(
+    " ",
+  );
+const deviceRegion = new Intl.Locale(navigator.language).region;
+const defaultRegion = regions.includes(deviceRegion) ? deviceRegion : "US";
+const regionNames = new Intl.DisplayNames(["en"], { type: "region" });
+const countryOptions = Object.fromEntries(
+  regions
+    .map((k) => [k, regionNames.of(k)])
+    .sort((a, b) => a[1].localeCompare(b[1])),
+);
 let saved = JSON.parse(localStorage.vantaList || "[]"),
-  region =
-    localStorage.vantaRegion ||
-    new Intl.Locale(navigator.language).region ||
-    "US";
+  region = regions.includes(localStorage.vantaRegion)
+    ? localStorage.vantaRegion
+    : defaultRegion,
+  preferredLanguage = "en";
 const titles = new Map([...saved, ...catalog].map((t) => [t.id, t]));
 const series = (t) => t.id.startsWith("t");
 const path = (t) => (series(t) ? "tv/" + t.id.slice(1) : "movie/" + t.id);
@@ -53,16 +66,24 @@ const listLabel = (t) =>
 const playable = (t) => t.stream || t.episodes;
 const actions = (t) =>
   `<div class="actions"><button class="primary" data-${series(t) ? "choose" : playable(t) ? "play" : t.full ? "trailer" : "embed"}="${t.id}">${icon(series(t) ? "film" : "play", 19)} ${series(t) ? "Choose episode" : "Watch here"}</button><button class="secondary" data-save="${t.id}">${listLabel(t)}</button></div>`;
-const features = catalog.slice(0, 5);
+let features = [];
 function feature() {
+  if (!features.length) {
+    hero.innerHTML = charts
+      ? '<div class="emptyFeature"><h2>No featured titles here</h2><button class="secondary" data-market>Change region or language</button></div>'
+      : '<div class="emptyFeature" role="status">Loading titles for ' +
+        esc(countryOptions[region]) +
+        "…</div>";
+    return;
+  }
   const t = features[slide],
     upcoming = features[(slide + 1) % features.length];
   hero.innerHTML = `<img class="scene" alt="" src="${t.back}"><div class="shade"></div><div class="intro">
-${slide === 0 ? `<h1 class="dune" aria-label="Dune Part Two"><svg viewBox="0 0 440 74" fill="none" stroke="currentColor" stroke-width="6"><path d="M3 4h31a33 33 0 0 1 0 66H3M126 4v33a33 33 0 0 0 66 0V4M249 70V37a33 33 0 0 1 66 0v33M438 4h-31a33 33 0 0 0 0 66h31"/><circle cx="413" cy="37" r="6" fill="currentColor" stroke="none"/></svg><span>PART TWO</span></h1>` : `<h1>${esc(t.title)}</h1>`}
+${t.id === "693134" ? `<h1 class="dune" aria-label="Dune Part Two"><svg viewBox="0 0 440 74" fill="none" stroke="currentColor" stroke-width="6"><path d="M3 4h31a33 33 0 0 1 0 66H3M126 4v33a33 33 0 0 0 66 0V4M249 70V37a33 33 0 0 1 66 0v33M438 4h-31a33 33 0 0 0 0 66h31"/><circle cx="413" cy="37" r="6" fill="currentColor" stroke="none"/></svg><span>PART TWO</span></h1>` : `<h1 class="${t.title.length > 30 ? "longTitle" : ""}" title="${esc(t.title)}">${esc(t.title)}</h1>`}
 ${meta(t)}<p>${esc(t.summary)}</p><div class="buttons">${actions(t)}<button class="info round" data-detail="${t.id}" aria-label="Title details">${icon("info", 23)}</button></div></div>
 <div class="pager" aria-label="Featured titles">
- <button class="upcoming" data-slide="${(slide + 1) % features.length}" aria-label="Show next feature, ${esc(upcoming.title)}"><img alt="" src="${upcoming.back}"><span><small>Up next</small>${esc(upcoming.title)}</span>${icon("right", 18)}</button><div class="chapters"><span>0${slide + 1}</span>${features.map((x, i) => `<button class="dot ${slide === i ? "on" : ""}" data-slide="${i}" aria-label="${esc(x.title)}" aria-pressed="${slide === i}" title="${esc(x.title)}"></button>`).join("")}<span>05</span></div>
- <button class="round" aria-label="Previous feature" data-slide="${(slide + 4) % 5}">${icon("left", 18)}</button><button class="round" aria-label="Next feature" data-slide="${(slide + 1) % 5}">${icon("right", 18)}</button></div>`;
+ <button class="upcoming" data-slide="${(slide + 1) % features.length}" aria-label="Show next feature, ${esc(upcoming.title)}"><img alt="" src="${upcoming.back}"><span><small>Up next</small>${esc(upcoming.title)}</span>${icon("right", 18)}</button><div class="chapters"><span>0${slide + 1}</span>${features.map((x, i) => `<button class="dot ${slide === i ? "on" : ""}" data-slide="${i}" aria-label="${esc(x.title)}" aria-pressed="${slide === i}" title="${esc(x.title)}"></button>`).join("")}<span>0${features.length}</span></div>
+ <button class="round" aria-label="Previous feature" data-slide="${(slide + features.length - 1) % features.length}">${icon("left", 18)}</button><button class="round" aria-label="Next feature" data-slide="${(slide + 1) % features.length}">${icon("right", 18)}</button></div>`;
 }
 const langCodes = {
   aa: "AAR",
@@ -264,22 +285,18 @@ function cards(items, wide = false) {
     .join("");
 }
 const unique = (a) => [...new Map(a.map((t) => [t.id, t])).values()];
+function regionalTitles() {
+  if (!charts) return [];
+  return unique([...live, ...charts.cinema, ...charts.tv]);
+}
 function collections() {
-  const all = unique([
-    ...live,
-    ...catalog,
-    ...otherTitles,
-    ...(charts?.cinema || []),
-    ...(charts?.tv || []),
-  ]);
+  const all = regionalTitles();
   return {
     ...categoryRows(all),
     [cinemaRow]: charts?.cinema || [],
     [tvRow]: charts?.tv || [],
     [recentPage]: recentTitles(),
-    "Trending Now": live.length
-      ? live
-      : [1, 2, 3, 9, 5, 4, 7, 11, 8, 15, 37, 13].map((i) => catalog[i]),
+    "Trending Now": live,
     Movies: all.filter((t) => !series(t)),
     "TV Shows": all.filter(series),
     "Top Rated": all
@@ -594,14 +611,7 @@ function viewingClock(t) {
 function surprise() {
   const history = watched().slice(0, 40),
     seen = new Set(history.map((t) => t.id));
-  const pool = unique([
-    ...live,
-    ...catalog,
-    ...otherTitles,
-    ...Object.values(specials).flat(),
-    ...(charts?.cinema || []),
-    ...(charts?.tv || []),
-  ]).filter((t) => t.poster && !seen.has(t.id));
+  const pool = regionalTitles().filter((t) => t.poster && !seen.has(t.id));
   const preferences = new Map();
   history.forEach((item, i) =>
     item.genres.forEach((g) =>
@@ -651,21 +661,81 @@ function categoryRows(all) {
 function weekTitle(name) {
   const cinema = name === cinemaRow;
   const label = cinema ? "in cinemas" : "TV shows";
-  const period = charts?.offline ? "Saved chart" : "This week";
-  return `<span class="topLabel">Top 10</span> ${label}<span class="period">${period}${cinema ? " · " + esc(charts?.region || region) : ""}</span>`;
+  const period = "This week";
+  return `<span class="topLabel">Top ${Math.min(10, (cinema ? charts?.cinema : charts?.tv)?.length || 10)}</span> ${label}<span class="period">${period} · ${esc(region)}</span>`;
 }
 function rankedRow(name) {
   return name === cinemaRow || name === tvRow;
 }
+function marketLabel() {
+  return (
+    countryOptions[region] +
+    " · " +
+    (languages[preferredLanguage] || "Any language")
+  );
+}
+function updateMarketControls() {
+  if ($("#region")) $("#region").value = region;
+  if ($("#catalogLanguage")) $("#catalogLanguage").value = preferredLanguage;
+  if ($("#marketStatus"))
+    $("#marketStatus").textContent = !charts
+      ? "Updating titles…"
+      : charts.offline
+        ? "Offline · Showing saved titles without regional filtering."
+        : "Browsing " + marketLabel();
+}
 async function loadCharts() {
-  const id = ++chartVersion,
-    requested = region;
-  let data = await api("weekly?region=" + encodeURIComponent(requested));
-  if (id !== chartVersion || requested !== region) return;
-  if (!data?.tv) return;
-  charts = { ...data, cinema: remember(data.cinema), tv: remember(data.tv) };
-  if (page === "Home") homeRows();
-  else if (rankedRow(page)) render(page);
+  const id = ++chartVersion;
+  live = [];
+  features = [];
+  charts = null;
+  slide = 0;
+  picks = [];
+  lastPick = "";
+  updateMarketControls();
+  if (page === "Home") {
+    feature();
+    homeRows();
+  }
+  const data = await api(
+    "weekly?" + new URLSearchParams({ region, lang: preferredLanguage }),
+  );
+  if (id !== chartVersion) return;
+  const offline =
+    !Array.isArray(data?.items) ||
+    data.region !== region ||
+    data.lang !== preferredLanguage;
+  const matches = (t) => !preferredLanguage || t.language === preferredLanguage;
+  const available = offline ? unique([...catalog, ...otherTitles]) : data.items;
+  live = remember(available.filter(matches));
+  charts = {
+    region,
+    lang: preferredLanguage,
+    offline,
+    cinema: offline ? [] : remember(data.cinema.filter(matches)),
+    tv: offline ? [] : remember(data.tv.filter(matches)),
+  };
+  features = unique([...live, ...charts.cinema])
+    .filter((t) => t.back && t.poster)
+    .slice(0, 5);
+  updateMarketControls();
+  if (page === "Home") {
+    feature();
+    homeRows();
+  } else if (rankedRow(page)) render(page);
+}
+function changeMarket(nextRegion, lang, refreshPanel = true) {
+  if (nextRegion === region && lang === preferredLanguage) return;
+  const langChanged = preferredLanguage !== lang;
+  preferredLanguage = lang;
+  region = nextRegion;
+  themeIndex = 0;
+  pageCache.clear();
+  loadCharts();
+  if (refreshPanel)
+    $(".catalogPanel")?.dispatchEvent(
+      new CustomEvent("market", { detail: { langChanged } }),
+    );
 }
 const yearNow = new Date().getFullYear();
 const themes = [
@@ -705,6 +775,7 @@ function bindHomeShelves() {
     const rail = el.querySelector(".rail");
     const controls = el.querySelector(".collectionTabs");
     const year = el.querySelector("select");
+    if (year) memoryYear = Number(year.value);
     let request = 0;
     function current() {
       return era
@@ -777,6 +848,7 @@ function bindHomeShelves() {
     if (!shelfObserver) activate(el);
     else {
       shelfObserver.observe(el);
+      el.addEventListener("input", () => activate(el), { once: true });
       el.addEventListener("focusin", () => activate(el), { once: true });
       el.addEventListener("pointerdown", () => activate(el), { once: true });
     }
@@ -817,6 +889,12 @@ function homeRows() {
   const categoryOffset = $(".categories")?.scrollLeft || 0;
   browse.innerHTML =
     strip() +
+    (charts?.offline
+      ? '<p class="offlineMarket">Saved catalog · Regional listings are unavailable. <button data-refresh-market>Retry</button></p>'
+      : "") +
+    (!rows["Trending Now"].length && charts
+      ? interactiveRow("discover") + interactiveRow("era")
+      : "") +
     names
       .map(
         (name) =>
@@ -828,6 +906,8 @@ function homeRows() {
           `<section><div class="heading"><h2>${rowHeading(name)}</h2><div class="rowTools"><button data-page="${name}">View all ${icon("right", 15)}</button><button data-step="-1" aria-label="Previous ${name}">${icon("left", 16)}</button><button data-step="1" aria-label="Next ${name}">${icon("right", 16)}</button></div></div><div data-row="${name}" class="rail ${rankedRow(name) ? "ranked" : name === recentPage ? "landscape" : ""}">${cards(rows[name].slice(0, 12), name === recentPage)}</div></section>`,
       )
       .join("");
+  if (rows["Trending Now"].length && !rows["TV Shows"].length)
+    browse.insertAdjacentHTML("beforeend", interactiveRow("era"));
   setupCategories(categoryOffset);
   bindHomeShelves();
   for (const [name, left] of scrolls) {
@@ -925,8 +1005,8 @@ function render(next, restore = false, initial = {}) {
           "afterend",
           '<p class="method">' +
             (page === cinemaRow
-              ? "Current cinema listings ranked by TMDB weekly movie trends, then listing order. This is not a box-office chart."
-              : "TMDB’s weekly TV trends worldwide.") +
+              ? "Current cinema listings in your region, ranked by weekly trends and listing order."
+              : "Popular TV shows available in your region, ranked by weekly trends.") +
             "</p>",
         );
     }
@@ -1038,6 +1118,13 @@ const languages = Object.fromEntries(
     .map((k) => [k, languageNames.of(k)])
     .sort((a, b) => a[1].localeCompare(b[1])),
 );
+function validLanguage(key) {
+  return key === "" || Object.hasOwn(languages, key);
+}
+function languagePreference(key) {
+  return validLanguage(key) ? key : "en";
+}
+preferredLanguage = languagePreference(localStorage.getItem("vantaLanguage"));
 function choices(entries, selected) {
   return Object.entries(entries)
     .map(
@@ -1115,22 +1202,20 @@ function filterLocally(f) {
 }
 const pageCache = new Map();
 async function catalogPage(f) {
-  const params = new URLSearchParams();
+  f = { lang: preferredLanguage, ...f };
+  const params = new URLSearchParams({ region, lang: f.lang });
   for (const k of [
     "kind",
     "year",
     "genre",
     "rating",
     "sort",
-    "lang",
     "collection",
     "q",
     "page",
   ])
     if (f[k]) params.set(k, f[k]);
-  const key = f.weekly
-    ? "weekly-list?" + new URLSearchParams({ kind: f.kind, page: f.page })
-    : "browse?" + params;
+  const key = f.weekly ? "weekly-list?" + params : "browse?" + params;
   const cached = pageCache.get(key);
   if (cached && Date.now() < cached.until) return cached.request;
   const request = api(key).then((data) => {
@@ -1160,7 +1245,7 @@ function discover(name, initial = {}) {
   const defaults = {
     kind: fixedKind,
     year: "",
-    lang: "",
+    lang: preferredLanguage,
     rating: "",
     genre: String(genreIds[name] || ""),
     sort: name === "Top Rated" ? "rating" : "popular",
@@ -1188,15 +1273,11 @@ function discover(name, initial = {}) {
   <div class="filters ${searching ? "byTitle" : ""}" ${weekly ? "hidden" : ""}>
   ${searching || Object.hasOwn(genreIds, name) ? "" : select("genre", "Genre", genreOptions(state.kind, state.genre))}
   ${select("year", "Year", '<option value="">All years</option>' + yearOptions(state.year))}
+  ${select("lang", "Original language", choices({ "": "Any language", ...languages }, state.lang))}
   ${
     searching
       ? ""
       : select(
-          "lang",
-          "Original language",
-          choices({ "": "Any language", ...languages }, state.lang),
-        ) +
-        select(
           "rating",
           "Rating",
           choices(
@@ -1210,8 +1291,7 @@ function discover(name, initial = {}) {
             },
             state.rating,
           ),
-        ) +
-        select("sort", "Sort by", choices(orderOptions, state.sort))
+        ) + select("sort", "Sort by", choices(orderOptions, state.sort))
   }
   <button class="resetFilters" type="button">Reset</button></div></div>
   <div id="results"></div>`;
@@ -1244,11 +1324,11 @@ function discover(name, initial = {}) {
         ? "First 500 pages · "
         : "";
     results.removeAttribute("aria-busy");
-    results.innerHTML = `<div class="resultLine"><span role="status">${extra}${total.toLocaleString()} ${total === 1 ? "title" : "titles"}${f.year ? " · " + esc(f.year) : ""}</span>
-      ${data.offline ? "<button data-again>Retry live</button>" : ""}
+    results.innerHTML = `<div class="resultLine"><span role="status">${extra}${total.toLocaleString()} ${total === 1 ? "title" : "titles"}${data.pageTotal && data.pages > 1 ? " on this page" : ""}${f.year ? " · " + esc(f.year) : ""}</span>
+      ${data.offline ? "<button data-again>Retry live</button>" : `<button data-market class="activeMarket" aria-label="Change viewing region, ${esc(countryOptions[region])}">${esc(countryOptions[region])} · ${esc(languages[f.lang] || "Any language")} ${icon("down", 13)}</button>`}
       ${input && f.year && !state.year ? "<button data-literal>Search as a title</button>" : ""}
       ${data.pages > 1 ? `<form class="jump">Page <input aria-label="Page number" type="number" inputmode="numeric" value="${data.page}" min="1" max="${data.pages}" required> of ${data.pages} <button aria-label="Go to page">Go</button></form>` : ""}</div>
-      ${items.length ? `<div class="grid">${cards(items)}</div>` : `<div class="noMatches"><h2>${data.offline ? "No saved matches" : "No matches"}</h2><p>${data.offline ? "Live results are unavailable. Try again or browse saved titles." : "Try a different year or remove a filter."}</p><button class="secondary" data-clear>Reset filters</button></div>`}
+      ${items.length ? `<div class="grid">${cards(items)}</div>` : `<div class="noMatches"><h2>${data.offline ? "No saved matches" : "No matches"}</h2><p>${data.offline ? "Live results are unavailable. Try again or browse saved titles." : data.pageTotal && data.pages > 1 ? "Try another page, year or language." : "Try a different year or language."}</p><button class="secondary" data-clear>Reset filters</button></div>`}
       ${pageLinks(data.page, data.pages)}`;
     const jump = results.querySelector(".jump");
     if (jump)
@@ -1290,6 +1370,11 @@ function discover(name, initial = {}) {
     state.page = 1;
     load();
   }
+  $(".catalogPanel").addEventListener("market", (e) => {
+    defaults.lang = preferredLanguage;
+    if (e.detail.langChanged) state.lang = preferredLanguage;
+    sync();
+  });
   $(".catalogPanel").onchange = (e) => {
     if (!e.target.matches("[data-filter]")) return;
     const value = e.target.value;
@@ -1827,7 +1912,7 @@ function titlePanels(t) {
           const affinity = (x) =>
             x.genres.filter((g) => t.genres.includes(g)).length * 3 +
             Number(series(t) === series(x));
-          const matches = [...titles.values()]
+          const matches = regionalTitles()
             .filter((x) => x.id !== t.id && x.poster && affinity(x) >= 3)
             .sort((a, b) => affinity(b) - affinity(a) || b.rating - a.rating)
             .slice(0, 6);
@@ -2014,8 +2099,11 @@ const playbackServers = [
   { name: "Videasy", origin: "https://videasy.xyz" },
 ];
 function playerURL(server, path, imdbId) {
-  if (server !== playbackServers[1])
-    return new URL("/embed/" + path, server.origin);
+  if (server !== playbackServers[1]) {
+    const url = new URL("/embed/" + path, server.origin);
+    url.searchParams.set("autoplay", "true");
+    return url;
+  }
   const [kind, id, season, episode] = path.split("/");
   const url = new URL(server.origin);
   if (typeof imdbId === "string" && /^tt\d{7,12}$/.test(imdbId)) {
@@ -2028,6 +2116,7 @@ function playerURL(server, path, imdbId) {
     url.searchParams.set("s", season);
     url.searchParams.set("e", episode);
   }
+  url.searchParams.set("autoplay", "1");
   return url;
 }
 function embedPlayer(t) {
@@ -2090,6 +2179,7 @@ function embedPlayer(t) {
           if (source === frame.contentWindow) {
             if (e.data.playing === true) clock.start();
             else clock.pause();
+            note.textContent = e.data.playing === true ? "Playing" : "";
             return;
           }
         }
@@ -2180,7 +2270,14 @@ function embedPlayer(t) {
         "allow-scripts allow-same-origin allow-presentation",
       );
     frame.src = url.href;
-    note.textContent = "";
+    note.textContent = "Starting player…";
+    frame.addEventListener(
+      "load",
+      () => {
+        if (note.textContent === "Starting player…") note.textContent = "";
+      },
+      { once: true },
+    );
     screen.replaceChildren(frame);
   }
   $("#retry").onclick = () => (current ? show(current) : embedPlayer(t));
@@ -2201,14 +2298,14 @@ function embedPlayer(t) {
       e = Number(episode.value);
     if (![s, e].every((n) => Number.isInteger(n) && n >= 1 && n <= 99999))
       return;
-    clock.pause();
     writePref(pref, s + ":" + e);
     if (window.weeProtected) window.weeEpisode(s + ":" + e);
     next.disabled = manual
       ? e >= 99999
       : episode.selectedIndex === episode.length - 1 &&
         season.selectedIndex === season.length - 1;
-    show("tv/" + id + "/" + s + "/" + e);
+    const path = "tv/" + id + "/" + s + "/" + e;
+    if (current !== path) show(path, !!$("#resumePlayer"));
   }
   function manualMenu(s, e) {
     manual = true;
@@ -2225,19 +2322,13 @@ function embedPlayer(t) {
   }
   let seasons = [];
   async function loadSeason(preferred = 1) {
-    clock.pause();
     const v = ++version,
       s = Number(season.value);
     next.disabled = true;
     episode.disabled = true;
-    current = "";
-    stop.hidden = retry.hidden = true;
-    frame = null;
     episode.innerHTML = "<option>Loading episodes…</option>";
-    screen.innerHTML = "<p>Loading episodes…</p>";
     const data = await api("show/" + id + "/" + s);
     if (v !== version || !screen.isConnected) return;
-    retry.hidden = false;
     const count = seasons[season.selectedIndex].count;
     const episodes = data?.length
       ? data
@@ -2263,11 +2354,17 @@ function embedPlayer(t) {
       play();
     } else if (season.selectedIndex + 1 < season.length) {
       season.selectedIndex++;
-      loadSeason();
+      season.onchange();
     }
   };
   episode.onchange = play;
-  season.onchange = () => loadSeason();
+  season.onchange = () => {
+    show("tv/" + id + "/" + season.value + "/1", !!$("#resumePlayer"));
+    loadSeason();
+  };
+  // Start in the user's selection event. Populate menus separately so a
+  // slow metadata request can't delay playback or reload the same episode.
+  show("tv/" + id + "/" + initialSeason + "/" + initialEpisode);
   api("show/" + id).then((data) => {
     if (!screen.isConnected) return;
     if (!data?.length) {
@@ -2309,9 +2406,16 @@ function historyPanel() {
     };
 }
 function profile() {
-  const names = new Intl.DisplayNames(["en"], { type: "region" });
   openDialog(
-    `<div class="body"><h2>${user ? "Your account" : "Welcome to WeeMovies"}</h2><div id="account"></div>${stats()}<label>Viewing region <select id="region">${[...new Set([region, ..."US GB IN CA AU NZ IE DE FR ES IT NL PL PT BR MX AR ZA SE NO FI DK JP KR SG PH ID MY TH HK TW AE SA TR CH AT BE GR CZ HU RO IL PK EG NG CL CO PE UA".split(" ")])].map((r) => `<option value="${esc(r)}">${esc(names.of(r))}</option>`).join("")}</select></label><button class="primary" data-page="My List">My List (${saved.length})</button></div>`,
+    `<div class="body"><h2>${user ? "Your account" : "Welcome to WeeMovies"}</h2><div id="account"></div>
+  <section class="marketSettings">
+   <h3>Movies & TV shows</h3>
+   <p>Choose where you watch and the original language of the titles you want to see.</p>
+   <div><label>Viewing region<select id="region">${choices(countryOptions, region)}</select></label>
+   <label>Original language<select id="catalogLanguage">${choices({ "": "Any language", ...languages }, preferredLanguage)}</select></label></div>
+   <small role="status" id="marketStatus"></small>
+  </section>
+  ${stats()}<button class="primary" data-page="My List">My List (${saved.length})</button></div>`,
   );
   modal
     .querySelector(".body")
@@ -2327,8 +2431,13 @@ function profile() {
   modal.querySelector(".body").append(settings);
   accountPanel();
   $("#region").onchange = (e) => {
-    writePref("vantaRegion", (region = e.target.value));
-    loadCharts();
+    writePref("vantaRegion", e.target.value);
+    changeMarket(e.target.value, preferredLanguage);
+  };
+  updateMarketControls();
+  $("#catalogLanguage").onchange = (e) => {
+    writePref("vantaLanguage", e.target.value);
+    changeMarket(region, e.target.value);
   };
 }
 
@@ -2354,7 +2463,11 @@ hero.addEventListener(
     const dx = e.changedTouches[0].clientX - swipe.clientX,
       dy = e.changedTouches[0].clientY - swipe.clientY;
     swipe = null;
-    if (Math.abs(dx) > 65 && Math.abs(dx) > 2 * Math.abs(dy)) {
+    if (
+      features.length &&
+      Math.abs(dx) > 65 &&
+      Math.abs(dx) > 2 * Math.abs(dy)
+    ) {
       slide = (slide + (dx < 0 ? 1 : features.length - 1)) % features.length;
       feature();
     }
@@ -2416,6 +2529,8 @@ document.addEventListener("click", (e) => {
     return;
   }
   if ("top" in d) window.scrollTo({ top: 0, behavior: "smooth" });
+  if ("market" in d) profile();
+  if ("refreshMarket" in d) loadCharts();
   if (d.step) {
     const rail = b.closest("section").querySelector(".rail");
     const end = rail.scrollWidth - rail.clientWidth;
@@ -2664,9 +2779,26 @@ function playTitle(t, local) {
       if (track.file) URL.revokeObjectURL(src);
     };
     video.src = src;
-    video.play().catch((e) => {
-      if (e.name === "NotAllowedError")
-        msg.textContent = "Press play to start.";
+    video.play().catch(async (error) => {
+      if (!video.isConnected || error.name !== "NotAllowedError") return;
+      video.muted = true;
+      try {
+        await video.play();
+        if (!video.isConnected) return;
+        const sound = document.createElement("button");
+        sound.textContent = "Turn sound on";
+        sound.onclick = () => {
+          video.muted = false;
+          sound.remove();
+        };
+        video.onvolumechange = () => {
+          if (!video.muted) sound.remove();
+        };
+        msg.replaceChildren(sound);
+      } catch {
+        video.muted = false;
+        if (video.isConnected) msg.textContent = "Press play to start.";
+      }
     });
   }
   load(index);
@@ -2682,7 +2814,7 @@ let user = null,
   syncStatus = "",
   generation = 0,
   queue = Promise.resolve();
-const defaultRegion = new Intl.Locale(navigator.language).region || "US";
+
 const scope = () => (user ? "vanta:user:" + user.id + ":" : "");
 const readPref = (k) => localStorage.getItem(scope() + k);
 const localWrite = (k, v) =>
@@ -2768,10 +2900,15 @@ function refreshLibrary() {
   saved = JSON.parse(readPref("vantaList") || "[]")
     .map(safeTitle)
     .filter(Boolean);
-  region = readPref("vantaRegion") || defaultRegion;
+  const savedRegion = readPref("vantaRegion");
+  changeMarket(
+    regions.includes(savedRegion) ? savedRegion : defaultRegion,
+    languagePreference(readPref("vantaLanguage")),
+    false,
+  );
   picks = [];
   lastPick = "";
-  if (charts?.region !== region) loadCharts();
+
   titles.clear();
   for (const t of [
     ...saved,
@@ -2784,7 +2921,10 @@ function refreshLibrary() {
   ])
     titles.set(t.id, t);
   pageCache.clear();
-  if (page === "Search") $(".query input")?.dispatchEvent(new Event("input"));
+  if ($(".catalogPanel"))
+    $(".catalogPanel").dispatchEvent(
+      new CustomEvent("market", { detail: { langChanged: true } }),
+    );
   else if (page === "Home") {
     feature();
     homeRows();
@@ -2820,7 +2960,10 @@ async function switchAccount(session) {
     const list = [];
     for (const [key, value] of Object.entries(rows)) {
       if (key.startsWith("title:") && value) list.push(value);
-      if (key === "vantaRegion" && /^[A-Z]{2}$/.test(value))
+      if (
+        (key === "vantaRegion" && regions.includes(value)) ||
+        (key === "vantaLanguage" && validLanguage(value))
+      )
         localWrite(key, value);
 
       if (/^vanta:(time|last):t?\d+/.test(key)) localWrite(key, value);
@@ -3157,10 +3300,4 @@ if (window.weeProtected) {
       specials["True Story"] ||= remember(data.true_story || []);
     })
     .catch(() => {});
-  api("trending").then((data) => {
-    if (Array.isArray(data) && data.length) {
-      live = remember(data);
-      if (page === "Home") homeRows();
-    }
-  });
 }
