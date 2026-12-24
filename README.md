@@ -4,6 +4,10 @@
 
 Install from your browser on Windows and Android phones. The web app runs in its own window and uses browser protections. This route requires no standalone executable. The optional Android and TV APK is distributed outside Google Play. The optional Windows EXE is unsigned. If a protection warning appears, cancel the download or launch and use browser installation. Never turn off device protections to install WeeMovies.
 
+## [Browse actors](https://hob32.github.io/MOV732/#actors)
+
+Select a name or portrait to see acting credits. Search by actor name from the directory or switch to Actors in search. Each profile has its own link, such as [Tom Hanks](https://hob32.github.io/MOV732/#actors/31). Filter by format or release year, search for a title or character, and select a poster to open its details. The 600-person directory includes a small set of saved credits. Live name search and additional credits use the catalog function.
+
 ## Devices
 
 Android phones and Android TV share one signed WebView APK. See android/README.md for building. Use Safari’s Add to Home Screen on iOS or install the web app in Chrome or Edge on desktop. Web use on other TV platforms requires a compatible browser. Poster badges show original language and first release year. Arrow keys support browsing. Lite mode disables motion, blur and unnecessary transitions on limited hardware.

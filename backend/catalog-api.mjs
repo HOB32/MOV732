@@ -83,6 +83,57 @@ function clean(results, type) {
       summary: t.overview,
     }));
 }
+function actor(person) {
+  if (
+    !person ||
+    person.adult ||
+    !person.name ||
+    !Number.isSafeInteger(person.id) ||
+    person.id < 1
+  )
+    return null;
+  const known = (person.known_for || []).find(
+    (t) =>
+      !t.adult && ["movie", "tv"].includes(t.media_type) && (t.title || t.name),
+  );
+  return {
+    id: person.id,
+    name: person.name,
+    photo: image(person.profile_path, "w185"),
+    known: known?.title || known?.name || "",
+  };
+}
+
+function actingCredits(cast) {
+  const credits = new Map();
+  for (const entry of cast) {
+    const [title] = clean([entry]);
+    if (!title?.title || entry.id < 1) continue;
+    const role = String(entry.character || "").trim();
+    if (!credits.has(title.id)) {
+      // Give lead roles priority over guest and archive appearances.
+      const billing =
+        entry.order == null ? 1 : 1 + Math.min(40, entry.order) / 24;
+      const weight =
+        /^(self|himself|herself|themselves)\b|archive footage/i.test(role)
+          ? 0.15
+          : 1;
+      credits.set(title.id, {
+        ...title,
+        roles: new Set(),
+        relevance: (weight * Math.log1p(entry.vote_count || 0)) / billing,
+      });
+    }
+    if (role) credits.get(title.id).roles.add(role);
+  }
+  return [...credits.values()]
+    .sort((a, b) => b.relevance - a.relevance)
+    .map(({ roles, relevance, ...title }) => ({
+      ...title,
+      character: [...roles].join(" / "),
+    }));
+}
+
 export async function api(url, key, token) {
   if (!key && !token) return null;
   const method = url.pathname.slice(5);
@@ -90,6 +141,41 @@ export async function api(url, key, token) {
   const region = /^[A-Z]{2}$/.test(url.searchParams.get("region"))
     ? url.searchParams.get("region")
     : "US";
+  if (method === "actors") {
+    const query = (url.searchParams.get("q") || "").trim();
+    const page = Number(url.searchParams.get("page") || "1");
+    if (
+      !query ||
+      query.length > 100 ||
+      !Number.isInteger(page) ||
+      page < 1 ||
+      page > 500
+    )
+      return null;
+    const data = await get("search/person", { query, page });
+    return {
+      items: data.results
+        .filter((p) => p.known_for_department === "Acting")
+        .map(actor)
+        .filter(Boolean),
+      page,
+      pages: Math.min(500, Math.max(1, data.total_pages || 1)),
+    };
+  }
+  const person = method.match(/^actor\/([1-9]\d{0,9})$/);
+  if (person) {
+    const data = await get("person/" + person[1], {
+      append_to_response: "combined_credits",
+    });
+    const profile = actor(data);
+    if (
+      !profile ||
+      String(profile.id) !== person[1] ||
+      !Array.isArray(data.combined_credits?.cast)
+    )
+      return null;
+    return { profile, items: actingCredits(data.combined_credits.cast) };
+  }
   if (method === "weekly") {
     const [theaters, weekly, television] = await Promise.all([
       Promise.all(

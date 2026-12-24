@@ -5,6 +5,8 @@ const hero = $("#hero"),
 const paths = {
   house: "M3 10 12 3l9 7v11h-6v-7H9v7H3Z",
   film: "M3 9h18v11H3ZM3 9l-1-5 18-2 1 5-18 2Zm4-5 3 4m3-5 3 4",
+  actors:
+    "M15 20v-2a5 5 0 0 0-5-5H7a5 5 0 0 0-5 5v2M12.5 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0M16 3a4 4 0 0 1 0 8M17 13a6 6 0 0 1 5 6v1",
   monitor: "M2 5h20v13H2zM8 21h8",
   recent: "M3 11a9 9 0 1 1 2 7M3 5v6h6M12 7v5l4 2",
   bookmark: "M5 3h14v18l-7-5-7 5z",
@@ -257,7 +259,7 @@ function cards(items, wide = false) {
   return items
     .map(
       (t) =>
-        `<button class="card" data-detail="${t.id}"><div class="poster">${badges(t)}${playable(t) ? "<em>▶ Watch free</em>" : ""}${t.poster ? `<img alt="" loading="lazy" decoding="async" src="${esc(wide && t.back ? t.back : t.poster)}">` : ""}${score(t)}${has(t) ? "<b>✓</b>" : ""}</div><span>${esc(t.title)}</span><small>${t.seenAt ? esc(new Date(t.seenAt).toLocaleDateString(undefined, { month: "short", day: "numeric" })) + (t.episode ? " · S" + esc(t.episode.replace(":", " E")) : "") + (t.seconds ? " · " + viewingTime(t.seconds) : "") : (series(t) ? "TV Show" : "Movie") + (t.genres?.length ? " · " + esc(t.genres[0]) : "")}</small></button>`,
+        `<button class="card" data-detail="${t.id}"><div class="poster">${badges(t)}${playable(t) ? "<em>▶ Watch free</em>" : ""}${t.poster ? `<img alt="" loading="lazy" decoding="async" src="${esc(wide && t.back ? t.back : t.poster)}">` : ""}${score(t)}${has(t) ? "<b>✓</b>" : ""}</div><span>${esc(t.title)}</span><small>${t.castAs ? esc(t.castAs) : t.seenAt ? esc(new Date(t.seenAt).toLocaleDateString(undefined, { month: "short", day: "numeric" })) + (t.episode ? " · S" + esc(t.episode.replace(":", " E")) : "") + (t.seconds ? " · " + viewingTime(t.seconds) : "") : (series(t) ? "TV Show" : "Movie") + (t.genres?.length ? " · " + esc(t.genres[0]) : "")}</small></button>`,
     )
     .join("");
 }
@@ -838,11 +840,13 @@ function homeRows() {
       ?.focus({ preventScroll: true });
 }
 
-const pageIcons = ["house", "film", "monitor", "recent", "bookmark"];
+const pageIcons = ["house", "film", "monitor", "actors", "recent", "bookmark"];
 let homeScroll = 0,
   homeOffsets = [];
-const pages = ["Home", "Movies", "TV Shows", recentPage, "My List"];
+const pages = ["Home", "Movies", "TV Shows", "Actors", recentPage, "My List"];
 function render(next, restore = false, initial = {}) {
+  if (next !== "Actors" && actorRoute())
+    history.replaceState(null, "", location.pathname + location.search);
   shelfObserver?.disconnect();
   if (page === "Home" && next !== "Home") {
     homeScroll = scrollY;
@@ -872,6 +876,8 @@ function render(next, restore = false, initial = {}) {
         .forEach((el, i) => (el.scrollLeft = homeOffsets[i] || 0));
       return;
     }
+  } else if (page === "Actors") {
+    actorScreen();
   } else if (
     [
       "Search",
@@ -932,7 +938,7 @@ function render(next, restore = false, initial = {}) {
           ),
         ));
   }
-  if (hero.hidden && page !== "Search")
+  if (hero.hidden && page !== "Search" && page !== "Actors")
     browse.insertAdjacentHTML(
       "afterbegin",
       '<button class="return" data-return>' +
@@ -965,7 +971,11 @@ async function api(endpoint) {
       if (value) return value;
     }
   } catch {}
-  if (endpoint.startsWith("browse?") || endpoint.startsWith("weekly-list?"))
+  if (
+    /^actors?[/?]/.test(endpoint) ||
+    endpoint.startsWith("browse?") ||
+    endpoint.startsWith("weekly-list?")
+  )
     return null;
   try {
     const data = await backupData();
@@ -1174,7 +1184,7 @@ function discover(name, initial = {}) {
       ? `<div class="query">${icon("search")}<input maxlength="150" placeholder="Search titles or a year" aria-label="Search titles" type="search"><button data-return aria-label="Close search">${icon("close")}</button></div>`
       : `<div class="heading"><h2>${esc(name)}</h2><button id="lookup">${icon("search", 17)} Search titles</button></div>`
   }
-  ${fixedKind === "all" ? `<div class="searchModes" role="group" aria-label="Title type">${tabs()}</div>` : ""}
+  ${fixedKind === "all" ? `<div class="searchModes" role="group" aria-label="Title type">${tabs()}${searching ? '<button data-actor-search data-page="Actors">Actors</button>' : ""}</div>` : ""}
   <div class="filters ${searching ? "byTitle" : ""}" ${weekly ? "hidden" : ""}>
   ${searching || Object.hasOwn(genreIds, name) ? "" : select("genre", "Genre", genreOptions(state.kind, state.genre))}
   ${select("year", "Year", '<option value="">All years</option>' + yearOptions(state.year))}
@@ -1332,6 +1342,332 @@ function discover(name, initial = {}) {
     $("#lookup").onclick = () =>
       render("Search", false, { kind: state.kind, year: state.year });
   load();
+}
+
+// The directory is part of the saved catalog. Additional name matches and
+// filmographies load on demand, independently of library and account data.
+const actorList = {
+  query: "",
+  sort: "featured",
+  page: 1,
+  more: [],
+  pages: 1,
+  remote: 0,
+  scroll: 0,
+  focus: null,
+};
+const people = new Map();
+const filmographies = new Map();
+const normalizeName = (value) =>
+  String(value || "")
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .trim();
+function profilePicture(person) {
+  const letters = person.name
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((s) => Array.from(s)[0])
+    .join("");
+  return `<span class="headshot" aria-hidden="true">${esc(letters)}${person.photo ? `<img loading="lazy" decoding="async" src="${esc(person.photo)}" alt="">` : ""}</span>`;
+}
+browse.addEventListener(
+  "error",
+  (e) => {
+    if (e.target.matches?.(".headshot img")) e.target.remove();
+  },
+  true,
+);
+function actorRoute() {
+  return location.hash.match(/^#actors(?:\/([1-9]\d{0,9}))?$/);
+}
+function visitActors(id, query = "") {
+  if (id) {
+    actorList.scroll = scrollY;
+    actorList.focus = id;
+    history.pushState({ fromActors: true }, "", "#actors/" + id);
+  } else {
+    if (query !== actorList.query || page !== "Actors") {
+      Object.assign(actorList, {
+        query,
+        page: 1,
+        sort: "featured",
+        more: [],
+        pages: 1,
+        remote: 0,
+        scroll: 0,
+        focus: null,
+      });
+    }
+    if (!actorRoute()) history.pushState(null, "", "#actors");
+    else history.replaceState(null, "", "#actors");
+  }
+  render("Actors");
+}
+function backToActors() {
+  if (history.state?.fromActors) history.back();
+  else {
+    history.replaceState(null, "", "#actors");
+    render("Actors");
+  }
+}
+window.addEventListener("popstate", () => {
+  const route = actorRoute();
+  if (!route && page !== "Actors") return;
+  if (modal.open) modal.close();
+  render(route ? "Actors" : "Home", true);
+});
+async function actorScreen() {
+  const id = Number(actorRoute()?.[1] || 0),
+    seq = version;
+  browse.innerHTML = `<button class="return" data-return>${icon("left", 15)} Back to ${id ? "actors" : "browse"}</button>
+    <div id="actorScreen"><p role="status">Loading ${id ? "credits" : "actors"}…</p></div>`;
+  const root = $("#actorScreen");
+  let directory = [];
+  try {
+    const data = await backupData();
+    directory = data.actors || [];
+    remember(data.all || []);
+    for (const person of directory) people.set(person.id, person);
+  } catch {}
+  if (seq !== version || !root.isConnected) return;
+  if (id) return showFilmography(root, id);
+  root.innerHTML = `<div class="actorTitle"><h2>Actors</h2>
+    <div class="query">${icon("search", 20)}<input type="search" autocomplete="off" aria-label="Search actors" maxlength="100" placeholder="Search by actor name" value="${esc(actorList.query)}"></div></div>
+    <div class="actorToolbar"><span role="status" class="actorCount"></span>
+    <select aria-label="Sort actors"><option value="featured">Featured</option><option value="name">Name A–Z</option></select></div>
+    <div class="actorResults"></div>`;
+  const input = root.querySelector("input"),
+    sort = root.querySelector("select"),
+    output = root.querySelector(".actorResults"),
+    state = actorList;
+  sort.value = state.sort;
+  let pending = false,
+    failed = false,
+    token = 0;
+  function draw(move = false) {
+    const q = normalizeName(state.query);
+    const local = directory.filter((p) => normalizeName(p.name).includes(q));
+    const combined = unique([...local, ...state.more]).map(
+      (person) => people.get(person.id) || person,
+    );
+    if (state.sort === "name")
+      combined.sort((a, b) => a.name.localeCompare(b.name));
+    else if (q)
+      combined.sort(
+        (a, b) =>
+          Number(normalizeName(b.name) === q) -
+          Number(normalizeName(a.name) === q),
+      );
+    const size = 30,
+      total = combined.length,
+      pages = Math.max(1, Math.ceil(total / size));
+    state.page = Math.min(pages, state.page);
+    const start = (state.page - 1) * size;
+    const items = combined.slice(start, start + size);
+    const info = total === 1 ? "1 actor" : total.toLocaleString() + " actors";
+    root.querySelector(".actorCount").textContent = pending
+      ? info + " · Searching…"
+      : failed
+        ? "Saved matches · " + info
+        : info;
+    const more = !!q && state.remote < state.pages;
+    output.innerHTML = `<div class="portraitGrid">${items
+      .map((person) => {
+        const known =
+          person.known ||
+          titles.get(person.credits?.[0]?.[0])?.title ||
+          "View credits";
+        return `<button class="actorCard" data-person="${person.id}" aria-label="${esc(person.name)}">
+       ${profilePicture(person)}<b>${esc(person.name)}</b><small>${esc(known)}</small></button>`;
+      })
+      .join("")}</div>
+    ${!total && !pending ? `<div class="noMatches"><h2>${failed || !directory.length ? "Directory unavailable" : "No actors found"}</h2><p>${failed ? "Live search is unavailable. Try again shortly." : !directory.length ? "Search by name to check live credits." : "Try a different spelling or a shorter name."}</p>${q ? '<button class="secondary" data-clear-actor>Clear search</button>' : ""}</div>` : ""}
+    ${pageLinks(state.page, pages)}
+    ${more && !pending && state.page === pages ? `<button class="secondary morePeople" data-more-people>${failed ? "Retry search" : "Find more actors"}</button>` : ""}`;
+    if (move) {
+      root.scrollIntoView({ block: "start", behavior: "instant" });
+      output.querySelector("button")?.focus({ preventScroll: true });
+    }
+  }
+  async function fetchPeople(rev) {
+    const q = state.query.trim();
+    if (!q) return;
+    const next = state.remote + 1;
+    const result = await api(
+      "actors?" + new URLSearchParams({ q, page: next }),
+    );
+    if (!root.isConnected || rev !== token) return;
+    failed = !result?.items;
+    pending = false;
+    if (!failed) {
+      state.remote = next;
+      state.pages = result.pages;
+      for (const person of result.items)
+        if (!people.has(person.id)) people.set(person.id, person);
+      state.more = unique([...state.more, ...result.items]);
+    }
+    draw();
+  }
+  function update(delay) {
+    clearTimeout(timer);
+    const rev = ++token;
+    Object.assign(state, {
+      query: input.value,
+      page: 1,
+      more: [],
+      pages: 1,
+      remote: 0,
+      focus: null,
+      scroll: 0,
+    });
+    failed = false;
+    pending = !!state.query.trim();
+    draw();
+    if (pending) timer = setTimeout(() => fetchPeople(rev), delay);
+  }
+  input.oninput = () => update(300);
+  input.onkeydown = (e) => {
+    if (e.key === "Enter") update(0);
+  };
+  sort.onchange = () => {
+    state.sort = sort.value;
+    state.page = 1;
+    draw();
+  };
+  output.onclick = (e) => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    if (b.dataset.person) visitActors(Number(b.dataset.person));
+    else if (b.dataset.pg) {
+      state.page = Number(b.dataset.pg);
+      draw(true);
+    } else if (b.hasAttribute("data-clear-actor")) {
+      input.value = "";
+      update(0);
+      input.focus();
+    } else if (b.hasAttribute("data-more-people") && !pending) {
+      pending = true;
+      draw();
+      fetchPeople(++token);
+    }
+  };
+  pending = !!state.query.trim() && !state.remote;
+  draw();
+  if (pending) fetchPeople(++token);
+  if (state.focus) {
+    const target = root.querySelector('[data-person="' + state.focus + '"]');
+    window.scrollTo(0, state.scroll);
+    target?.focus({ preventScroll: true });
+    state.focus = null;
+  }
+}
+async function showFilmography(root, id) {
+  const savedActor = people.get(id);
+  let result = filmographies.get(id);
+  if (!result) {
+    result = await api("actor/" + id);
+    if (result?.profile && Array.isArray(result.items)) {
+      if (filmographies.size >= 6)
+        filmographies.delete(filmographies.keys().next().value);
+      filmographies.set(id, result);
+    }
+  }
+  if (!root.isConnected) return;
+  const profile = result?.profile || savedActor;
+  const offline = !result?.profile;
+  if (!profile) {
+    root.innerHTML =
+      '<div class="noMatches" role="status"><h2>Credits unavailable</h2><button class="secondary" data-retry>Try again</button></div>';
+    root.querySelector("[data-retry]").onclick = actorScreen;
+    return;
+  }
+  const entries = offline
+    ? (profile.credits || []).flatMap(([id, character]) => {
+        const item = titles.get(id);
+        return item ? [{ ...item, character }] : [];
+      })
+    : result.items;
+
+  const art = entries.find((t) => t.back)?.back;
+  const shows = entries.filter(series).length,
+    movies = entries.length - shows;
+  root.innerHTML = `<div class="actorHero">
+    ${art ? `<img class="creditArt" alt="" src="${esc(art)}">` : ""}
+    ${profilePicture(profile)}
+    <div><h2>${esc(profile.name)}</h2><p>${movies} ${movies === 1 ? "movie" : "movies"} · ${shows} ${shows === 1 ? "TV show" : "TV shows"}</p></div>
+  </div>
+  ${offline ? '<div class="actorToolbar"><span role="status">Showing saved credits only</span><button class="secondary" data-retry>Retry live</button></div>' : ""}
+  <div class="searchModes" role="group" aria-label="Acting credits">${Object.entries(
+    mediaOptions,
+  )
+    .map(
+      ([kind, label]) =>
+        `<button data-credit-kind="${kind}" aria-pressed="${kind === "all"}">${label}</button>`,
+    )
+    .join("")}</div>
+  <div class="creditFilters">
+    <div class="query">${icon("search", 18)}<input type="search" aria-label="Search credits" placeholder="Search title or character"></div>
+    <select aria-label="Credit year"><option value="">All years</option>${[
+      ...new Set(entries.map((t) => t.year).filter((y) => /^\d{4}$/.test(y))),
+    ]
+      .sort()
+      .reverse()
+      .map((y) => `<option>${y}</option>`)
+      .join("")}</select>
+    <select aria-label="Sort credits"><option value="known">Known for</option><option value="newest">Newest first</option><option value="oldest">Oldest first</option><option value="rating">Top rated</option></select>
+  </div><div class="filmography"></div>`;
+  const output = root.querySelector(".filmography"),
+    input = root.querySelector("input"),
+    [year, sort] = root.querySelectorAll("select");
+  let kind = "all";
+  function draw(current = 1) {
+    const q = normalizeName(input.value);
+    const filtered = entries.filter(
+      (t) =>
+        (kind === "all" || series(t) === (kind === "tv")) &&
+        (!year.value || String(t.year) === year.value) &&
+        (!q || normalizeName(t.title + " " + (t.character || "")).includes(q)),
+    );
+    if (sort.value === "rating")
+      filtered.sort((a, b) => (b.rating || 0) - (a.rating || 0));
+    if (["newest", "oldest"].includes(sort.value))
+      filtered.sort(
+        (a, b) =>
+          !a.year - !b.year ||
+          (Number(a.year) - Number(b.year)) *
+            (sort.value === "oldest" ? 1 : -1),
+      );
+    const count = filtered.length;
+    // Only register the current page for details and playback. Keep roles
+    // separate so they never appear on another actor's cards or in My List.
+    const visible = filtered.slice((current - 1) * 24, current * 24);
+    const items = remember(visible.map(({ character, ...title }) => title)).map(
+      (item, i) => ({ ...item, castAs: visible[i].character }),
+    );
+    output.innerHTML = `<div class="creditCount" role="status">${count} ${count === 1 ? "credit" : "credits"}</div>
+    ${count ? `<div class="grid">${cards(items)}</div>` : "<p>No matching acting credits.</p>"}
+    ${pageLinks(current, Math.ceil(count / 24))}`;
+  }
+  root.querySelector("[data-retry]")?.addEventListener("click", actorScreen);
+  root.querySelector(".searchModes").onclick = (e) => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    kind = b.dataset.creditKind;
+    for (const other of root.querySelectorAll("[data-credit-kind]"))
+      other.setAttribute("aria-pressed", String(other === b));
+    draw();
+  };
+  input.oninput = year.onchange = sort.onchange = () => draw();
+  output.onclick = (e) => {
+    const b = e.target.closest("[data-pg]");
+    if (!b) return;
+    draw(Number(b.dataset.pg));
+    output.scrollIntoView({ block: "start", behavior: "instant" });
+    output.querySelector(".card")?.focus({ preventScroll: true });
+  };
+  draw();
 }
 
 function openDialog(html) {
@@ -1514,7 +1850,7 @@ function titlePanels(t) {
 
 function details(t) {
   openDialog(
-    `<div class="art" style="background-image:linear-gradient(transparent 32%,#141416),url('${t.back || t.poster}')"></div><div class="body titleBody"><h2>${esc(t.title)}</h2>${meta(t)}${actions(t)}<div class="overview"><p>${esc(t.summary)}</p></div></div>`,
+    `<div class="art" style="background-image:linear-gradient(transparent 32%,#141416),${t.back || t.poster ? `url('${esc(t.back || t.poster)}')` : "none"}"></div><div class="body titleBody"><h2>${esc(t.title)}</h2>${meta(t)}${actions(t)}<div class="overview"><p>${esc(t.summary)}</p></div></div>`,
   );
   addFilePicker(t);
   const local = modal.querySelector(".local");
@@ -2037,7 +2373,9 @@ document.addEventListener("keydown", (e) => {
     ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k")
   ) {
     e.preventDefault();
-    render("Search");
+    if (page === "Actors" && $("#actorScreen input"))
+      $("#actorScreen input").focus();
+    else render("Search");
   }
 });
 
@@ -2098,7 +2436,14 @@ document.addEventListener("click", (e) => {
   }
   if (d.page) {
     modal.close();
-    render(d.page);
+    if (d.page === "Actors")
+      visitActors(
+        null,
+        b.hasAttribute("data-actor-search")
+          ? $(".query input")?.value.trim().slice(0, 100) || ""
+          : "",
+      );
+    else render(d.page);
   }
   if ("close" in d) modal.close();
   if (d.slide !== undefined) {
@@ -2725,6 +3070,10 @@ function weeBack() {
     modal.close();
     return true;
   }
+  if (page === "Actors" && actorRoute()?.[1]) {
+    backToActors();
+    return true;
+  }
   if (page !== "Home") {
     render("Home", true);
     $(".brand").focus({ preventScroll: true });
@@ -2795,7 +3144,9 @@ if (window.weeProtected) {
   embedPlayer(window.weeProtected);
   $(".filmhead button").textContent = "Close player";
 } else {
-  render(location.hash === "#recent" ? recentPage : "Home");
+  render(
+    actorRoute() ? "Actors" : location.hash === "#recent" ? recentPage : "Home",
+  );
   if (location.hash === "#install" && !packaged() && !standalone())
     installPanel();
   loadCharts();
