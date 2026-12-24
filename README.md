@@ -80,15 +80,23 @@ The extension filters network requests initiated by Vidzee, VAPlayer, MultiEmbed
 
 Watch opens the selected player directly. The browser and home-screen shortcuts restrict new windows and top-level navigation, but cannot filter inside an external player by themselves. Profile → App settings shows the current protection level. Stop player unloads the entire frame. Shield cannot guarantee removal of all ads, particularly those encoded in video. Host changes may require an update.
 
+## Profiles and playback
+
+Open the avatar and choose Switch or add profiles. The original profile uses the existing library. Additional profiles use their own key prefix. The active profile is remembered on this device. Profile names, avatars, lists, favourite actors, preferences, history and supported playback positions sync for signed-in viewers. Profiles share an account and anyone with account access can switch. Kids mode limits discovery to Family or Kids genres and excludes crime, thriller, horror and war. It cannot verify individual scenes or control external players.
+
+Hover over a poster, use its three-dot action or press I with a card focused to see a still preview. Use Favourite actor on a person's page to add a movie shelf. The app uses recent genres and saved titles to rank recommendations. TV and Lite mode skip hover animation. More filters on the browse pages adds genre-based moods, decades, runtimes and regional providers.
+
+Continue watching shows known remaining time and a progress bar for sources that supply timing data. Opening a player can add a local shortcut, but only playback signals add watch time. Compatible app and extension frames exchange playback position, duration and state with WeeMovies. The eight-second next episode prompt requires a completion event and a known next episode.
+
 ## Weekly discovery
 
-The regional cinema chart intersects the first two TMDB now-playing pages with the first two weekly movie trend pages. Remaining slots follow now-playing order. The TV chart uses global weekly TV trends. These are popularity rankings, not ticket sales. The service caches successful weekly results for up to an hour. Change your viewing region via the avatar.
+The cinema chart uses the first two regional now-playing pages. The TV chart uses popular regional listings. Both prioritise matches in the weekly trending results. The service caches successful weekly results for up to an hour. Change your viewing region via the avatar.
 
 Christian and True Story use TMDB keywords. Their classifications depend on TMDB contributors. Surprise me makes a weighted random selection from unseen titles using recent genres and avoids the previous six suggestions when possible. Playback signals or Mark watched add to the list. Open Recently Watched → Manage history to remove a title. Recommendations use the last 40 titles.
 
 ## Private viewing history
 
-Apply backend/viewing.sql after supabase.sql when setting up a fresh project. Both are installed on the current project. Signed-in accounts save separate cumulative seconds by title and device, grouped by title for the Recent page. The latest 12 titles appear on Home. Each genre counts once per distinct title. Removing an entry removes its time and genre contribution. Guests use local browser storage only.
+Apply backend/viewing.sql after supabase.sql when setting up a fresh project. Both are installed on the current project. The original profile keeps cumulative seconds by title and device. Additional profiles use separate library entries by profile and title, with the most recent write winning. The latest 12 titles appear on Home. Each genre counts once per distinct title. Removing an entry removes its time and genre contribution. Guests use local browser storage only.
 
 The player saves reported playback at 30-second intervals and on pause or close. A manually marked title has no added time. Unsupported sources and embedded YouTube videos may not report playback. Older viewing records retain their titles without estimated times. Android 1.2 and the 1.1 extension also relay play and pause state from supported nested video frames.
 
@@ -110,6 +118,6 @@ Choose Filters on Home to combine discovery filters. Movies use release year and
 
 The Discover and Back to rows fetch data as they approach the viewport. Each View all link opens the matching collection. The browser caches up to 16 recent catalog requests in memory for five minutes. Search queries stay out of the server-side results cache.
 
-## Shield 1.5
+## Shield 1.6
 
 Each supported player uses network and frame rules from blocker/rules.json. The browser extension and native script look for deceptive install dialogs, sponsored overlays and transparent outbound links that cover the player. Network filtering in standalone mobile browsers is limited. Video ads supplied as part of the actual stream are outside these filters.

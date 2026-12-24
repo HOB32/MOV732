@@ -200,6 +200,52 @@ export async function api(url, key, token) {
     (language && !/^[a-z]{2}$/.test(language))
   )
     return null;
+
+  const kids = url.searchParams.get("kids") === "1";
+  function familyTitle(t) {
+    return (
+      t.genres.some((g) => g === "Kids" || g === "Family") &&
+      !t.genres.some((g) =>
+        ["Crime", "Horror", "Thriller", "War", "War & Politics"].includes(g),
+      )
+    );
+  }
+  if (method === "services" && regional) {
+    const list = await Promise.all(
+      ["movie", "tv"].map((type) =>
+        get("watch/providers/" + type, { watch_region: region }),
+      ),
+    );
+    const providers = new Map();
+    for (const [index, data] of list.entries())
+      for (const row of data.results || []) {
+        if (!Number.isSafeInteger(row.provider_id) || !row.provider_name)
+          continue;
+        const id = row.provider_id;
+        if (!providers.has(id))
+          providers.set(id, {
+            id,
+            name: row.provider_name,
+            movie: false,
+            tv: false,
+          });
+        providers.get(id)[index ? "tv" : "movie"] = true;
+      }
+    return [...providers.values()].sort((a, b) => a.name.localeCompare(b.name));
+  }
+  const art = method.match(/^art\/(movie|tv)\/([1-9]\d{0,9})$/);
+  if (art) {
+    const data = await get(art[1] + "/" + art[2] + "/images", {
+      include_image_language: "en,null",
+      language: "en",
+    });
+    const logo = (data.logos || []).find(
+      (x) =>
+        x.iso_639_1 === "en" && x.aspect_ratio >= 1.25 && x.aspect_ratio <= 8,
+    );
+    return { logo: image(logo?.file_path, "w500") };
+  }
+
   if (method === "actors") {
     const query = (url.searchParams.get("q") || "").trim();
     const page = Number(url.searchParams.get("page") || "1");
@@ -240,18 +286,29 @@ export async function api(url, key, token) {
       get("discover/" + type, {
         page: 1,
         ...localFields(region, language),
+        ...(kids
+          ? {
+              with_genres: type === "movie" ? "10751" : "10762|10751",
+              without_genres: "27|53|80|10768|10752",
+            }
+          : {}),
         sort_by: "popularity.desc",
       });
     const [movies, shows, trends, cinemas] = await Promise.all([
       discover("movie"),
       discover("tv"),
       get("trending/all/week", { page: 1 }),
-      Promise.all(
-        [1, 2].map((page) => get("movie/now_playing", { region, page })),
-      ),
+      kids
+        ? []
+        : Promise.all(
+            [1, 2].map((page) => get("movie/now_playing", { region, page })),
+          ),
     ]);
     const valid = (t) =>
-      t.poster && t.title && (!language || t.language === language);
+      t.poster &&
+      t.title &&
+      (!language || t.language === language) &&
+      (!kids || familyTitle(t));
     const film = clean(movies.results, "movie").filter(valid);
     const tv = clean(shows.results, "tv").filter(valid);
     const now = clean(
@@ -317,6 +374,42 @@ export async function api(url, key, token) {
     const score = param("rating"),
       sort = param("sort") || "popular";
     const collection = param("collection");
+    const moods = {
+      fun: "35",
+      uplifting: "35|10751",
+      intense: "28|53|80",
+      curious: "99|9648",
+      romantic: "10749|18",
+      escape: "12|14|878",
+    };
+    const lengths = {
+      short: [1, 29],
+      half: [30, 59],
+      hour: [60, 89],
+      feature: [90, 119],
+      long: [120, 500],
+    };
+    const decade = param("decade"),
+      runtime = param("runtime"),
+      mood = param("mood"),
+      provider = param("provider"),
+      cast = param("cast");
+    if (
+      (decade &&
+        (!/^\d{3}0$/.test(decade) ||
+          +decade < 1870 ||
+          +decade > new Date().getFullYear() ||
+          year ||
+          sort === "upcoming")) ||
+      (runtime && !Object.hasOwn(lengths, runtime)) ||
+      (mood && !Object.hasOwn(moods, mood)) ||
+      (provider &&
+        (!regional || !/^\d{1,6}$/.test(provider) || sort === "upcoming")) ||
+      (cast && (kind !== "movie" || !/^\d{1,10}$/.test(cast))) ||
+      (query && (decade || runtime || mood || provider || cast))
+    )
+      return null;
+
     const today = new Date().toISOString().slice(0, 10);
     if (
       !["movie", "tv", "all"].includes(kind) ||
@@ -372,6 +465,38 @@ export async function api(url, key, token) {
             : {};
           if (genre) fields.with_genres = otherGenre[genre] || genre;
           if (collection) fields.with_keywords = keyword[collection];
+
+          if (provider) fields.with_watch_providers = provider;
+          if (cast) fields.with_cast = cast;
+          if (decade) {
+            const begin = decade + "-01-01",
+              end = +decade + 9 + "-12-31";
+            fields[date + ".gte"] = begin;
+            fields[date + ".lte"] = end;
+          }
+          if (runtime) {
+            fields["with_runtime.gte"] = lengths[runtime][0];
+            fields["with_runtime.lte"] = lengths[runtime][1];
+          }
+          if (mood) {
+            const ids = moods[mood]
+              .split("|")
+              .map((g) => String(otherGenre[g] || g));
+            const theme = [...new Set(ids)].join("|");
+            if (!fields.with_genres) fields.with_genres = theme;
+            else if (!ids.includes(String(fields.with_genres)))
+              fields.with_genres += "," + ids[0];
+          }
+          if (kids) {
+            fields.with_genres =
+              fields.with_genres && fields.with_genres !== "10751"
+                ? fields.with_genres.split("|")[0] + ",10751"
+                : tv
+                  ? "10751|10762"
+                  : "10751";
+            fields.without_genres = "27|53|80|10768|10752";
+          }
+
           if (lang) fields.with_original_language = lang;
           if (score) fields["vote_average.gte"] = score;
           if (tv) fields.include_null_first_air_dates = false;
@@ -388,7 +513,10 @@ export async function api(url, key, token) {
               .toISOString()
               .slice(0, 10);
           if (sort === "recent" || sort === "oldest")
-            fields[date + ".lte"] = today;
+            fields[date + ".lte"] = [
+              fields[date + ".lte"] || today,
+              today,
+            ].sort()[0];
           if (["rating", "recent", "oldest"].includes(sort) || score)
             fields["vote_count.gte"] =
               sort === "rating" ? 100 : sort === "oldest" ? 25 : 10;
@@ -401,7 +529,8 @@ export async function api(url, key, token) {
           (t) =>
             t.title &&
             (!year || t.year === year) &&
-            (!regional || !lang || t.language === lang),
+            (!regional || !lang || t.language === lang) &&
+            (!kids || familyTitle(t)),
         );
         return {
           items,

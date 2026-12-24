@@ -18,8 +18,50 @@
   )
     return;
 
-  // Only relay play state. No title, URL, account or media data crosses frames.
-  let active;
+  // Only exchange playback timing with the app that owns this frame.
+  // Never send media URLs, account identifiers or title data.
+  let active,
+    lastReport = 0;
+  const appOrigin = chain[chain.length - 1];
+  const supported = [
+    "vidnest.pro",
+    "player.vidzee.wtf",
+    "vaplayer.ru",
+    "multiembed.mov",
+    "streamingnow.mov",
+    "videasy.xyz",
+  ].includes(location.hostname);
+  function sendState(video, playing, ended = false) {
+    if (!supported) return;
+    window.top.postMessage(
+      {
+        type: "wee:state",
+        playing,
+        ended,
+        currentTime: video.currentTime,
+        duration: video.duration,
+      },
+      appOrigin,
+    );
+  }
+  window.addEventListener("message", (event) => {
+    if (
+      !supported ||
+      !active ||
+      event.source !== window.top ||
+      event.origin !== appOrigin ||
+      event.data?.type !== "wee:resume"
+    )
+      return;
+    const offset = event.data.position;
+    if (
+      Number.isFinite(offset) &&
+      offset > 3 &&
+      offset < active.duration - 3 &&
+      active.currentTime < 4
+    )
+      active.currentTime = offset;
+  });
   for (const type of [
     "playing",
     "pause",
@@ -28,35 +70,41 @@
     "ended",
     "error",
     "emptied",
+    "timeupdate",
   ]) {
     document.addEventListener(
       type,
       (event) => {
         const video = event.target;
         if (!(video instanceof HTMLVideoElement)) return;
-        const playing = type === "playing";
-        if (playing && video.duration > 60) active = video;
-        if (active !== video) return;
-        window.weePlayed?.(playing);
         if (
-          [
-            "vidnest.pro",
-            "player.vidzee.wtf",
-            "vaplayer.ru",
-            "multiembed.mov",
-            "streamingnow.mov",
-            "videasy.xyz",
-          ].includes(location.hostname)
+          type === "playing" &&
+          Number.isFinite(video.duration) &&
+          video.duration > 60
         )
-          window.top.postMessage(
-            { type: "wee:state", playing },
-            chain[chain.length - 1],
-          );
-        if (!playing) active = null;
+          active = video;
+        if (active !== video) return;
+        if (type === "timeupdate") {
+          if (
+            video.paused ||
+            video.seeking ||
+            performance.now() - lastReport < 12000
+          )
+            return;
+          lastReport = performance.now();
+          sendState(video, true);
+          return;
+        }
+        const playing = type === "playing";
+        window.weePlayed?.(playing);
+        sendState(video, playing, type === "ended");
+        if (type === "ended" || type === "error" || type === "emptied")
+          active = null;
       },
       true,
     );
   }
+
   // The player is isolated. Do not give its scripts access to normal browser tabs.
   const ads = [
     "[data-ad-slot]",
