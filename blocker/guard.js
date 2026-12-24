@@ -11,7 +11,9 @@
     return;
   if (
     ![location.origin, ...chain].some((o) =>
-      /^https:\/\/([a-z0-9-]+\.)*(vidzee\.site|vidnest\.pro)$/.test(o),
+      /^https:\/\/(player\.vidzee\.wtf|multiembed\.mov|streamingnow\.mov|videasy\.xyz|([a-z0-9-]+\.)*vidnest\.pro)$/.test(
+        o,
+      ),
     )
   )
     return;
@@ -36,7 +38,15 @@
         if (playing && video.duration > 60) active = video;
         if (active !== video) return;
         window.weePlayed?.(playing);
-        if (location.hostname === "vidnest.pro")
+        if (
+          [
+            "vidnest.pro",
+            "player.vidzee.wtf",
+            "multiembed.mov",
+            "streamingnow.mov",
+            "videasy.xyz",
+          ].includes(location.hostname)
+        )
           window.top.postMessage(
             { type: "wee:state", playing },
             chain[chain.length - 1],

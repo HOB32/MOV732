@@ -4,6 +4,12 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const https = require("node:https");
 const cache = path.join(__dirname, "node_modules", ".weemovies-easylist.txt");
+const playerOrigins = new Set([
+  "https://player.vidzee.wtf",
+  "https://multiembed.mov",
+  "https://streamingnow.mov",
+  "https://videasy.xyz",
+]);
 let engine,
   loaded = 0,
   loading;
@@ -94,11 +100,12 @@ async function protect(context, page, origin, rules) {
           return reject();
         return route.fallback();
       }
-      if (url.protocol !== "https:") return reject();
+      if (url.protocol !== "https:" || /(^|\.)umommy\.cyou$/.test(url.hostname))
+        return reject();
       if (
         request.isNavigationRequest() &&
         frame.parentFrame() === page.mainFrame() &&
-        url.hostname !== "vidzee.site"
+        !playerOrigins.has(url.origin)
       )
         return reject();
       const kind = request.resourceType();
@@ -166,11 +173,8 @@ async function launch(origin, title, headless = false) {
         browser.close().catch(() => {});
       });
       await page.exposeBinding("weePlayed", ({ frame }, playing) => {
-        if (
-          ["https://vidzee.site", "https://vidnest.pro"].includes(
-            new URL(frame.url()).origin,
-          )
-        )
+        const origin = new URL(frame.url()).origin;
+        if (origin === "https://vidnest.pro" || playerOrigins.has(origin))
           instance.played = playing === true;
       });
       await page.exposeBinding("weeEpisode", ({ frame }, value) => {

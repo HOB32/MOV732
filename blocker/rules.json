@@ -6,11 +6,15 @@
     },
     "condition": {
       "initiatorDomains": [
-        "vidzee.site",
-        "vidnest.pro"
+        "player.vidzee.wtf",
+        "vidnest.pro",
+        "multiembed.mov",
+        "streamingnow.mov",
+        "videasy.xyz"
       ],
       "requestDomains": [
         "doubleclick.net",
+        "umommy.cyou",
         "googlesyndication.com",
         "popads.net",
         "popcash.net",
@@ -63,15 +67,22 @@
     },
     "condition": {
       "initiatorDomains": [
-        "vidzee.site",
-        "vidnest.pro"
+        "player.vidzee.wtf",
+        "vidnest.pro",
+        "multiembed.mov",
+        "streamingnow.mov",
+        "videasy.xyz"
       ],
       "excludedRequestDomains": [
-        "vidzee.site",
+        "player.vidzee.wtf",
         "vidnest.pro",
         "cdn.jsdelivr.net",
         "cdnjs.cloudflare.com",
-        "unpkg.com"
+        "unpkg.com",
+        "multiembed.mov",
+        "streamingnow.mov",
+        "videasy.xyz",
+        "challenges.cloudflare.com"
       ],
       "resourceTypes": [
         "script"

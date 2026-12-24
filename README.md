@@ -53,15 +53,17 @@ The bundled Supabase JavaScript SDK is version 2.121.0. The public browser confi
 ## Source control
 
 The repository tracks source files, the local catalog, static assets and the SQL migration. The downloadable ZIP and local environment files are ignored. Use Git commits and pushes to save further edits. Running the preview locally does not publish a public website.
-## Vidzee playback
+## Playback servers
 
-Watch here and episode selection load Vidzee in a 16:9 iframe after a user action. The player receives the public TMDB ID, season and episode, with autoplay requested, red controls and related titles disabled. The iframe sandbox restricts pop-ups, downloads and top-level redirects. It cannot remove ads inside the video itself.
+Watch here and episode selection load Vidzee in a 16:9 iframe after a user action. The default v1 player uses https://player.vidzee.wtf/embed/movie/{tmdb_id} and https://player.vidzee.wtf/embed/tv/{tmdb_id}/{season}/{episode}. The advertised v2 routes returned HTTP 404 during testing. The iframe sandbox restricts pop-ups, downloads and top-level redirects. It cannot remove ads inside the video itself.
 
-TMDB supplies the season and episode menus. If unavailable, enter positive season and episode numbers manually. WeeMovies remembers the last selected episode. The player accepts play, pause and ended events only from the active Vidzee frame at https://vidzee.site. An ended event advances to the next listed episode when available. Exact resume timestamps depend on the provider. Provider availability may vary. Use Details for other viewing options.
+Choose Server 1 for MultiEmbed or Server 2 for Videasy. MultiEmbed uses IMDb IDs when present and TMDB IDs otherwise. It may redirect within the frame to streamingnow.mov. Videasy uses the path form for TV episodes. Only the chosen server loads. Switching servers restarts the same title and episode, and the time position may change. Stop player keeps the frame unloaded until restarted.
+
+TMDB supplies the season and episode menus. If unavailable, enter positive season and episode numbers manually. WeeMovies remembers the last selected episode. The player accepts play, pause and ended events only from the active Vidzee frame at https://player.vidzee.wtf. An ended event advances to the next listed episode when available. Exact resume timestamps depend on the provider. Provider availability may vary. Use Details for other viewing options.
 
 ## Local protected window
 
-On localhost the Vidzee player opens in a temporary Chrome or Edge session. The player uses the Ghostery network filter engine with EasyList and a targeted filter for misleading extension prompts. The first run needs network access to fetch the list. Rules are cached in node_modules and refreshed daily. Close the parent dialog to stop the window. Do not install software requested by a third-party player.
+On localhost the player opens in a temporary Chrome or Edge session. The player uses the Ghostery network filter engine with EasyList and a targeted filter for misleading extension prompts. The first run needs network access to fetch the list. Rules are cached in node_modules and refreshed daily. Close the parent dialog to stop the window. Do not install software requested by a third-party player.
 ## WeeMovies Shield
 
 Android and TV 1.4 package the complete Shield bundle and AndroidX WebKit 1.12.1. On launch the WebView adapter reads the extension manifest, applies the network rules in the app and registers the player script. This keeps filtering inside WeeMovies. Update Android System WebView for document-start support. The app blocks known advertising hosts, new windows, downloads and scripted dialogs even when document-start is unavailable.
@@ -70,7 +72,7 @@ On Windows 10 or 11 x64, open the portable WeeMovies-Windows.exe with Microsoft 
 
 Only users who watch directly in an external desktop browser need a separate extension for in-frame filtering. For desktop Chrome or Edge, unzip WeeMovies-Shield.zip from the release, enable Developer mode on the extensions page, select Load unpacked and choose the folder containing manifest.json. Refresh the site. No store installation or automatic updates are provided. Never install software offered by a video frame.
 
-The extension filters network requests initiated by Vidzee and Vidnest, including when embedded elsewhere. The prompt filter runs in those frames under the WeeMovies host. No browsing data is sent to a filtering service. To build the extension zip, include guard.js, manifest.json, rules.json and status.js at its root.
+The extension filters network requests initiated by Vidzee, MultiEmbed, StreamingNow, Videasy and Vidnest, including when embedded elsewhere. The prompt filter runs in those frames under the WeeMovies host. No browsing data is sent to a filtering service. To build the extension zip, include guard.js, manifest.json, rules.json and status.js at its root.
 
 Watch opens the sandboxed player directly. The browser and home-screen shortcuts restrict new windows and top-level navigation, but cannot filter inside an external player by themselves. Profile → App settings shows the current protection level. Stop player unloads the entire frame. Shield cannot guarantee removal of all ads, particularly those encoded in video. Host changes may require an update.
 

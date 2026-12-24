@@ -1,0 +1,123 @@
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+const path = require("node:path");
+const { chromium } = require("playwright-core");
+const manifest = require("../blocker/manifest.json");
+const rules = require("../blocker/rules.json");
+
+test("Shield covers every playback host and MultiEmbed's redirect", () => {
+  for (const host of [
+    "player.vidzee.wtf",
+    "multiembed.mov",
+    "streamingnow.mov",
+    "videasy.xyz",
+  ]) {
+    const match = manifest.content_scripts.find((s) =>
+      s.js.includes("guard.js"),
+    );
+    assert.ok(match.matches.includes("https://" + host + "/*"));
+    for (const rule of rules)
+      assert.ok(rule.condition.initiatorDomains.includes(host));
+    assert.ok(rules[1].condition.excludedRequestDomains.includes(host));
+  }
+});
+test("one sandboxed player follows server and episode selections", async (t) => {
+  const options = { headless: true, chromiumSandbox: true };
+  const browser = await chromium
+    .launch({ ...options, channel: "chrome" })
+    .catch(() => chromium.launch({ ...options, channel: "msedge" }));
+  t.after(() => browser.close());
+  const page = await browser.newPage({
+    serviceWorkers: "block",
+    viewport: { width: 360, height: 800 },
+  });
+  page.setDefaultTimeout(6000);
+  const base = "https://hob32.github.io/MOV732/";
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.route("**/*", (route) => {
+    const url = new URL(route.request().url());
+    if (url.href.startsWith(base))
+      return route.fulfill({
+        path: path.resolve(
+          __dirname,
+          "..",
+          url.pathname.slice(8) || "index.html",
+        ),
+      });
+    if (url.pathname.includes("/catalog/show/")) {
+      const data = url.pathname.endsWith("/114472")
+        ? [
+            { number: 1, count: 2 },
+            { number: 2, count: 2 },
+          ]
+        : [{ number: 1 }, { number: 2 }];
+      return route.fulfill({
+        json: data,
+        headers: { "Access-Control-Allow-Origin": "https://hob32.github.io" },
+      });
+    }
+    if (route.request().resourceType() === "document")
+      return route.fulfill({
+        contentType: "text/html",
+        body: "Offline player",
+      });
+    return route.abort();
+  });
+  await page.goto(base);
+  const choose = (index) => page.click('[data-server="' + index + '"]');
+  async function check(url) {
+    const frame = page.locator("#screen iframe");
+    await page.waitForSelector('#screen iframe[src="' + url + '"]');
+    assert.equal(await frame.count(), 1);
+    assert.equal(
+      await frame.getAttribute("sandbox"),
+      "allow-scripts allow-same-origin allow-presentation",
+    );
+    assert.equal(
+      await page.locator(".serverBar [aria-pressed=true]").count(),
+      1,
+    );
+    assert.ok(
+      await page
+        .locator(".serverBar")
+        .evaluate((e) => e.scrollWidth <= e.clientWidth),
+    );
+  }
+  await page.evaluate(() => embedPlayer({ id: "522931", title: "Film" }));
+  await check("https://player.vidzee.wtf/embed/movie/522931");
+  await choose(1);
+  await check("https://multiembed.mov/?video_id=522931&tmdb=1");
+  await choose(2);
+  await check("https://videasy.xyz/embed/movie/522931");
+  await page.click("dialog .close");
+  await page.evaluate(() => embedPlayer({ id: "t114472", title: "Series" }));
+  await check("https://player.vidzee.wtf/embed/tv/114472/1/1");
+  await page.selectOption("#episode", "2");
+  await choose(1);
+  await check("https://multiembed.mov/?video_id=114472&tmdb=1&s=1&e=2");
+  await choose(2);
+  await check("https://videasy.xyz/embed/tv/114472/1/2");
+  await page.click("#next");
+  await check("https://videasy.xyz/embed/tv/114472/2/1");
+  await page.click("#shieldStop");
+  await choose(1);
+  assert.equal(await page.locator("#screen iframe").count(), 0);
+  await page.click("#resumePlayer");
+  await check("https://multiembed.mov/?video_id=114472&tmdb=1&s=2&e=1");
+  await page.click("#retry");
+  await check("https://multiembed.mov/?video_id=114472&tmdb=1&s=2&e=1");
+  await choose(0);
+  await check("https://player.vidzee.wtf/embed/tv/114472/2/1");
+  const urls = await page.evaluate(() => [
+    playerURL(playbackServers[1], "movie/522931", "tt8385148").href,
+    playerURL(playbackServers[1], "tv/114472/1/2", "tt13157618").href,
+    playerURL(playbackServers[1], "movie/522931", "tt1234567&tmdb=1").href,
+  ]);
+  assert.deepEqual(urls, [
+    "https://multiembed.mov/?video_id=tt8385148",
+    "https://multiembed.mov/?video_id=tt13157618&s=1&e=2",
+    "https://multiembed.mov/?video_id=522931&tmdb=1",
+  ]);
+  assert.deepEqual(errors, []);
+});

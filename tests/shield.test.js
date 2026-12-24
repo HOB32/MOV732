@@ -37,8 +37,8 @@ test("player guard removes repeated installation pitches and keeps playback erro
       const host = new URL(route.request().url()).hostname;
       const body =
         host === "127.0.0.1"
-          ? '<iframe sandbox="allow-scripts allow-same-origin" src="https://vidzee.site/test"></iframe>'
-          : host === "vidzee.site"
+          ? '<iframe sandbox="allow-scripts allow-same-origin" src="https://player.vidzee.wtf/test"></iframe>'
+          : host === "player.vidzee.wtf"
             ? '<iframe src="https://player.example/test"></iframe>'
             : '<video controls></video><div role="alert">Cannot play this file</div><script src="https://ad.example/pitch.js"></script>';
       return route.fulfill({ contentType: "text/html", body });
