@@ -11,7 +11,7 @@
     return;
   if (
     ![location.origin, ...chain].some((o) =>
-      /^https:\/\/(player\.vidzee\.wtf|vaplayer\.ru|multiembed\.mov|streamingnow\.mov|videasy\.xyz|([a-z0-9-]+\.)*vidnest\.pro)$/.test(
+      /^https:\/\/(player\.vidzee\.wtf|vaplayer\.ru|multiembed\.mov|streamingnow\.mov|playapi\.cyou|videasy\.xyz|([a-z0-9-]+\.)*vidnest\.pro)$/.test(
         o,
       ),
     )
@@ -30,6 +30,7 @@
     "multiembed.mov",
     "streamingnow.mov",
     "videasy.xyz",
+    "playapi.cyou",
   ].includes(location.hostname);
   const trackDefaults = new WeakMap();
   function captionPrefs(video, prefs) {
@@ -419,9 +420,38 @@
     }
     return false;
   }
+
+  // A document can load normally yet render only a terminal provider error.
+  // Report stable, visible errors. Never forward the provider's page text.
+  const unavailable =
+    /this media is unavailable|we couldn[’']t find a playable source|this movie or episode is not available|this player cannot be loaded inside a restricted|sandboxing is not allowed/i;
+  let errorTimer,
+    reported = false;
+  function checkError(text) {
+    if (
+      !supported ||
+      reported ||
+      errorTimer ||
+      active ||
+      !unavailable.test(text)
+    )
+      return;
+    errorTimer = setTimeout(() => {
+      errorTimer = null;
+      if (
+        active ||
+        !document.body ||
+        !unavailable.test(document.body.innerText.slice(0, 2500))
+      )
+        return;
+      reported = true;
+      window.top.postMessage({ type: "wee:state", failed: true }, appOrigin);
+    }, 1800);
+  }
   function inspect(node) {
     if (node.nodeType === 3) {
       if (node.parentElement?.closest("script,style,textarea,template")) return;
+      checkError(node.data.slice(0, 500));
       if (node.data.trim()) removePitch(node);
       return;
     }
@@ -436,6 +466,7 @@
     if (node.shadowRoot) observeRoot(node.shadowRoot);
     if (!node.childNodes.length) return;
     const text = (node.textContent || "").slice(0, 3000);
+    checkError(text);
     if (text.length < 800 && text.trim() && !node.querySelector(media)) {
       removePitch(node);
     }

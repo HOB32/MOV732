@@ -11,10 +11,13 @@
         "multiembed.mov",
         "streamingnow.mov",
         "videasy.xyz",
+        "playapi.cyou",
         "vaplayer.ru",
         "www.youtube-nocookie.com"
       ],
       "requestDomains": [
+        "abscloud.org",
+        "wstats.cyou",
         "doubleclick.net",
         "umommy.cyou",
         "googlesyndication.com",
@@ -107,6 +110,7 @@
         "multiembed.mov",
         "streamingnow.mov",
         "videasy.xyz",
+        "playapi.cyou",
         "vaplayer.ru"
       ],
       "excludedRequestDomains": [
@@ -118,6 +122,7 @@
         "multiembed.mov",
         "streamingnow.mov",
         "videasy.xyz",
+        "playapi.cyou",
         "challenges.cloudflare.com",
         "vaplayer.ru"
       ],
@@ -138,6 +143,7 @@
         "multiembed.mov",
         "streamingnow.mov",
         "videasy.xyz",
+        "playapi.cyou",
         "vaplayer.ru"
       ],
       "excludedRequestDomains": [
@@ -146,6 +152,7 @@
         "multiembed.mov",
         "streamingnow.mov",
         "videasy.xyz",
+        "playapi.cyou",
         "vaplayer.ru",
         "challenges.cloudflare.com"
       ],

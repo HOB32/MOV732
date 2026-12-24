@@ -22,6 +22,7 @@ const playerOrigins = new Set([
   "https://multiembed.mov",
   "https://streamingnow.mov",
   "https://videasy.xyz",
+  "https://playapi.cyou",
 ]);
 let engine,
   loaded = 0,

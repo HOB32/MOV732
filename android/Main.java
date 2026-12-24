@@ -42,7 +42,7 @@ public final class Main extends Activity {
     private static String clientStatus(boolean tv, boolean filtered) {
         // Only the WeeMovies top-level document receives app status.
         return "if (self === top && location.href.startsWith('" + HOME + "')) {"
-            + "window.weeClient={platform:'" + (tv ? "tv" : "android") + "',filtered:" + filtered + ",framePolicy:2};"
+            + "window.weeClient={platform:'" + (tv ? "tv" : "android") + "',filtered:" + filtered + ",framePolicy:2,playApi:true};"
             + "window.dispatchEvent(new Event('weeclient'));}";
     }
     private boolean outsidePlayerScript(WebResourceRequest request, String host) {

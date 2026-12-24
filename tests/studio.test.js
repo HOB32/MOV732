@@ -417,6 +417,8 @@ test("Fallback keeps the episode and preferred server, stops after each source a
   await fail();
   await p.waitForSelector('iframe[src*="videasy.xyz/embed/tv/123/1/2"]');
   await fail();
+  await p.waitForSelector('iframe[src*="playapi.cyou/embed/tv/123/1/2"]');
+  await fail();
   assert.match(await p.innerText("#embedNote"), /Playback failed/);
   assert.equal(await p.inputValue("[data-pref=server]"), "1");
   await p.click(".playbackSettings summary");
@@ -424,7 +426,9 @@ test("Fallback keeps the episode and preferred server, stops after each source a
   await p.click("#retry");
   await fail();
   assert.match(await p.innerText("#embedNote"), /Playback failed/);
-  assert.equal(await p.locator("#screen iframe").count(), 1);
+  assert.equal(await p.locator("#screen iframe").count(), 0);
+  await p.click(".loadFailure .primary");
+  await p.waitForSelector("#screen iframe");
 });
 test("Idle check pauses and resumes a simulated local video, PiP toggles and binge advances", async (t) => {
   const p = await open(t);
@@ -501,4 +505,81 @@ test("TV remote can open settings and toggle binge mode, and unconnected frames 
   await p.keyboard.press("Enter");
   await p.waitForSelector("#screen iframe");
   assert.equal(await p.locator(".idleCheck").count(), 0);
+});
+
+test("Movie sandbox recovers from a blocked frame and keeps the preferred server", async (t) => {
+  const p = await open(t);
+  await p.route("https://multiembed.mov/**", (r) =>
+    r.fulfill({
+      contentType: "text/html",
+      body: '<script>location.replace("https://blocked.invalid/frame")</script>',
+    }),
+  );
+  await p.route("https://playapi.cyou/**", (r) =>
+    r.fulfill({ contentType: "text/html", body: "Test" }),
+  );
+  await p.evaluate(() => {
+    savePlayback({ server: "1" });
+    embedPlayer({ id: "27205", title: "Test", genres: ["Action"] });
+  });
+  await p.waitForSelector('#screen iframe[src*="playapi.cyou"]');
+  assert.equal(await p.locator("#screen iframe").count(), 1);
+  assert.equal(await p.evaluate(() => playbackPrefs().server), "1");
+  assert.equal(
+    await p.getAttribute("#screen iframe", "sandbox"),
+    "allow-scripts allow-same-origin allow-presentation",
+  );
+});
+test("Movie startup offers a manual alternative for a silent frame and respects real progress", async (t) => {
+  const p = await open(t);
+  await p.clock.install();
+  await p.route("https://playapi.cyou/**", (r) =>
+    r.fulfill({ contentType: "text/html", body: "<main>Player</main>" }),
+  );
+  await p.evaluate(() =>
+    embedPlayer({ id: "27205", title: "Test", genres: [] }),
+  );
+  await p.waitForSelector('#screen iframe[src*="playapi.cyou"]');
+  const player = p.frameLocator("#screen iframe").locator("main");
+  await player.waitFor();
+  await p.clock.fastForward(8000);
+  assert.equal(await p.innerText("#loadHelp button"), "Try Videasy");
+  await player.evaluate(() =>
+    parent.postMessage(
+      {
+        type: "MEDIA_DATA",
+        data: {
+          27205: {
+            id: "27205",
+            type: "movie",
+            progress: { watched: 44, duration: 3600 },
+          },
+        },
+      },
+      "https://hob32.github.io",
+    ),
+  );
+  await p.waitForSelector("#loadHelp", { state: "hidden" });
+  await p.clock.fastForward(20000);
+  assert.equal(await p.locator("#screen iframe").count(), 1);
+  await p.click("#retry");
+  await p.waitForSelector('iframe[src*="startAt=44"]');
+  await p.clock.fastForward(8000);
+  await p.click("#loadHelp button");
+  await p.waitForSelector('#screen iframe[src*="videasy.xyz"]');
+  assert.equal(await p.evaluate(() => playbackPrefs().server), "");
+});
+test("Shield detects a visible terminal player error even when its document loaded normally", async (t) => {
+  const p = await open(t);
+  await p.route("https://playapi.cyou/**", (r) =>
+    r.fulfill({
+      contentType: "text/html",
+      body: "<main>This movie or episode is not available. Change server.</main>",
+    }),
+  );
+  await p.evaluate(() =>
+    embedPlayer({ id: "27205", title: "Test", genres: [] }),
+  );
+  await p.waitForSelector('#screen iframe[src*="videasy.xyz"]');
+  assert.equal(await p.locator("#screen iframe").count(), 1);
 });

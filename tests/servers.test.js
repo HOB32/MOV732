@@ -11,6 +11,7 @@ test("Shield covers every playback host and MultiEmbed's redirect", () => {
     "multiembed.mov",
     "streamingnow.mov",
     "videasy.xyz",
+    "playapi.cyou",
     "vaplayer.ru",
   ]) {
     const match = manifest.content_scripts.find((s) =>
@@ -87,7 +88,7 @@ test("one sandboxed player follows server and episode selections", async (t) => 
     );
   }
   await page.evaluate(() => embedPlayer({ id: "522931", title: "Film" }));
-  await check("https://videasy.xyz/embed/movie/522931?autoplay=true");
+  await check("https://playapi.cyou/embed/movie/522931?autoplay=true");
   await choose(1);
   await check("https://multiembed.mov/?video_id=522931&tmdb=1&autoplay=1");
   await choose(2);

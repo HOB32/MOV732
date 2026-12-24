@@ -4152,3 +4152,60 @@ video[data-cue-style="yellow"]::cue {
   outline: 2px solid white;
   outline-offset: 2px;
 }
+
+#loadHelp {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: #222328;
+  color: #efeff3;
+  border-radius: 8px;
+  padding: 6px 10px 6px 14px;
+  margin-top: 10px;
+  gap: 8px;
+  font-size: 14px;
+}
+#loadHelp button {
+  color: white;
+  font-weight: 700;
+  background: #ffffff16;
+  min-height: 38px;
+  border-radius: 6px;
+  padding: 6px 10px;
+}
+#screen .loadFailure {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px 16px;
+  text-align: center;
+  padding: 10px;
+  max-height: 100%;
+  overflow: auto;
+}
+.loadFailure strong {
+  width: 100%;
+  font-size: clamp(15px, 2vw, 21px);
+  margin-bottom: 5px;
+}
+.loadFailure button {
+  min-height: 36px;
+  font-size: 14px;
+  margin: 0;
+}
+.loadFailure .primary {
+  height: 38px;
+  padding: 6px 12px;
+}
+@media (max-width: 520px) {
+  #screen .loadFailure {
+    gap: 6px 10px;
+  }
+  .loadFailure .files {
+    font-size: 12px;
+  }
+  .loadFailure button {
+    min-height: 31px;
+  }
+}
