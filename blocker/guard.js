@@ -11,7 +11,7 @@
     return;
   if (
     ![location.origin, ...chain].some((o) =>
-      /^https:\/\/(player\.vidzee\.wtf|multiembed\.mov|streamingnow\.mov|videasy\.xyz|([a-z0-9-]+\.)*vidnest\.pro)$/.test(
+      /^https:\/\/(player\.vidzee\.wtf|vaplayer\.ru|multiembed\.mov|streamingnow\.mov|videasy\.xyz|([a-z0-9-]+\.)*vidnest\.pro)$/.test(
         o,
       ),
     )
@@ -42,6 +42,7 @@
           [
             "vidnest.pro",
             "player.vidzee.wtf",
+            "vaplayer.ru",
             "multiembed.mov",
             "streamingnow.mov",
             "videasy.xyz",
@@ -69,12 +70,17 @@
     ".popunder",
     ".ad-container",
     ".ad-interstitial",
+    ".popunder-overlay",
+    "[data-popunder]",
+    "[data-ad-format]",
+    "[data-ad-zone]",
+    "[data-advertisement]",
     "[data-ad-unit]",
     "[data-ad-banner]",
     'iframe[src*="doubleclick.net"]',
   ].join(",");
   const pitch =
-    /ad\s*blocker\s*(?:unlimited|pro)|(?:install|download|add to (?:chrome|edge))[^.]{0,115}(?:unlock|continue (?:watching|playing)|play (?:this |the )?video|watch (?:this |the )?video)|(?:allow|enable) notifications to (?:play|watch|continue|unlock)/i;
+    /ad\s*blocker\s*(?:unlimited|pro)|(?:install|download|add to (?:chrome|edge))[^.]{0,115}(?:unlock|continue (?:watching|playing)|play (?:this |the )?video|watch (?:this |the )?video)|(?:allow|enable) notifications to (?:play|watch|continue|unlock)|(?:install|download|update) (?:your |a |the )?(?:vpn|codec|browser extension|video player|flash player|hd player)\b|(?:click|tap|press) ["'“]?allow["'”]? to (?:continue|watch|play|verify)/i;
   const isPitch = (text) =>
     pitch.test(text.replace(/[\u200b-\u200f\ufeff]/g, "").replace(/\s+/g, " "));
   const media =
@@ -93,6 +99,10 @@
         "data-ad-client",
         "data-ad-unit",
         "data-ad-banner",
+        "data-popunder",
+        "data-ad-format",
+        "data-ad-zone",
+        "data-advertisement",
       ],
     });
   function removePitch(node) {
@@ -166,7 +176,7 @@
       const matches = [];
       while (walker.nextNode() && matches.length < 16)
         if (
-          /install|download|blocker|notification|unlock/i.test(
+          /install|download|blocker|notification|unlock|allow|update/i.test(
             walker.currentNode.data,
           )
         )
@@ -184,7 +194,7 @@
         )
           removePitch(c.target);
       } else if (c.type === "characterData") inspect(c.target);
-      else for (const node of c.addedNodes) inspect(node);
+      else for (const node of c.addedNodes) if (node.isConnected) inspect(node);
     }
   });
   observeRoot(document);

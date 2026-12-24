@@ -1239,9 +1239,9 @@ function shieldReady() {
   );
 }
 const playbackServers = [
-  { name: "Vidzee", label: "Default", origin: "https://player.vidzee.wtf" },
-  { name: "MultiEmbed", label: "Server 1", origin: "https://multiembed.mov" },
-  { name: "Videasy", label: "Server 2", origin: "https://videasy.xyz" },
+  { name: "Vidzee", origin: "https://player.vidzee.wtf" },
+  { name: "MultiEmbed", origin: "https://multiembed.mov" },
+  { name: "Videasy", origin: "https://videasy.xyz" },
 ];
 function playerURL(server, path, imdbId) {
   if (server !== playbackServers[1])
@@ -1264,7 +1264,16 @@ function embedPlayer(t) {
   const tv = series(t),
     id = tv ? t.id.slice(1) : t.id;
   if (!/^[1-9]\d*$/.test(id)) return;
-  let server = playbackServers[0];
+  // Only current native builds enforce frame navigation, permissions and popup
+  // policy at the WebView boundary. Never infer this capability from a user agent.
+  const nativeFrames =
+    window.weeClient?.framePolicy === 2 &&
+    window.weeClient.filtered === true &&
+    ["android", "tv", "windows"].includes(window.weeClient.platform) &&
+    location.origin === "https://hob32.github.io" &&
+    location.pathname.startsWith("/MOV732/");
+  const available = nativeFrames ? [0, 1, 2] : [2, 1];
+  let server = playbackServers[available[0]];
   const pref = episodeKey(t);
   const [initialSeason, initialEpisode] = (
     window.weeProtected?.last ||
@@ -1276,7 +1285,7 @@ function embedPlayer(t) {
   openDialog(`<article class="cinema embed">
  <div class="filmhead"><button data-detail="${t.id}">${icon("left", 16)} Details</button><h2>${esc(t.title)}</h2></div>
  <div id="screen"><p>Loading player…</p></div>
- <div class="serverBar" role="group" aria-label="Playback server">${playbackServers.map((item, i) => `<button type="button" aria-pressed="${i === 0}" data-server="${i}"><span>${item.label}</span>${item.name}</button>`).join("")}</div>
+ <div class="serverBar" role="group" aria-label="Playback server">${available.map((i, position) => `<button type="button" aria-pressed="${position === 0}" data-server="${i}"><span>${position ? "Server " + position : "Default"}</span>${playbackServers[i].name}</button>`).join("")}</div>
  <div class="shieldInfo"><span id="shieldState">${shieldLabel()}</span><small>Never install software offered inside a video.</small></div>
  ${tv ? '<div class="selectors"><select id="season" aria-label="Season" disabled><option>Loading seasons…</option></select><select id="episode" aria-label="Episode" disabled><option>Loading episodes…</option></select></div>' : ""}
  <div class="transport"><button id="retry" hidden>Reload player</button><button id="shieldStop" hidden>Stop player</button><span id="embedNote" role="status"></span>${tv ? '<button class="primary" id="next" disabled>Next episode ›</button>' : ""}</div>
@@ -1295,6 +1304,7 @@ function embedPlayer(t) {
     if (
       frame &&
       (e.origin === "https://vidnest.pro" ||
+        (server === playbackServers[0] && e.origin === "https://vaplayer.ru") ||
         e.origin === server.origin ||
         (server === playbackServers[1] &&
           e.origin === "https://streamingnow.mov")) &&
@@ -1354,7 +1364,12 @@ function embedPlayer(t) {
   for (const button of choices) {
     button.onclick = () => {
       const selected = playbackServers[button.dataset.server];
-      if (!selected || selected === server) return;
+      if (
+        !selected ||
+        selected === server ||
+        !available.includes(Number(button.dataset.server))
+      )
+        return;
       server = selected;
       for (const item of choices)
         item.setAttribute("aria-pressed", String(item === button));
@@ -1377,7 +1392,7 @@ function embedPlayer(t) {
       $("#resumePlayer").onclick = () => show(current);
       return;
     }
-    // The Watch action loads a sandboxed frame. Installation is never part of playback.
+    // Vidzee requires a standard iframe in a locked-down native WebView.
     $("#shieldState").textContent = shieldLabel();
     retry.hidden = stop.hidden = false;
     const url = playerURL(server, path, t.imdb_id);
@@ -1389,10 +1404,11 @@ function embedPlayer(t) {
       "; display-capture 'none'; usb 'none'; serial 'none'; hid 'none'; accelerometer 'none'; gyroscope 'none'; publickey-credentials-get 'none'; browsing-topics 'none'";
     frame.allowFullscreen = true;
     frame.referrerPolicy = "strict-origin";
-    frame.setAttribute(
-      "sandbox",
-      "allow-scripts allow-same-origin allow-presentation",
-    );
+    if (!nativeFrames || server !== playbackServers[0])
+      frame.setAttribute(
+        "sandbox",
+        "allow-scripts allow-same-origin allow-presentation",
+      );
     frame.src = url.href;
     note.textContent = "";
     screen.replaceChildren(frame);
@@ -1598,6 +1614,8 @@ modal.addEventListener("cancel", (e) => {
   }
 });
 modal.onclose = () => {
+  // A queued close event may arrive after the next player has opened.
+  if (modal.open) return;
   if (window.weeProtected) window.weeClose();
   stopPlayer();
   modal.innerHTML = "";
@@ -2097,7 +2115,9 @@ db?.auth.onAuthStateChange((event, session) => {
   setTimeout(() => switchAccount(session), 0);
 });
 
-let installPrompt = null;
+let installPrompt = null,
+  installedHere = false,
+  awaitingInstall = false;
 const packaged = () =>
   !!window.weeClient || /WeeMovies(App|TV)/.test(navigator.userAgent);
 const standalone = () =>
@@ -2123,23 +2143,60 @@ function setMotion() {
 function syncClient() {
   setMotion();
   document.body.classList.toggle("tv", television());
-  $("#install").hidden = !!(packaged() || window.weeProtected || standalone());
+  $("#install").hidden = !!(
+    installedHere ||
+    packaged() ||
+    window.weeProtected ||
+    standalone()
+  );
   const tag = $("#shieldState");
   if (tag) tag.textContent = shieldLabel();
 }
 syncClient();
 window.addEventListener("weeclient", syncClient);
 const releaseBase = "https://github.com/HOB32/MOV732/releases/latest/download/";
+
+function updateInstallUI() {
+  const button = $("#installNow");
+  const ready =
+    !!installPrompt && !packaged() && !standalone() && !installedHere;
+  if (installedHere) $("#install").hidden = true;
+  if (!button) return;
+  button.hidden = !ready;
+  $("#installSteps").hidden = ready || installedHere || awaitingInstall;
+  $("#installStatus").textContent = installedHere
+    ? "WeeMovies installed. Open it from your apps."
+    : awaitingInstall
+      ? "Confirm installation in your browser."
+      : "";
+}
 window.addEventListener("beforeinstallprompt", (event) => {
   event.preventDefault();
   installPrompt = event;
-  if ($("#installNow") && !standalone() && !packaged())
-    $("#installNow").hidden = false;
+  installedHere = false;
+  updateInstallUI();
 });
 window.addEventListener("appinstalled", () => {
   installPrompt = null;
-  if ($("#installNow")) $("#installNow").hidden = true;
+  installedHere = true;
+  updateInstallUI();
 });
+async function installWebApp() {
+  const request = installPrompt;
+  if (!request || awaitingInstall) return;
+  installPrompt = null;
+  awaitingInstall = true;
+  updateInstallUI();
+  try {
+    await request.prompt();
+    await request.userChoice;
+  } catch {
+    // The event can expire. Keep the browser's own instructions available.
+  } finally {
+    awaitingInstall = false;
+    updateInstallUI();
+  }
+}
 function shieldLabel() {
   if (shieldReady()) return "Shield on";
   return window.weeClient
@@ -2148,34 +2205,41 @@ function shieldLabel() {
 }
 function installPanel() {
   const ua = navigator.userAgent;
-  const windows = /Windows NT/.test(ua) && !/Android/.test(ua);
   const ios =
     /iPad|iPhone|iPod/.test(ua) ||
     (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
   const android = /Android/.test(ua);
-  const options = {
-    android: [
-      "Android & Android TV",
-      "WeeMovies.apk",
-      "Download APK",
-      "Open the installed APK to start Shield automatically. Use Android 7+ with an updated System WebView. On TV, transfer the APK by USB.",
-    ],
-    windows: [
-      "Windows 10 & 11",
-      "WeeMovies-Windows.exe",
-      "Download for Windows",
-      "Open the portable app to install Shield automatically inside WeeMovies. Requires 64-bit Windows and Edge WebView2. The EXE is unsigned.",
-    ],
-  };
-  const download = (platform) => {
-    const [label, file, link, body] = options[platform];
-    return `<div class="nativeOption"><h3>${label}</h3><p>${body}</p><a class="primary" href="${releaseBase}${file}">${icon("down", 17)} ${link}</a></div>`;
-  };
-  const iosInfo =
-    "<h3>iPhone &amp; iPad</h3><p>In Safari, tap Share, then Add to Home Screen. This web app blocks pop-up windows. It cannot filter messages inside the video.</p>";
-  const webInfo = shieldReady()
-    ? "Your browser already has Shield."
-    : "Web shortcuts use browser pop-up protection. Ads inside a video can still appear.";
+  const tv = television();
+  const windows = /Windows NT/.test(ua) && !android;
+  const settings = packaged() || standalone();
+  const edge = /Edg\//.test(ua);
+  const chrome = /Chrome\//.test(ua) && !edge;
+  const steps = ios
+    ? "In Safari, tap <b>Share</b>, then <b>Add to Home Screen</b>."
+    : android
+      ? "In Chrome, open <b>⋮</b>, choose <b>Add to Home screen</b>, then <b>Install</b>."
+      : edge
+        ? "In Edge, open <b>…</b> → <b>More tools</b> → <b>Apps</b> → <b>Install this site as an app</b>."
+        : chrome
+          ? "In Chrome, open <b>⋮</b> → <b>Cast, save and share</b> → <b>Install page as app</b>."
+          : "Open this page in Chrome or Edge and choose the install icon in the address bar.";
+  const web = `<section class="webInstall">
+    <div><img src="assets/wee.svg" width="34" height="30" alt=""><h3>Install the web app</h3></div>
+    <p>${android || ios ? "Add WeeMovies to your home screen." : "Launch WeeMovies in its own window."} Your browser handles installation and updates.</p>
+    <button class="primary" id="installNow" hidden>${icon("down", 17)} Install WeeMovies</button>
+    <p id="installSteps">${steps}</p><p id="installStatus" role="status"></p>
+    <small>${shieldReady() ? "Shield is active in this browser." : "Browser pop-up protection is on. The web app doesn’t include Shield’s in-player filters."}</small>
+  </section>`;
+  const apk = `<details class="deviceOptions" ${tv ? "open" : ""}>
+    <summary>Android &amp; Android TV · APK with Shield</summary>
+    <div class="installGrid"><div class="nativeOption">
+      <p>Signed APK for Android 7+ with an updated WebView. This download is outside Google Play. Android may show a security warning.</p>
+      <a class="primary" href="${releaseBase}WeeMovies.apk">${icon("down", 17)} Download APK</a>
+    </div><figure><img width="114" height="114" src="assets/install.png" alt="Open WeeMovies on your phone"><figcaption>Scan on your phone</figcaption></figure></div>
+  </details>`;
+  const exe = `<details class="deviceOptions"><summary>Windows with Shield · Unsigned EXE</summary>
+    <div class="nativeOption"><p>Portable app for Windows 10 or 11 (64-bit) with Edge WebView2. SmartScreen may warn about an unknown publisher. If you see that warning, cancel and use the web app.</p>
+    <a class="primary" href="${releaseBase}WeeMovies-Windows.exe">${icon("down", 17)} Download unsigned EXE</a></div></details>`;
   const status =
     window.weeClient?.extension === true
       ? "The Shield extension is installed and active inside WeeMovies."
@@ -2185,40 +2249,24 @@ function installPanel() {
           ? "Network blocking is active. Update Android System WebView to enable in-player filtering."
           : "Player pop-ups are restricted. Messages inside videos can still appear.";
   openDialog(`<div class="body installBody">
-  <h2>${packaged() || standalone() ? "App settings" : "Get WeeMovies"}</h2>
-  ${packaged() || standalone() ? `<h3>${shieldLabel()}</h3><p>${status}</p>` : ""}
-  ${
-    packaged()
-      ? ""
-      : `
-    ${ios && !standalone() ? iosInfo : ""}
-    ${ios ? '<details class="deviceOptions"><summary>Android, TV &amp; Windows downloads</summary>' : ""}
-    <div class="installGrid"><div>
-      <h3 class="shieldIncluded">Shield included</h3>
-      <p>One download includes the app and Shield. Filtering starts when you open WeeMovies.</p>
-      ${download(windows ? "windows" : "android")}
-    </div><figure><img width="126" height="126" src="assets/install.png" alt="Open the WeeMovies download page on your phone"><figcaption>Scan to download</figcaption></figure></div>
-    <details class="deviceOptions"><summary>${windows ? "Android & Android TV" : "Windows 10 & 11"}</summary>${download(windows ? "android" : "windows")}</details>
-    ${ios ? "</details>" : ""}
-    <details class="deviceOptions"><summary>Web app &amp; other devices</summary>
-    <p>${webInfo}</p>
-    <button class="secondary" id="installNow" hidden>Add web shortcut</button>
-    ${ios ? "" : iosInfo}
-    <h3>TV browser</h3><p>Bookmark hob32.github.io/MOV732/ in your browser.</p>
-    ${!android && !ios && !shieldReady() ? `<h3>Optional desktop extension</h3><p>For Chrome or Edge, <a href="${releaseBase}WeeMovies-Shield.zip">download the extension</a>, unzip it and open the extensions page. Enable Developer mode, click Load unpacked, select the folder containing manifest.json and refresh the site.</p>` : ""}
-    </details>`
-  }
-  <label class="liteOption"><input id="lightMode" type="checkbox"> Reduce motion and visual effects</label></div>`);
+    <h2>${settings ? "App settings" : "Get WeeMovies"}</h2>
+    ${settings ? `<h3>${shieldLabel()}</h3><p>${status}</p>` : tv ? "" : web}
+    ${
+      packaged()
+        ? ""
+        : `
+      ${windows ? exe + apk : apk + exe}
+      <details class="deviceOptions"><summary>Other devices</summary>
+      ${ios ? "" : "<h3>iPhone &amp; iPad</h3><p>In Safari, tap Share, then Add to Home Screen.</p>"}
+      <h3>TV browser</h3><p>Bookmark hob32.github.io/MOV732/ in your browser.</p>
+      ${!android && !ios && !tv && !shieldReady() ? `<h3>Optional desktop extension</h3><p>For Chrome or Edge, <a href="${releaseBase}WeeMovies-Shield.zip">download the Shield extension</a>, unzip it, then load the unpacked folder from the extensions page in Developer mode.</p>` : ""}
+      </details>`
+    }
+    <label class="liteOption"><input id="lightMode" type="checkbox"> Reduce motion and visual effects</label></div>`);
   const button = $("#installNow");
   if (button) {
-    button.hidden = !installPrompt || standalone();
-    button.onclick = async () => {
-      if (!installPrompt) return;
-      const prompt = installPrompt;
-      installPrompt = null;
-      button.hidden = true;
-      await prompt.prompt();
-    };
+    button.onclick = installWebApp;
+    updateInstallUI();
   }
 
   const box = $("#lightMode");

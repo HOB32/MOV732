@@ -115,6 +115,12 @@ internal sealed class Desktop : Form {
             var ads = Domains(0, "requestDomains");
             var scripts = Domains(1, "excludedRequestDomains");
             var players = Domains(1, "initiatorDomains");
+            var frames = Domains(2, "excludedRequestDomains").Append("www.youtube-nocookie.com").ToArray();
+            core.FrameNavigationStarting += (_, e) => {
+                if (e.Uri == "about:blank") return;
+                e.Cancel = !Uri.TryCreate(e.Uri, UriKind.Absolute, out var target) ||
+                    target.Scheme != "https" || !frames.Any(d => Domain(target.IdnHost, d));
+            };
             core.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All, CoreWebView2WebResourceRequestSourceKinds.All);
             core.WebResourceRequested += (_, e) => {
                 if (!Uri.TryCreate(e.Request.Uri, UriKind.Absolute, out var uri) || uri.Scheme != "https") return;
@@ -127,7 +133,7 @@ internal sealed class Desktop : Form {
             bool extension = await InstallShield(core.Profile, Path.GetDirectoryName(profile)!);
             if (!extension) await core.AddScriptToExecuteOnDocumentCreatedAsync(Read("guard.js"));
             await core.AddScriptToExecuteOnDocumentCreatedAsync(
-                "if (self === top && location.href.startsWith('" + Home + "')) window.weeClient = {platform:'windows', filtered:true, extension:" +
+                "if (self === top && location.href.startsWith('" + Home + "')) window.weeClient = {platform:'windows', filtered:true, framePolicy:2, extension:" +
                 (extension ? "true" : "false") + "};");
             core.Navigate(Home);
         } catch (Exception ex) {

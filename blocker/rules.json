@@ -10,7 +10,8 @@
         "vidnest.pro",
         "multiembed.mov",
         "streamingnow.mov",
-        "videasy.xyz"
+        "videasy.xyz",
+        "vaplayer.ru"
       ],
       "requestDomains": [
         "doubleclick.net",
@@ -45,7 +46,21 @@
         "mgid.com",
         "clickadu.com",
         "trafficjunky.net",
-        "hilltopads.net"
+        "hilltopads.net",
+        "turdtunish.com",
+        "amessrewoke.com",
+        "histats.com",
+        "cdn4ads.com",
+        "llvpn.com",
+        "d3g5ovfngjw9bw.cloudfront.net",
+        "kqulinyfwbkyef.com",
+        "piiyjbdkwblncw.com",
+        "cloud.umami.is",
+        "sufae.com",
+        "antiadblocksystems.com",
+        "d3cod80thn7qnd.cloudfront.net",
+        "xtaztxiibmcgwv.com",
+        "qozkbwkxygxlrs.com"
       ],
       "resourceTypes": [
         "script",
@@ -71,7 +86,8 @@
         "vidnest.pro",
         "multiembed.mov",
         "streamingnow.mov",
-        "videasy.xyz"
+        "videasy.xyz",
+        "vaplayer.ru"
       ],
       "excludedRequestDomains": [
         "player.vidzee.wtf",
@@ -82,10 +98,39 @@
         "multiembed.mov",
         "streamingnow.mov",
         "videasy.xyz",
-        "challenges.cloudflare.com"
+        "challenges.cloudflare.com",
+        "vaplayer.ru"
       ],
       "resourceTypes": [
         "script"
+      ]
+    }
+  },
+  {
+    "id": 3,
+    "action": {
+      "type": "block"
+    },
+    "condition": {
+      "initiatorDomains": [
+        "player.vidzee.wtf",
+        "vidnest.pro",
+        "multiembed.mov",
+        "streamingnow.mov",
+        "videasy.xyz",
+        "vaplayer.ru"
+      ],
+      "excludedRequestDomains": [
+        "player.vidzee.wtf",
+        "vidnest.pro",
+        "multiembed.mov",
+        "streamingnow.mov",
+        "videasy.xyz",
+        "vaplayer.ru",
+        "challenges.cloudflare.com"
+      ],
+      "resourceTypes": [
+        "sub_frame"
       ]
     }
   }

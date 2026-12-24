@@ -11,6 +11,7 @@ test("Shield covers every playback host and MultiEmbed's redirect", () => {
     "multiembed.mov",
     "streamingnow.mov",
     "videasy.xyz",
+    "vaplayer.ru",
   ]) {
     const match = manifest.content_scripts.find((s) =>
       s.js.includes("guard.js"),
@@ -85,14 +86,14 @@ test("one sandboxed player follows server and episode selections", async (t) => 
     );
   }
   await page.evaluate(() => embedPlayer({ id: "522931", title: "Film" }));
-  await check("https://player.vidzee.wtf/embed/movie/522931");
+  await check("https://videasy.xyz/embed/movie/522931");
   await choose(1);
   await check("https://multiembed.mov/?video_id=522931&tmdb=1");
   await choose(2);
   await check("https://videasy.xyz/embed/movie/522931");
   await page.click("dialog .close");
   await page.evaluate(() => embedPlayer({ id: "t114472", title: "Series" }));
-  await check("https://player.vidzee.wtf/embed/tv/114472/1/1");
+  await check("https://videasy.xyz/embed/tv/114472/1/1");
   await page.selectOption("#episode", "2");
   await choose(1);
   await check("https://multiembed.mov/?video_id=114472&tmdb=1&s=1&e=2");
@@ -107,8 +108,30 @@ test("one sandboxed player follows server and episode selections", async (t) => 
   await check("https://multiembed.mov/?video_id=114472&tmdb=1&s=2&e=1");
   await page.click("#retry");
   await check("https://multiembed.mov/?video_id=114472&tmdb=1&s=2&e=1");
-  await choose(0);
-  await check("https://player.vidzee.wtf/embed/tv/114472/2/1");
+  await choose(2);
+  await check("https://videasy.xyz/embed/tv/114472/2/1");
+  await page.click("dialog .close");
+  for (const platform of ["android", "tv", "windows"]) {
+    await page.evaluate((platform) => {
+      window.weeClient = { platform, filtered: true, framePolicy: 2 };
+      embedPlayer({ id: "522931", title: "Film" });
+    }, platform);
+    const frame = page.locator("#screen iframe");
+    assert.equal(
+      await frame.getAttribute("src"),
+      "https://player.vidzee.wtf/embed/movie/522931",
+    );
+    assert.equal(await frame.getAttribute("sandbox"), null);
+    await choose(2);
+    await check("https://videasy.xyz/embed/movie/522931");
+    await page.click("dialog .close");
+  }
+  await page.evaluate(() => {
+    window.weeClient = { platform: "android", filtered: true };
+    embedPlayer({ id: "522931", title: "Film" });
+  });
+  assert.equal(await page.locator("[data-server='0']").count(), 0);
+  await check("https://videasy.xyz/embed/movie/522931");
   const urls = await page.evaluate(() => [
     playerURL(playbackServers[1], "movie/522931", "tt8385148").href,
     playerURL(playbackServers[1], "tv/114472/1/2", "tt13157618").href,

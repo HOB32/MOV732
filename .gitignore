@@ -5,6 +5,9 @@ node_modules/
 .DS_Store
 *.apk
 *.p12
+*.pfx
+*.pvk
+*.key
 *.keystore
 *.jks
 *.dpapi

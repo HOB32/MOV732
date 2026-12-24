@@ -1,8 +1,8 @@
 # WeeMovies
 
-[Web app](https://hob32.github.io/MOV732/) · [Installation and QR code](https://hob32.github.io/MOV732/#install) · [Android and Android TV APK](https://github.com/HOB32/MOV732/releases/latest/download/WeeMovies.apk)
+[Open WeeMovies](https://hob32.github.io/MOV732/) · [Install the web app](https://hob32.github.io/MOV732/#install)
 
-[Windows x64 with Shield](https://github.com/HOB32/MOV732/releases/latest/download/WeeMovies-Windows.exe)
+Install from your browser on Windows and Android phones. The web app runs in its own window and uses browser protections. This route requires no standalone executable. The optional Android and TV APK is distributed outside Google Play. The optional Windows EXE is unsigned. If a protection warning appears, cancel the download or launch and use browser installation. Never turn off device protections to install WeeMovies.
 
 ## Devices
 
@@ -55,9 +55,9 @@ The bundled Supabase JavaScript SDK is version 2.121.0. The public browser confi
 The repository tracks source files, the local catalog, static assets and the SQL migration. The downloadable ZIP and local environment files are ignored. Use Git commits and pushes to save further edits. Running the preview locally does not publish a public website.
 ## Playback servers
 
-Watch here and episode selection load Vidzee in a 16:9 iframe after a user action. The default v1 player uses https://player.vidzee.wtf/embed/movie/{tmdb_id} and https://player.vidzee.wtf/embed/tv/{tmdb_id}/{season}/{episode}. The advertised v2 routes returned HTTP 404 during testing. The iframe sandbox restricts pop-ups, downloads and top-level redirects. It cannot remove ads inside the video itself.
+Watch here and episode selection load one player at a time. In supported Android, Android TV and Windows apps, Vidzee v1 uses https://player.vidzee.wtf/embed/movie/{tmdb_id} and https://player.vidzee.wtf/embed/tv/{tmdb_id}/{season}/{episode}. The advertised v2 routes returned HTTP 404 during testing. Vidzee’s nested player rejects sandboxed frames. The updated WebViews use their own navigation, popup, download, permission and dialog restrictions for that provider. Other servers retain their iframe sandbox. Browsers and clients without the updated native controls start with Videasy and offer MultiEmbed. The site restricts frame sources. No third-party frame can be reliably filtered from ordinary page JavaScript.
 
-Choose Server 1 for MultiEmbed or Server 2 for Videasy. MultiEmbed uses IMDb IDs when present and TMDB IDs otherwise. It may redirect within the frame to streamingnow.mov. Videasy uses the path form for TV episodes. Only the chosen server loads. Switching servers restarts the same title and episode, and the time position may change. Stop player keeps the frame unloaded until restarted.
+Choose a provider under the video. MultiEmbed uses IMDb IDs when present and TMDB IDs otherwise. It may redirect within the frame to streamingnow.mov. Videasy uses the path form for TV episodes. Only the chosen server loads. Switching servers restarts the same title and episode, and the time position may change. Stop player keeps the frame unloaded until restarted.
 
 TMDB supplies the season and episode menus. If unavailable, enter positive season and episode numbers manually. WeeMovies remembers the last selected episode. The player accepts play, pause and ended events only from the active Vidzee frame at https://player.vidzee.wtf. An ended event advances to the next listed episode when available. Exact resume timestamps depend on the provider. Provider availability may vary. Use Details for other viewing options.
 
@@ -68,13 +68,13 @@ On localhost the player opens in a temporary Chrome or Edge session. The player 
 
 Android and TV 1.4 package the complete Shield bundle and AndroidX WebKit 1.12.1. On launch the WebView adapter reads the extension manifest, applies the network rules in the app and registers the player script. This keeps filtering inside WeeMovies. Update Android System WebView for document-start support. The app blocks known advertising hosts, new windows, downloads and scripted dialogs even when document-start is unavailable.
 
-On Windows 10 or 11 x64, open the portable WeeMovies-Windows.exe with Microsoft Edge WebView2 Runtime installed. The EXE is unsigned. On first launch, WeeMovies installs its bundled Manifest V3 Shield extension into the dedicated WebView2 profile under LocalAppData/WeeMovies. Subsequent launches reuse that registration. If the extension cannot be loaded, the built-in player guard handles filtering. This process leaves the default browser alone. Build with .NET 10 SDK using `dotnet publish windows/WeeMovies.csproj -c Release` on Windows. The Android and Windows builds load local rules and send no filtering logs. They communicate protection status to the WeeMovies page without modifying the browser user agent. Providers still receive normal requests, including your IP address, and may observe that some resources did not load.
+The optional portable Windows build requires x64 Windows 10 or 11 and Microsoft Edge WebView2 Runtime. The current EXE is unsigned. On first launch, WeeMovies installs its bundled Manifest V3 Shield extension into the dedicated WebView2 profile under LocalAppData/WeeMovies. Subsequent launches reuse that registration. If the extension cannot be loaded, the built-in player guard handles filtering. This process leaves the default browser alone. Build with .NET 10 SDK using `dotnet publish windows/WeeMovies.csproj -c Release` on Windows. The Android and Windows builds load local rules and send no filtering logs. They communicate protection status to the WeeMovies page without modifying the browser user agent. Providers still receive normal requests, including your IP address, and may observe that some resources did not load.
 
 Only users who watch directly in an external desktop browser need a separate extension for in-frame filtering. For desktop Chrome or Edge, unzip WeeMovies-Shield.zip from the release, enable Developer mode on the extensions page, select Load unpacked and choose the folder containing manifest.json. Refresh the site. No store installation or automatic updates are provided. Never install software offered by a video frame.
 
-The extension filters network requests initiated by Vidzee, MultiEmbed, StreamingNow, Videasy and Vidnest, including when embedded elsewhere. The prompt filter runs in those frames under the WeeMovies host. No browsing data is sent to a filtering service. To build the extension zip, include guard.js, manifest.json, rules.json and status.js at its root.
+The extension filters network requests initiated by Vidzee, VAPlayer, MultiEmbed, StreamingNow, Videasy and Vidnest, including when embedded elsewhere. The prompt filter runs in those frames under the WeeMovies host. No browsing data is sent to a filtering service. To build the extension zip, include guard.js, manifest.json, rules.json and status.js at its root.
 
-Watch opens the sandboxed player directly. The browser and home-screen shortcuts restrict new windows and top-level navigation, but cannot filter inside an external player by themselves. Profile → App settings shows the current protection level. Stop player unloads the entire frame. Shield cannot guarantee removal of all ads, particularly those encoded in video. Host changes may require an update.
+Watch opens the selected player directly. The browser and home-screen shortcuts restrict new windows and top-level navigation, but cannot filter inside an external player by themselves. Profile → App settings shows the current protection level. Stop player unloads the entire frame. Shield cannot guarantee removal of all ads, particularly those encoded in video. Host changes may require an update.
 
 ## Weekly discovery
 
@@ -89,3 +89,7 @@ Apply backend/viewing.sql after supabase.sql when setting up a fresh project. Bo
 The player saves reported playback at 30-second intervals and on pause or close. A manually marked title has no added time. Unsupported sources and embedded YouTube videos may not report playback. Older viewing records retain their titles without estimated times. Android 1.2 and the 1.1 extension also relay play and pause state from supported nested video frames.
 
 The hosted client calls the catalog Edge Function in backend/index.ts. It reads the weemovies_tmdb_v3 secret using its server-side database connection. The function serves public catalog data only, checks the site origin and publishable key, limits request rates per worker and allows only predefined TMDB routes. Never publish the TMDB key or a database password. The local Node server uses the same backend/catalog-api.mjs module.
+
+## Signing future Windows releases
+
+Use a publicly trusted code-signing certificate and the Windows SDK SignTool on the build machine. Keep private keys outside this project. Run `./windows/Publish-Signed.ps1 -Thumbprint <publisher-certificate-thumbprint>` in PowerShell with the publisher’s certificate installed in CurrentUser/My. Use `-Store LocalMachine` for a machine certificate. The script builds a new binary, signs it with SHA-256, timestamps it, checks the signature and then exports it. Use `-VerifyOnly` with the same thumbprint to validate the exported EXE. Do not label a release as signed before successful verification. Windows may still show a [SmartScreen reputation warning](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation).

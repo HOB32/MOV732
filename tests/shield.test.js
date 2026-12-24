@@ -39,7 +39,7 @@ test("player guard removes repeated installation pitches and keeps playback erro
         host === "127.0.0.1"
           ? '<iframe sandbox="allow-scripts allow-same-origin" src="https://player.vidzee.wtf/test"></iframe>'
           : host === "player.vidzee.wtf"
-            ? '<iframe src="https://player.example/test"></iframe>'
+            ? '<iframe src="https://vaplayer.ru/test"></iframe>'
             : '<video controls></video><div role="alert">Cannot play this file</div><script src="https://ad.example/pitch.js"></script>';
       return route.fulfill({ contentType: "text/html", body });
     });
@@ -52,7 +52,7 @@ test("player guard removes repeated installation pitches and keeps playback erro
     await page.goto(origin);
     const child = page
       .frames()
-      .find((f) => f.url().startsWith("https://player.example"));
+      .find((f) => f.url().startsWith("https://vaplayer.ru"));
     assert.ok(child);
     assert.equal(count(), 1);
     for (let attempt = 0; attempt < 3; attempt++) {
@@ -108,6 +108,26 @@ test("player guard removes repeated installation pitches and keeps playback erro
       player.className = "ad-overlay";
     });
     assert.equal(await child.locator("aside").count(), 0);
+    await child.evaluate(() => {
+      document.body.insertAdjacentHTML(
+        "beforeend",
+        '<aside role="dialog">Download a VPN now</aside><aside data-popunder></aside><aside role="alertdialog">Click Allow to continue</aside>',
+      );
+    });
+    await child
+      .locator("aside")
+      .first()
+      .waitFor({ state: "detached", timeout: 1800 });
+    const denied = count();
+    await child.evaluate(() => {
+      document.body.insertAdjacentHTML(
+        "beforeend",
+        '<script src="https://sub.cdn4ads.com/a.js"></script><iframe src="https://adv.example/offer"></iframe><img src="https://sub.cdn4ads.com/a.gif">',
+      );
+    });
+    await page.waitForLoadState("load");
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    assert.ok(count() >= denied + 2);
     assert.equal(await child.locator("video[controls]").count(), 1);
     assert.equal(
       await child.locator("#subtitles").textContent(),

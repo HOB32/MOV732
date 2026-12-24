@@ -20,6 +20,7 @@ public final class Main extends Activity {
     private final java.util.Set<String> adHosts = new java.util.HashSet<>();
     private final java.util.Set<String> players = new java.util.HashSet<>();
     private final java.util.Set<String> allowedScripts = new java.util.HashSet<>();
+    private final java.util.Set<String> allowedFrames = new java.util.HashSet<>();
     private String readyScript = "";
 
     private String asset(String file) throws java.io.IOException {
@@ -41,7 +42,7 @@ public final class Main extends Activity {
     private static String clientStatus(boolean tv, boolean filtered) {
         // Only the WeeMovies top-level document receives app status.
         return "if (self === top && location.href.startsWith('" + HOME + "')) {"
-            + "window.weeClient={platform:'" + (tv ? "tv" : "android") + "',filtered:" + filtered + "};"
+            + "window.weeClient={platform:'" + (tv ? "tv" : "android") + "',filtered:" + filtered + ",framePolicy:2};"
             + "window.dispatchEvent(new Event('weeclient'));}";
     }
     private boolean outsidePlayerScript(WebResourceRequest request, String host) {
@@ -59,7 +60,7 @@ public final class Main extends Activity {
         for (int i=0; i<domains.length(); i++) target.add(domains.getString(i));
     }
     // WebView has no Chrome extension manager. Register the bundled Shield
-    // scripts and map its two network rules onto WebView's native callbacks.
+    // scripts and map its network rules onto WebView's native callbacks.
     private boolean installShield(WebView view, boolean tv) {
         try {
             org.json.JSONObject manifest = new org.json.JSONObject(asset("manifest.json"));
@@ -67,13 +68,20 @@ public final class Main extends Activity {
                     .getJSONArray("rule_resources").getJSONObject(0).getString("path");
             org.json.JSONArray rules = new org.json.JSONArray(asset(path));
             for (int i=0; i<rules.length(); i++) {
-                org.json.JSONObject condition = rules.getJSONObject(i).getJSONObject("condition");
+                org.json.JSONObject rule = rules.getJSONObject(i);
+                org.json.JSONObject condition = rule.getJSONObject("condition");
+                if (rule.getInt("id") == 3) {
+                    addDomains(allowedFrames, condition.getJSONArray("excludedRequestDomains"));
+                    continue;
+                }
                 if (condition.has("requestDomains")) addDomains(adHosts, condition.getJSONArray("requestDomains"));
                 if (condition.has("excludedRequestDomains")) {
                     addDomains(players, condition.getJSONArray("initiatorDomains"));
                     addDomains(allowedScripts, condition.getJSONArray("excludedRequestDomains"));
                 }
             }
+            if (allowedFrames.isEmpty() || players.isEmpty() || adHosts.isEmpty()) return false;
+            allowedFrames.add("www.youtube-nocookie.com");
             if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return false;
             org.json.JSONArray scripts = manifest.getJSONArray("content_scripts");
             boolean registered = false;
@@ -117,6 +125,7 @@ public final class Main extends Activity {
         s.setAllowContentAccess(false);
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         s.setJavaScriptCanOpenWindowsAutomatically(false);
+        s.setGeolocationEnabled(false);
         s.setSupportMultipleWindows(true);
         s.setMediaPlaybackRequiresUserGesture(false);
         boolean tv = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_TYPE_MASK) == Configuration.UI_MODE_TYPE_TELEVISION;
@@ -130,6 +139,11 @@ public final class Main extends Activity {
                 }
             }
             @Override public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
+                String dest = r.getRequestHeaders().get("Sec-Fetch-Dest");
+                if ((r.isForMainFrame() && !r.getUrl().toString().startsWith(HOME))
+                    || (("iframe".equals(dest) || "frame".equals(dest)) &&
+                        !matches(allowedFrames, r.getUrl().getHost())))
+                    return new WebResourceResponse("text/plain", "utf-8", new ByteArrayInputStream(new byte[0]));
                 String host = r.getUrl().getHost();
                 if (host != null) {
                     host = host.toLowerCase(java.util.Locale.ROOT);
@@ -142,7 +156,7 @@ public final class Main extends Activity {
             @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
                 Uri uri = r.getUrl();
                 if (!"https".equals(uri.getScheme())) return true;
-                if (!r.isForMainFrame()) return false;
+                if (!r.isForMainFrame()) return !matches(allowedFrames, uri.getHost());
                 if (uri.toString().startsWith(HOME)) return false;
                 if (r.hasGesture() && ("www.themoviedb.org".equals(uri.getHost()) || "www.youtube.com".equals(uri.getHost()))) {
                     try { startActivity(new Intent(Intent.ACTION_VIEW, uri)); } catch (Exception ignored) {}
@@ -159,6 +173,8 @@ public final class Main extends Activity {
             }
         });
         web.setWebChromeClient(new WebChromeClient() {
+            @Override public void onPermissionRequest(PermissionRequest request) { request.deny(); }
+            @Override public boolean onJsBeforeUnload(WebView v, String url, String msg, JsResult result) { result.confirm(); return true; }
             @Override public boolean onCreateWindow(WebView v, boolean dialog, boolean gesture, android.os.Message msg) { return false; }
             @Override public boolean onJsAlert(WebView v, String url, String text, JsResult result) { result.cancel(); return true; }
             @Override public boolean onJsConfirm(WebView v, String url, String text, JsResult result) { result.cancel(); return true; }
