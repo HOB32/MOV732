@@ -119,6 +119,101 @@ export async function api(url, key, token) {
     };
   }
   const keyword = { christian: "253695|348144|386831", true_story: "9672" };
+  if (method === "browse") {
+    const param = (name) => url.searchParams.get(name) || "";
+    const kind = param("kind") || "all";
+    const query = param("q").trim();
+    const page = Number(param("page") || "1");
+    const year = param("year"),
+      genre = param("genre"),
+      lang = param("lang");
+    const score = param("rating"),
+      sort = param("sort") || "popular";
+    const collection = param("collection");
+    const today = new Date().toISOString().slice(0, 10);
+    if (
+      !["movie", "tv", "all"].includes(kind) ||
+      query.length > 150 ||
+      !Number.isInteger(page) ||
+      page < 1 ||
+      page > 500 ||
+      (year &&
+        (!/^\d{4}$/.test(year) ||
+          +year < 1870 ||
+          +year > +today.slice(0, 4) + 3)) ||
+      (genre && !Object.hasOwn(genres, genre)) ||
+      (lang && !/^[a-z]{2}$/.test(lang)) ||
+      !["", "5", "6", "7", "8", "9"].includes(score) ||
+      !["popular", "rating", "recent", "oldest", "votes", "upcoming"].includes(
+        sort,
+      ) ||
+      (collection && !Object.hasOwn(keyword, collection)) ||
+      (query && (lang || genre || score || collection || sort !== "popular"))
+    )
+      return null;
+    const types = kind === "all" ? ["movie", "tv"] : [kind];
+    const groups = await Promise.all(
+      types.map(async (type) => {
+        const tv = type === "tv",
+          date = tv ? "first_air_date" : "primary_release_date";
+        const fields = { page };
+        if (year)
+          fields[tv ? "first_air_date_year" : "primary_release_year"] = year;
+        if (query) fields.query = query;
+        else {
+          const otherGenre = tv
+            ? { 28: 10759, 12: 10759, 878: 10765, 14: 10765, 10752: 10768 }
+            : {};
+          if (genre) fields.with_genres = otherGenre[genre] || genre;
+          if (collection) fields.with_keywords = keyword[collection];
+          if (lang) fields.with_original_language = lang;
+          if (score) fields["vote_average.gte"] = score;
+          if (tv) fields.include_null_first_air_dates = false;
+          fields.sort_by = {
+            popular: "popularity.desc",
+            rating: "vote_average.desc",
+            votes: "vote_count.desc",
+            recent: date + ".desc",
+            oldest: date + ".asc",
+            upcoming: date + ".asc",
+          }[sort];
+          if (sort === "upcoming")
+            fields[date + ".gte"] = new Date(Date.now() + 86400000)
+              .toISOString()
+              .slice(0, 10);
+          if (sort === "recent" || sort === "oldest")
+            fields[date + ".lte"] = today;
+          if (["rating", "recent", "oldest"].includes(sort) || score)
+            fields["vote_count.gte"] =
+              sort === "rating" ? 100 : sort === "oldest" ? 25 : 10;
+        }
+        const data = await get(
+          (query ? "search/" : "discover/") + type,
+          fields,
+        );
+        const items = clean(data.results || [], type).filter(
+          (t) => t.title && (!year || t.year === year),
+        );
+        return {
+          items,
+          pages: Math.min(500, Number(data.total_pages) || 0),
+          total: Number(data.total_results) || 0,
+        };
+      }),
+    );
+    // Each type advances one TMDB page. Alternate results in the combined view.
+    const items = [];
+    for (let i = 0; i < Math.max(...groups.map((g) => g.items.length)); i++)
+      for (const group of groups)
+        if (group.items[i]) items.push(group.items[i]);
+    if (sort === "rating") items.sort((a, b) => b.rating - a.rating);
+    return {
+      items,
+      page,
+      pages: Math.max(1, ...groups.map((g) => g.pages)),
+      total: groups.reduce((n, g) => n + g.total, 0),
+    };
+  }
   if (Object.hasOwn(keyword, method)) {
     const both = await Promise.all(
       ["movie", "tv"].map(async (type) =>
@@ -134,6 +229,24 @@ export async function api(url, key, token) {
       ),
     );
     return both.flatMap((items, i) => items.slice(0, i === 0 ? 20 : 10));
+  }
+  if (method === "weekly-list") {
+    const page = Number(url.searchParams.get("page") || 1);
+    const kind = url.searchParams.get("kind") || "all";
+    if (
+      !Number.isInteger(page) ||
+      page < 1 ||
+      page > 500 ||
+      !["movie", "tv", "all"].includes(kind)
+    )
+      return null;
+    const data = await get("trending/" + kind + "/week", { page });
+    return {
+      items: clean(data.results, kind === "all" ? undefined : kind),
+      page,
+      pages: Math.max(1, Math.min(500, data.total_pages || 0)),
+      total: data.total_results || 0,
+    };
   }
   if (method === "trending")
     return clean((await get("trending/all/week")).results);

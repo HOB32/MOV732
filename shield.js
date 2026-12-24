@@ -6,6 +6,7 @@ const https = require("node:https");
 const cache = path.join(__dirname, "node_modules", ".weemovies-easylist.txt");
 const network = require("./blocker/rules.json");
 const blockedHosts = new Set(network[0].condition.requestDomains);
+const scriptHosts = new Set(network[1].condition.excludedRequestDomains);
 const nestedHosts = new Set(network[2].condition.excludedRequestDomains);
 function listed(host, entries) {
   while (host) {
@@ -122,6 +123,8 @@ async function protect(context, page, origin, rules) {
       )
         return reject();
       const kind = request.resourceType();
+      if (!top && kind === "script" && !listed(url.hostname, scriptHosts))
+        return reject();
       const type =
         kind === "document"
           ? "sub_frame"

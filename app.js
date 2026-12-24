@@ -315,7 +315,7 @@ Object.assign(paths, shelfIcons, {
     "M3 6h3c5 0 7 12 12 12h3m-3-3 3 3-3 3M3 18h3q2 0 4-3m4-6q2-3 4-3h3m-3-3 3 3-3 3",
 });
 function strip() {
-  return `<div class="categoryBar"><button class="categoryShift" hidden aria-label="Previous categories">${icon("left", 18)}</button><div class="categories" aria-label="Browse categories"><button class="surprise" data-random>${icon("shuffle", 19)} Surprise me</button>${Object.keys(
+  return `<div class="categoryBar"><button class="categoryShift" hidden aria-label="Previous categories">${icon("left", 18)}</button><div class="categories" aria-label="Browse categories"><button data-page="Discover" aria-pressed="${page === "Discover"}"><svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 7h5m5 0h10M2 17h10m5 0h5"/><circle cx="9.5" cy="7" r="2.5"/><circle cx="14.5" cy="17" r="2.5"/></svg>Filters</button><button class="surprise" data-random>${icon("shuffle", 19)} Surprise me</button>${Object.keys(
     shelfIcons,
   )
     .map(
@@ -665,18 +665,122 @@ async function loadCharts() {
   if (page === "Home") homeRows();
   else if (rankedRow(page)) render(page);
 }
-async function openCategory(name) {
-  if (!["Christian", "True Story"].includes(name)) return;
-  const results = await api(name === "Christian" ? "christian" : "true_story");
-  if (results?.length) specials[name] = remember(results);
-  if (page === name && !modal.open) {
-    const grid = $(".grid");
-    if (grid && specials[name]) {
-      if (!grid.contains(document.activeElement) && !$(".inner select")?.value)
-        grid.innerHTML = cards(specials[name]);
-    } else render(name);
+const yearNow = new Date().getFullYear();
+const themes = [
+  ["New releases", { kind: "movie", sort: "recent" }],
+  ["Fresh on TV", { kind: "tv", sort: "recent" }],
+  ["Family night", { kind: "movie", genre: "10751", rating: "6" }],
+  ["Korean dramas", { kind: "tv", genre: "18", lang: "ko" }],
+  ["Anime", { kind: "tv", genre: "16", lang: "ja" }],
+  ["True crime", { kind: "movie", genre: "80", collection: "true_story" }],
+  ["Coming soon", { kind: "movie", sort: "upcoming" }],
+];
+let themeIndex = 0,
+  memoryYear = yearNow - 10,
+  memoryType = "movie",
+  shelfObserver;
+function interactiveRow(key) {
+  const era = key === "era";
+  const title = era ? "Back to" : "Discover";
+  const tabs = era ? ["Movies", "TV Shows"] : themes.map(([label]) => label);
+  const selected = era ? Number(memoryType === "tv") : themeIndex;
+  return `<section class="interactiveRow" data-shelf="${key}">
+    <div class="heading"><h2>${title}${era ? ` <select aria-label="Explore a year" class="memoryYear">${yearOptions(memoryYear, 1870, yearNow)}</select>` : ""}</h2>
+    <div class="rowTools"><button data-expand>View all ${icon("right", 15)}</button>
+    <button data-step="-1" aria-label="Previous ${title} titles">${icon("left", 16)}</button><button data-step="1" aria-label="Next ${title} titles">${icon("right", 16)}</button></div></div>
+    <div class="collectionTabs" role="group" aria-label="${era ? "Media type" : "Collections"}">
+    ${tabs.map((label, i) => `<button data-theme="${i}" aria-pressed="${selected === i}">${label}</button>`).join("")}
+    ${era ? `<button data-year-shuffle>${icon("shuffle", 16)} Random year</button>` : ""}</div>
+    <div class="rail ${era ? "landscape" : ""}" data-row="${key}" aria-live="polite"></div></section>`;
+}
+function bindHomeShelves() {
+  shelfObserver?.disconnect();
+  function activate(el) {
+    shelfObserver?.unobserve(el);
+    if (!el.isConnected || el.dataset.bound) return;
+    el.dataset.bound = "yes";
+    const era = el.dataset.shelf === "era";
+    const rail = el.querySelector(".rail");
+    const controls = el.querySelector(".collectionTabs");
+    const year = el.querySelector("select");
+    let request = 0;
+    function current() {
+      return era
+        ? { kind: memoryType, year: String(memoryYear) }
+        : themes[themeIndex][1];
+    }
+    async function refresh() {
+      const id = ++request;
+      rail.setAttribute("aria-busy", "true");
+      rail.innerHTML = '<span class="shelfMessage">Finding titles…</span>';
+      const data = await catalogPage(current());
+      if (!el.isConnected || id !== request) return;
+      const items = remember(data.items)
+        .filter((t) => t.poster)
+        .slice(0, 12);
+      rail.removeAttribute("aria-busy");
+      rail.innerHTML =
+        cards(items, era) ||
+        `<span class="shelfMessage">${data.offline ? "Offline · No saved titles here" : "No posters available"} <button data-refresh>Retry</button></span>`;
+      rail.scrollLeft = 0;
+    }
+    controls.onclick = (e) => {
+      const button = e.target.closest("button");
+      if (!button) return;
+      if (button.hasAttribute("data-year-shuffle")) {
+        const years = Array.from(
+          { length: yearNow - 1960 + 1 },
+          (_, i) => 1960 + i,
+        ).filter((y) => y !== memoryYear);
+        memoryYear = years[Math.floor(Math.random() * years.length)];
+        year.value = String(memoryYear);
+      } else {
+        if (button.getAttribute("aria-pressed") === "true") return;
+        if (era) memoryType = button.dataset.theme === "0" ? "movie" : "tv";
+        else themeIndex = Number(button.dataset.theme);
+        for (const b of controls.querySelectorAll("[data-theme]"))
+          b.setAttribute("aria-pressed", String(b === button));
+      }
+      refresh();
+    };
+    if (year)
+      year.onchange = () => {
+        memoryYear = Number(year.value);
+        refresh();
+      };
+    rail.onclick = (e) => {
+      if (e.target.closest("[data-refresh]")) refresh();
+    };
+    el.querySelector("[data-expand]").onclick = () => {
+      const f = current();
+      render(
+        f.collection === "true_story" ? "True Story" : mediaOptions[f.kind],
+        false,
+        { ...f },
+      );
+    };
+    refresh();
+  }
+  shelfObserver =
+    typeof IntersectionObserver === "function"
+      ? new IntersectionObserver(
+          (entries) => {
+            for (const entry of entries)
+              if (entry.isIntersecting) activate(entry.target);
+          },
+          { rootMargin: "550px 0px" },
+        )
+      : null;
+  for (const el of browse.querySelectorAll("[data-shelf]")) {
+    if (!shelfObserver) activate(el);
+    else {
+      shelfObserver.observe(el);
+      el.addEventListener("focusin", () => activate(el), { once: true });
+      el.addEventListener("pointerdown", () => activate(el), { once: true });
+    }
   }
 }
+
 function rowHeading(name) {
   if (rankedRow(name)) return weekTitle(name);
   return (
@@ -714,10 +818,16 @@ function homeRows() {
     names
       .map(
         (name) =>
+          (name === "Trending Now"
+            ? interactiveRow("discover")
+            : name === "TV Shows"
+              ? interactiveRow("era")
+              : "") +
           `<section><div class="heading"><h2>${rowHeading(name)}</h2><div class="rowTools"><button data-page="${name}">View all ${icon("right", 15)}</button><button data-step="-1" aria-label="Previous ${name}">${icon("left", 16)}</button><button data-step="1" aria-label="Next ${name}">${icon("right", 16)}</button></div></div><div data-row="${name}" class="rail ${rankedRow(name) ? "ranked" : name === recentPage ? "landscape" : ""}">${cards(rows[name].slice(0, 12), name === recentPage)}</div></section>`,
       )
       .join("");
   setupCategories(categoryOffset);
+  bindHomeShelves();
   for (const [name, left] of scrolls) {
     const r = browse.querySelector('[data-row="' + name + '"]');
     if (r) r.scrollLeft = left;
@@ -732,7 +842,8 @@ const pageIcons = ["house", "film", "monitor", "recent", "bookmark"];
 let homeScroll = 0,
   homeOffsets = [];
 const pages = ["Home", "Movies", "TV Shows", recentPage, "My List"];
-function render(next, restore = false) {
+function render(next, restore = false, initial = {}) {
+  shelfObserver?.disconnect();
   if (page === "Home" && next !== "Home") {
     homeScroll = scrollY;
     homeOffsets = Array.from(
@@ -761,22 +872,21 @@ function render(next, restore = false) {
         .forEach((el, i) => (el.scrollLeft = homeOffsets[i] || 0));
       return;
     }
-  } else if (page === "Search") {
-    browse.innerHTML = `<div class="query">${icon("search")}<input placeholder="Search movies and TV shows" aria-label="Search titles" type="search"><button data-return aria-label="Close search">${icon("close")}</button></div><div id="results"></div>`;
-    $(".query").insertAdjacentHTML(
-      "afterend",
-      '<div class="searchModes" role="group" aria-label="Filter results"><button data-kind="all" aria-pressed="true">All</button><button data-kind="movie" aria-pressed="false">Movies</button><button data-kind="tv" aria-pressed="false">TV Shows</button></div>',
-    );
-    $(".searchModes").onclick = (e) => {
-      const b = e.target.closest("button");
-      if (!b) return;
-      for (const item of $(".searchModes").children)
-        item.setAttribute("aria-pressed", String(item === b));
-      search();
-    };
-    $(".query input").oninput = search;
-    $(".query input").focus();
-    search();
+  } else if (
+    [
+      "Search",
+      "Movies",
+      "TV Shows",
+      "Top Rated",
+      "Discover",
+      "Trending Now",
+    ].includes(page) ||
+    Object.hasOwn(shelfIcons, page)
+  ) {
+    discover(page, {
+      ...(page === "Top Rated" ? { sort: "rating" } : {}),
+      ...initial,
+    });
   } else {
     const items = collections()[page] || [],
       genres = [...new Set(items.flatMap((t) => t.genres))].sort();
@@ -798,13 +908,6 @@ function render(next, restore = false) {
       else
         browse.querySelector("p").textContent =
           "Start watching or mark a title as watched to see it here.";
-    }
-    if (Object.hasOwn(shelfIcons, page)) {
-      browse.insertAdjacentHTML("afterbegin", strip());
-      setupCategories();
-      if (!items.length)
-        browse.querySelector(".heading").nextElementSibling.textContent =
-          "No titles available in this category yet.";
     }
     if (rankedRow(page)) {
       browse.querySelector("h2").innerHTML = weekTitle(page);
@@ -862,6 +965,8 @@ async function api(endpoint) {
       if (value) return value;
     }
   } catch {}
+  if (endpoint.startsWith("browse?") || endpoint.startsWith("weekly-list?"))
+    return null;
   try {
     const data = await backupData();
     if (endpoint.startsWith("weekly?"))
@@ -880,26 +985,355 @@ function remember(items) {
   for (let t of items) if (!titles.has(t.id)) titles.set(t.id, t);
   return items.map((t) => titles.get(t.id));
 }
-function search() {
-  clearTimeout(timer);
-  const v = ++version,
-    q = $(".query input").value.trim(),
-    items = [...titles.values()].filter((t) =>
-      t.title.toLowerCase().includes(q.toLowerCase()),
-    );
-  function results(a) {
-    const kind = $(".searchModes [aria-pressed=true]").dataset.kind;
-    if (kind !== "all") a = a.filter((t) => series(t) === (kind === "tv"));
-    $("#results").innerHTML =
-      `<h2>${q ? "Search results" : "Popular picks"}</h2><div class="grid">${cards(a)}</div>${q ? `<p>${a.length ? "Looking for another title?" : "No matching titles here."} <a target="_blank" rel="noopener" href="https://www.themoviedb.org/search?query=${encodeURIComponent(q)}">More results ↗</a></p>` : ""}`;
-  }
-  results(q ? items : collections()["Trending Now"]);
-  if (q)
-    timer = setTimeout(async () => {
-      let data = await api("search?q=" + encodeURIComponent(q));
-      if (v === version && data) results(unique([...remember(data), ...items]));
-    }, 300);
+// Server-side discovery keeps a single page of posters mounted.
+const genreIds = {
+  Action: 28,
+  Adventure: 12,
+  Animation: 16,
+  Comedy: 35,
+  Crime: 80,
+  Documentary: 99,
+  Drama: 18,
+  Family: 10751,
+  Fantasy: 14,
+  History: 36,
+  Horror: 27,
+  Music: 10402,
+  Mystery: 9648,
+  Romance: 10749,
+  "Sci-Fi": 878,
+  Thriller: 53,
+  "TV Movie": 10770,
+  War: 10752,
+  Western: 37,
+  Kids: 10762,
+  News: 10763,
+  Reality: 10764,
+  Soap: 10766,
+  Talk: 10767,
+};
+const lists = { Christian: "christian", "True Story": "true_story" };
+const mediaOptions = { all: "All", movie: "Movies", tv: "TV Shows" };
+const orderOptions = {
+  popular: "Most popular",
+  recent: "Newest first",
+  rating: "Top rated",
+  votes: "Most voted",
+  oldest: "Oldest first",
+  upcoming: "Coming soon",
+};
+const languageNames = new Intl.DisplayNames(["en"], { type: "language" });
+const languages = Object.fromEntries(
+  Object.keys(langCodes)
+    .map((k) => [k, languageNames.of(k)])
+    .sort((a, b) => a[1].localeCompare(b[1])),
+);
+function choices(entries, selected) {
+  return Object.entries(entries)
+    .map(
+      ([k, name]) =>
+        `<option value="${esc(k)}" ${String(selected) === k ? "selected" : ""}>${esc(name)}</option>`,
+    )
+    .join("");
 }
+function yearOptions(selected, first = 1870, last = yearNow + 3) {
+  let html = "";
+  for (let y = last; y >= first; y--)
+    html += `<option ${String(selected) === String(y) ? "selected" : ""}>${y}</option>`;
+  return html;
+}
+function availableGenres(kind) {
+  return Object.entries(genreIds)
+    .filter(([name, id]) =>
+      id >= 10762
+        ? kind === "tv"
+        : kind !== "tv" ||
+          ![12, 14, 36, 27, 10402, 10749, 53, 10770].includes(id),
+    )
+    .map(([name, id]) => [
+      String(id),
+      kind === "tv"
+        ? {
+            28: "Action & Adventure",
+            878: "Sci-Fi & Fantasy",
+            10752: "War & Politics",
+          }[id] || name
+        : name,
+    ]);
+}
+function genreOptions(kind, value) {
+  return (
+    '<option value="">All genres</option>' +
+    availableGenres(kind)
+      .map(([k, name]) => choices({ [k]: name }, value))
+      .join("")
+  );
+}
+function filterLocally(f) {
+  const genre = Object.keys(genreIds).find(
+    (k) => String(genreIds[k]) === f.genre,
+  );
+  const category = Object.keys(lists).find((k) => lists[k] === f.collection);
+  const source = category
+    ? specials[category] || []
+    : unique([...titles.values(), ...catalog]);
+  const items = source.filter(
+    (t) =>
+      (!f.kind || f.kind === "all" || series(t) === (f.kind === "tv")) &&
+      (!f.q || t.title.toLowerCase().includes(f.q.toLowerCase())) &&
+      (!f.year || String(t.year) === String(f.year)) &&
+      (!genre || matchesGenre(t, genre)) &&
+      (!f.lang || t.language === f.lang) &&
+      (!f.rating || t.rating >= Number(f.rating)) &&
+      (f.sort !== "upcoming" || Number(t.year) > yearNow),
+  );
+  if (f.sort === "rating") items.sort((a, b) => b.rating - a.rating);
+  if (["recent", "oldest"].includes(f.sort))
+    items.sort(
+      (a, b) =>
+        (f.sort === "recent" ? -1 : 1) * (Number(a.year) - Number(b.year)),
+    );
+  const pages = Math.max(1, Math.ceil(items.length / 20)),
+    p = Math.min(pages, f.page || 1);
+  return {
+    items: items.slice((p - 1) * 20, p * 20),
+    page: p,
+    pages,
+    total: items.length,
+    offline: true,
+  };
+}
+const pageCache = new Map();
+async function catalogPage(f) {
+  const params = new URLSearchParams();
+  for (const k of [
+    "kind",
+    "year",
+    "genre",
+    "rating",
+    "sort",
+    "lang",
+    "collection",
+    "q",
+    "page",
+  ])
+    if (f[k]) params.set(k, f[k]);
+  const key = f.weekly
+    ? "weekly-list?" + new URLSearchParams({ kind: f.kind, page: f.page })
+    : "browse?" + params;
+  const cached = pageCache.get(key);
+  if (cached && Date.now() < cached.until) return cached.request;
+  const request = api(key).then((data) => {
+    if (data && Array.isArray(data.items)) return data;
+    pageCache.delete(key);
+    return filterLocally(f);
+  });
+  if (pageCache.size >= 16) pageCache.delete(pageCache.keys().next().value);
+  pageCache.set(key, { request, until: Date.now() + 300000 });
+  return request;
+}
+function pageLinks(p, pages) {
+  if (pages <= 1) return "";
+  const near = [1, p - 1, p, p + 1, pages].filter((n) => n >= 1 && n <= pages);
+  const numbers = [...new Set(near)].sort((a, b) => a - b);
+  return `<div class="pageLinks" aria-label="Results pages">
+    <button data-pg="${p - 1}" ${p === 1 ? "disabled" : ""} aria-label="Previous page">${icon("left", 17)}</button>
+    ${numbers.map((n, i) => (i && n > numbers[i - 1] + 1 ? "<span>…</span>" : "") + `<button data-pg="${n}" ${n === p ? 'aria-current="page"' : ""}>${n}</button>`).join("")}
+    <button data-pg="${p + 1}" ${p === pages ? "disabled" : ""} aria-label="Next page">${icon("right", 17)}</button>
+  </div>`;
+}
+function discover(name, initial = {}) {
+  const searching = name === "Search",
+    weekly = name === "Trending Now";
+  const fixedKind =
+    name === "TV Shows" ? "tv" : name === "Movies" ? "movie" : "all";
+  const defaults = {
+    kind: fixedKind,
+    year: "",
+    lang: "",
+    rating: "",
+    genre: String(genreIds[name] || ""),
+    sort: name === "Top Rated" ? "rating" : "popular",
+    collection: Object.hasOwn(lists, name) ? lists[name] : "",
+  };
+  const state = { ...defaults, ...initial, weekly, page: 1 };
+  const tabs = () =>
+    Object.entries(mediaOptions)
+      .map(
+        ([k, label]) =>
+          `<button data-kind="${k}" aria-pressed="${k === state.kind}">${label}</button>`,
+      )
+      .join("");
+  const select = (key, label, options) =>
+    `<label>${label}<select aria-label="${label}" data-filter="${key}">${options}</select></label>`;
+  const types = Object.hasOwn(genreIds, name) || state.collection;
+  browse.innerHTML = `${types ? strip() : ""}
+  <div class="catalogPanel">
+  ${
+    searching
+      ? `<div class="query">${icon("search")}<input maxlength="150" placeholder="Search titles or a year" aria-label="Search titles" type="search"><button data-return aria-label="Close search">${icon("close")}</button></div>`
+      : `<div class="heading"><h2>${esc(name)}</h2><button id="lookup">${icon("search", 17)} Search titles</button></div>`
+  }
+  ${fixedKind === "all" ? `<div class="searchModes" role="group" aria-label="Title type">${tabs()}</div>` : ""}
+  <div class="filters ${searching ? "byTitle" : ""}" ${weekly ? "hidden" : ""}>
+  ${searching || Object.hasOwn(genreIds, name) ? "" : select("genre", "Genre", genreOptions(state.kind, state.genre))}
+  ${select("year", "Year", '<option value="">All years</option>' + yearOptions(state.year))}
+  ${
+    searching
+      ? ""
+      : select(
+          "lang",
+          "Original language",
+          choices({ "": "Any language", ...languages }, state.lang),
+        ) +
+        select(
+          "rating",
+          "Rating",
+          choices(
+            {
+              "": "Any rating",
+              5: "5+ stars",
+              6: "6+ stars",
+              7: "7+ stars",
+              8: "8+ stars",
+              9: "9+ stars",
+            },
+            state.rating,
+          ),
+        ) +
+        select("sort", "Sort by", choices(orderOptions, state.sort))
+  }
+  <button class="resetFilters" type="button">Reset</button></div></div>
+  <div id="results"></div>`;
+  if (types) setupCategories();
+  const results = $("#results"),
+    input = $(".query input");
+  const yearSelect = $("[data-filter=year]");
+  function read() {
+    const f = { ...state };
+    if (!input) return f;
+    let q = input.value.trim();
+    const match = q.match(/(?:^|\s)\(?(\d{4})\)?$/);
+    if (!f.year && match && +match[1] >= 1870 && +match[1] <= yearNow + 3) {
+      f.year = match[1];
+      q = q.slice(0, match.index).trim();
+    }
+    yearSelect.value = f.year;
+    f.q = q.replace(/^"(.+)"$/, "$1");
+    return f;
+  }
+  async function populate(f, seq, move) {
+    const data = await catalogPage(f);
+    if (seq !== version || !results.isConnected) return;
+    const items = remember(data.items);
+    state.page = data.page;
+    const total = Number(data.total) || 0;
+    const extra = data.offline
+      ? "Saved catalog · "
+      : data.pages === 500 && total > 10000
+        ? "First 500 pages · "
+        : "";
+    results.removeAttribute("aria-busy");
+    results.innerHTML = `<div class="resultLine"><span role="status">${extra}${total.toLocaleString()} ${total === 1 ? "title" : "titles"}${f.year ? " · " + esc(f.year) : ""}</span>
+      ${data.offline ? "<button data-again>Retry live</button>" : ""}
+      ${input && f.year && !state.year ? "<button data-literal>Search as a title</button>" : ""}
+      ${data.pages > 1 ? `<form class="jump">Page <input aria-label="Page number" type="number" inputmode="numeric" value="${data.page}" min="1" max="${data.pages}" required> of ${data.pages} <button aria-label="Go to page">Go</button></form>` : ""}</div>
+      ${items.length ? `<div class="grid">${cards(items)}</div>` : `<div class="noMatches"><h2>${data.offline ? "No saved matches" : "No matches"}</h2><p>${data.offline ? "Live results are unavailable. Try again or browse saved titles." : "Try a different year or remove a filter."}</p><button class="secondary" data-clear>Reset filters</button></div>`}
+      ${pageLinks(data.page, data.pages)}`;
+    const jump = results.querySelector(".jump");
+    if (jump)
+      jump.onsubmit = (e) => {
+        e.preventDefault();
+        changePage(jump.querySelector("input").valueAsNumber);
+      };
+    if (move) {
+      results.scrollIntoView({ block: "start", behavior: "instant" });
+      results.querySelector(".card")?.focus({ preventScroll: true });
+    }
+  }
+  function load(delay = 0, move = false) {
+    clearTimeout(timer);
+    const seq = ++version;
+    results.setAttribute("aria-busy", "true");
+    results.innerHTML =
+      '<div class="catalogLoading" role="status">Finding titles…</div>';
+    const f = read();
+    for (const el of browse.querySelectorAll("select[data-filter]"))
+      el.classList.toggle("filtered", !!el.value && el.value !== "popular");
+    if (delay) timer = setTimeout(() => populate(f, seq, move), delay);
+    else populate(f, seq, move);
+  }
+  function changePage(n) {
+    if (n === state.page || !Number.isInteger(n) || n < 1 || n > 500) return;
+    state.page = n;
+    load(0, true);
+  }
+  function sync() {
+    for (const b of browse.querySelectorAll("[data-kind]"))
+      b.setAttribute("aria-pressed", String(b.dataset.kind === state.kind));
+    for (const el of browse.querySelectorAll("[data-filter]")) {
+      const k = el.dataset.filter;
+      if (k === "genre") el.innerHTML = genreOptions(state.kind, state.genre);
+      el.value = state[k];
+      state[k] = el.value;
+    }
+    state.page = 1;
+    load();
+  }
+  $(".catalogPanel").onchange = (e) => {
+    if (!e.target.matches("[data-filter]")) return;
+    const value = e.target.value;
+    if (input && e.target === yearSelect && !state.year) {
+      const previous = read();
+      if (previous.year) input.value = previous.q;
+    }
+    state[e.target.dataset.filter] = value;
+    state.page = 1;
+    load();
+  };
+  function reset() {
+    Object.assign(state, defaults);
+    if (input) input.value = "";
+    sync();
+  }
+  $(".resetFilters").onclick = reset;
+  if ($(".searchModes"))
+    $(".searchModes").onclick = (e) => {
+      const b = e.target.closest("button[data-kind]");
+      if (!b) return;
+      state.kind = b.dataset.kind;
+      sync();
+    };
+  results.onclick = (e) => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    if (b.dataset.pg) changePage(Number(b.dataset.pg));
+    if (b.hasAttribute("data-again")) load();
+    if (b.hasAttribute("data-clear")) reset();
+    if (input && b.hasAttribute("data-literal")) {
+      input.value = '"' + input.value.trim() + '"';
+      state.page = 1;
+      load();
+    }
+  };
+  if (input) {
+    input.oninput = () => {
+      state.page = 1;
+      load(300);
+    };
+    input.onkeydown = (e) => {
+      if (e.key === "Enter") {
+        state.page = 1;
+        load();
+      }
+    };
+    input.focus();
+  } else
+    $("#lookup").onclick = () =>
+      render("Search", false, { kind: state.kind, year: state.year });
+  load();
+}
+
 function openDialog(html) {
   stopPlayer();
   modal.innerHTML =
@@ -1523,7 +1957,7 @@ async function trailer(t) {
   let video = t.full || t.video || (await api("video/" + path(t)))?.video;
   if (current !== modal.lastChild || !modal.open) return;
   openDialog(
-    `<div class="body"><h3>${esc(t.title)}</h3>${video && location.protocol !== "file:" ? `<iframe allowfullscreen allow="autoplay; encrypted-media" title="${t.full ? "Film" : "Trailer"}" src="https://www.youtube-nocookie.com/embed/${video}?autoplay=1"></iframe>` : ""}<div class="buttons">${external(video ? "https://www.youtube.com/watch?v=" + video : link, video ? "Play on YouTube" : "Find trailer on YouTube")}<button class="secondary" data-detail="${t.id}">Back to details</button></div></div>`,
+    `<div class="body"><h3>${esc(t.title)}</h3>${video && location.protocol !== "file:" ? `<iframe sandbox="allow-scripts allow-same-origin allow-presentation" allowfullscreen allow="autoplay; encrypted-media; camera 'none'; microphone 'none'; geolocation 'none'" title="${t.full ? "Film" : "Trailer"}" src="https://www.youtube-nocookie.com/embed/${video}?autoplay=1"></iframe>` : ""}<div class="buttons">${external(video ? "https://www.youtube.com/watch?v=" + video : link, video ? "Play on YouTube" : "Find trailer on YouTube")}<button class="secondary" data-detail="${t.id}">Back to details</button></div></div>`,
   );
 }
 function historyPanel() {
@@ -1665,7 +2099,6 @@ document.addEventListener("click", (e) => {
   if (d.page) {
     modal.close();
     render(d.page);
-    openCategory(d.page);
   }
   if ("close" in d) modal.close();
   if (d.slide !== undefined) {
@@ -2005,7 +2438,8 @@ function refreshLibrary() {
     ...(charts?.cinema || []),
   ])
     titles.set(t.id, t);
-  if (page === "Search") search();
+  pageCache.clear();
+  if (page === "Search") $(".query input")?.dispatchEvent(new Event("input"));
   else if (page === "Home") {
     feature();
     homeRows();
@@ -2370,15 +2804,12 @@ if (window.weeProtected) {
       otherTitles = remember(data.all);
       specials["Christian"] ||= remember(data.christian || []);
       specials["True Story"] ||= remember(data.true_story || []);
-      if (page === "Search") search();
-      else if (Object.hasOwn(shelfIcons, page) && page !== "Home") render(page);
     })
     .catch(() => {});
   api("trending").then((data) => {
     if (Array.isArray(data) && data.length) {
       live = remember(data);
       if (page === "Home") homeRows();
-      else if (page === "Search") search();
     }
   });
 }

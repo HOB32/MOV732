@@ -125,9 +125,14 @@ internal sealed class Desktop : Form {
             core.WebResourceRequested += (_, e) => {
                 if (!Uri.TryCreate(e.Request.Uri, UriKind.Absolute, out var uri) || uri.Scheme != "https") return;
                 bool block = ads.Any(d => Domain(uri.IdnHost, d));
-                if (!block && e.ResourceContext == CoreWebView2WebResourceContext.Script &&
-                    e.Request.Headers.Contains("Referer") && Uri.TryCreate(e.Request.Headers.GetHeader("Referer"), UriKind.Absolute, out var origin))
-                    block = players.Any(d => Domain(origin.IdnHost, d)) && !scripts.Any(d => Domain(uri.IdnHost, d));
+                if (!block && e.ResourceContext == CoreWebView2WebResourceContext.Script) {
+                    string referer = e.Request.Headers.Contains("Referer") ? e.Request.Headers.GetHeader("Referer") : "";
+                    bool restricted = Uri.TryCreate(referer, UriKind.Absolute, out var origin)
+                        ? players.Any(d => Domain(origin.IdnHost, d))
+                        : !e.Request.Uri.StartsWith(Home, StringComparison.Ordinal)
+                          && uri.IdnHost is not ("www.youtube-nocookie.com" or "www.youtube.com" or "s.ytimg.com");
+                    block = restricted && !scripts.Any(d => Domain(uri.IdnHost, d));
+                }
                 if (block) e.Response = environment.CreateWebResourceResponse(null, 403, "Blocked", "Cache-Control: no-store");
             };
             bool extension = await InstallShield(core.Profile, Path.GetDirectoryName(profile)!);

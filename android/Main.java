@@ -47,12 +47,15 @@ public final class Main extends Activity {
     }
     private boolean outsidePlayerScript(WebResourceRequest request, String host) {
         String ref = request.getRequestHeaders().get("Referer");
-        if (ref == null) return false;
-        String source = Uri.parse(ref).getHost();
-        if (!matches(players, source)) return false;
+        String source = ref == null ? null : Uri.parse(ref).getHost();
+        if (source != null && !matches(players, source)) return false;
         String path = request.getUrl().getPath();
-        if (!"script".equals(request.getRequestHeaders().get("Sec-Fetch-Dest")) &&
+        String dest = request.getRequestHeaders().get("Sec-Fetch-Dest");
+        if (!"script".equals(dest) && !"worker".equals(dest) && !"sharedworker".equals(dest) &&
                 (path == null || !(path.endsWith(".js") || path.endsWith(".mjs")))) return false;
+        if (source == null && (request.getUrl().toString().startsWith(HOME)
+                || "www.youtube-nocookie.com".equals(host) || "www.youtube.com".equals(host)
+                || "s.ytimg.com".equals(host))) return false;
         return !matches(allowedScripts, host);
     }
     private static void addDomains(java.util.Set<String> target, org.json.JSONArray domains)

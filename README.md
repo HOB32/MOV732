@@ -8,7 +8,7 @@ Install from your browser on Windows and Android phones. The web app runs in its
 
 Android phones and Android TV share one signed WebView APK. See android/README.md for building. Use Safari’s Add to Home Screen on iOS or install the web app in Chrome or Edge on desktop. Web use on other TV platforms requires a compatible browser. Poster badges show original language and first release year. Arrow keys support browsing. Lite mode disables motion, blur and unnecessary transitions on limited hardware.
 
-The gh-pages branch contains only the static site. Live requests use the Supabase catalog function, with a cached 156-title catalog and saved category lists available as fallback. TMDB credentials are kept in Supabase Vault and in the local server environment. Service worker caching covers the app shell and local art. Streaming, accounts and external artwork require internet access. Bump the shell cache version when publishing shell changes.
+The gh-pages branch contains only the static site. Live requests use the Supabase catalog function, with a cached 326-title discovery catalog and saved category lists available as fallback. TMDB credentials are kept in Supabase Vault and in the local server environment. Service worker caching covers the app shell and local art. Streaming, accounts and external artwork require internet access. Bump the shell cache version when publishing shell changes.
 
 ## Desktop server
 
@@ -20,7 +20,7 @@ For embedded players and optional live TMDB data, run `node server.js` in this f
 
 Create a file named `.env` beside server.js with a single line such as `TMDB_READ_TOKEN=your_token_here`. Use your API Read Access Token from https://www.themoviedb.org/settings/api or use TMDB_API_KEY with a v3 key. Restart the server. Keep this file private and out of shared archives.
 
-Live mode requests weekly trends, the first page of TMDB search results, trailers and watch providers. Without credentials or when TMDB is unavailable, the home page uses the saved snapshot when available. The 45 starter titles and featured picks are stored locally. My List and the selected region are saved per browser and origin.
+Live mode requests weekly trends, paginated TMDB search and discovery results, trailers and watch providers. Without credentials or when TMDB is unavailable, the home page uses the saved snapshot when available. The 45 starter titles and featured picks are stored locally. My List and the selected region are saved per browser and origin.
 
 Select a poster and choose Watch here for a movie or Choose episode for a series. Commercial titles require your own playable copy or access through an external provider. Search for a Blender short to play it via YouTube. Embedding depends on the video owner, network and region. Use Play on YouTube if embedding is blocked.
 
@@ -93,3 +93,13 @@ The hosted client calls the catalog Edge Function in backend/index.ts. It reads 
 ## Signing future Windows releases
 
 Use a publicly trusted code-signing certificate and the Windows SDK SignTool on the build machine. Keep private keys outside this project. Run `./windows/Publish-Signed.ps1 -Thumbprint <publisher-certificate-thumbprint>` in PowerShell with the publisher’s certificate installed in CurrentUser/My. Use `-Store LocalMachine` for a machine certificate. The script builds a new binary, signs it with SHA-256, timestamps it, checks the signature and then exports it. Use `-VerifyOnly` with the same thumbprint to validate the exported EXE. Do not label a release as signed before successful verification. Windows may still show a [SmartScreen reputation warning](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation).
+
+## Browsing and search
+
+Choose Filters on Home to combine discovery filters. Movies use release year and shows use first air year. When searching for a title, enter the year separately or append it to the title. Use quotation marks for numeric titles. The combined view fetches one page of each type and alternates them. Results are limited to [500 pages per TMDB query](https://developer.themoviedb.org/docs/errors). Top rated requires 100 votes and rating filters require at least 10. The saved catalog is a fallback, with a smaller selection and approximate sorting.
+
+The Discover and Back to rows fetch data as they approach the viewport. Each View all link opens the matching collection. The browser caches up to 16 recent catalog requests in memory for five minutes. Search queries stay out of the server-side results cache.
+
+## Shield 1.5
+
+Each supported player uses network and frame rules from blocker/rules.json. The browser extension and native script look for deceptive install dialogs, sponsored overlays and transparent outbound links that cover the player. Network filtering in standalone mobile browsers is limited. Video ads supplied as part of the actual stream are outside these filters.

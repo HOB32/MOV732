@@ -128,6 +128,36 @@ test("player guard removes repeated installation pitches and keeps playback erro
     await page.waitForLoadState("load");
     await new Promise((resolve) => setTimeout(resolve, 200));
     assert.ok(count() >= denied + 2);
+    const before = count();
+    await child.evaluate(() => {
+      const lure = document.createElement("a");
+      lure.style.cssText = "position:fixed; inset:0; opacity:0.01";
+      lure.id = "lure";
+      document.body.append(lure);
+      lure.href = "https://advertising.example/deal";
+      const delayed = document.createElement("aside");
+      delayed.textContent = "Update your security plugin to unlock this video";
+      document.body.append(delayed);
+      delayed.setAttribute("role", "alertdialog");
+      const ad = document.createElement("div");
+      document.body.append(ad);
+      ad.setAttribute("data-ad-placement", "click");
+      const script = document.createElement("script");
+      script.referrerPolicy = "no-referrer";
+      script.src = "https://unlisted.example/tracker.js";
+      document.body.append(script);
+      document.body.insertAdjacentHTML(
+        "beforeend",
+        '<a href="#subtitles" id="menu">Choose subtitles</a>',
+      );
+    });
+    await page.waitForTimeout(150);
+    assert.equal(count(), before + 1);
+    assert.equal(
+      await child.locator("#lure,aside,[data-ad-placement]").count(),
+      0,
+    );
+    assert.equal(await child.locator("#menu").innerText(), "Choose subtitles");
     assert.equal(await child.locator("video[controls]").count(), 1);
     assert.equal(
       await child.locator("#subtitles").textContent(),

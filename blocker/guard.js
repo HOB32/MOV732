@@ -71,6 +71,15 @@
     ".ad-container",
     ".ad-interstitial",
     ".popunder-overlay",
+    "[data-popunder-url]",
+    "[data-ad-placement]",
+    "[data-ad-wrapper]",
+    "[data-advertising-id]",
+    ".ad-splash",
+    ".ad-modal",
+    ".ad-backdrop",
+    ".popunder-trigger",
+    "a[rel~=sponsored]",
     "[data-popunder]",
     "[data-ad-format]",
     "[data-ad-zone]",
@@ -81,8 +90,14 @@
   ].join(",");
   const pitch =
     /ad\s*blocker\s*(?:unlimited|pro)|(?:install|download|add to (?:chrome|edge))[^.]{0,115}(?:unlock|continue (?:watching|playing)|play (?:this |the )?video|watch (?:this |the )?video)|(?:allow|enable) notifications to (?:play|watch|continue|unlock)|(?:install|download|update) (?:your |a |the )?(?:vpn|codec|browser extension|video player|flash player|hd player)\b|(?:click|tap|press) ["'“]?allow["'”]? to (?:continue|watch|play|verify)/i;
-  const isPitch = (text) =>
-    pitch.test(text.replace(/[\u200b-\u200f\ufeff]/g, "").replace(/\s+/g, " "));
+  const deceptivePrompt =
+    /(?:update|install|download|add)\b.{0,65}\b(?:extension|media player|video codec|vpn|ad ?blocker|security plugin)\b.{0,55}\b(?:required|continue|unlock|watch|play|now)\b|(?:allow|enable)\b.{0,28}\b(?:push|notifications?)\b.{0,40}\b(?:access|proceed|verify|resume|continue|watch)\b|(?:click|tap|press)\s+["“']?(?:ok|allow|accept)["”']?\s+to\s+(?:unlock|prove|confirm you|resume playback)/i;
+  function isPitch(text) {
+    const normalized = text
+      .replace(/[\u200b-\u200f\ufeff]/g, "")
+      .replace(/\s+/g, " ");
+    return pitch.test(normalized) || deceptivePrompt.test(normalized);
+  }
   const media =
     'video,audio,[role="region"],iframe:not([src*="doubleclick.net"])';
   const observeRoot = (root) =>
@@ -103,6 +118,14 @@
         "data-ad-format",
         "data-ad-zone",
         "data-advertisement",
+        "data-popunder-url",
+        "data-ad-placement",
+        "data-ad-wrapper",
+        "data-advertising-id",
+        "rel",
+        "href",
+        "src",
+        "target",
       ],
     });
   function removePitch(node) {
@@ -122,7 +145,12 @@
     }
     let layer;
     while (el && el !== document.body && el !== document.documentElement) {
-      if (el.matches("video,audio") || el.querySelector(media)) break;
+      if (
+        el.matches("video,audio") ||
+        el.querySelector(media) ||
+        el.shadowRoot?.querySelector(media)
+      )
+        break;
       if (
         el.matches("[role=dialog],dialog,[role=alertdialog]") ||
         ["fixed", "absolute"].includes(getComputedStyle(el).position)
@@ -142,9 +170,34 @@
     }
   }
   function removeAd(el) {
+    // Only discard an external click target if it covers the player and
+    // contains no visible label, media, controls or accessibility target.
+    if (
+      el.matches("a[href]:empty:not([aria-label],[title],[role])") &&
+      el.origin !== location.origin &&
+      el.isConnected
+    ) {
+      const style = getComputedStyle(el);
+      if (
+        (style.position === "absolute" || style.position === "fixed") &&
+        (style.backgroundImage === "none" || Number(style.opacity) < 0.1)
+      ) {
+        const box = el.getBoundingClientRect();
+        if (
+          box.width > innerWidth * 0.75 &&
+          box.height > innerHeight * 0.75 &&
+          box.left < innerWidth * 0.25 &&
+          box.top < innerHeight * 0.25
+        ) {
+          el.remove();
+          return true;
+        }
+      }
+    }
     if (
       el.matches(ads) &&
       !el.matches("html, body, video, audio") &&
+      !el.shadowRoot?.querySelector(media) &&
       !el.querySelector(media)
     ) {
       el.remove();
@@ -164,7 +217,8 @@
       removeAd(node)
     )
       return;
-    for (const ad of node.querySelectorAll(ads)) removeAd(ad);
+    for (const ad of node.querySelectorAll(ads + ",a[href]:empty"))
+      removeAd(ad);
     if (node.shadowRoot) observeRoot(node.shadowRoot);
     if (!node.childNodes.length) return;
     const text = (node.textContent || "").slice(0, 3000);
@@ -176,7 +230,7 @@
       const matches = [];
       while (walker.nextNode() && matches.length < 16)
         if (
-          /install|download|blocker|notification|unlock|allow|update/i.test(
+          /install|download|blocker|notification|unlock|allow|update|click|extension|accept/i.test(
             walker.currentNode.data,
           )
         )
@@ -185,12 +239,14 @@
     }
   }
   const observer = new MutationObserver((changes) => {
+    const seen = new Set();
     for (const c of changes) {
       if (c.type === "attributes") {
+        if (!c.target.isConnected || seen.has(c.target)) continue;
+        seen.add(c.target);
         if (
           !removeAd(c.target) &&
-          c.attributeName === "role" &&
-          c.target.matches("[role=dialog],[role=alertdialog]")
+          c.target.matches("[role=dialog],[role=alertdialog],dialog")
         )
           removePitch(c.target);
       } else if (c.type === "characterData") inspect(c.target);
@@ -198,6 +254,19 @@
     }
   });
   observeRoot(document);
+  // During document_start an iframe can have zero dimensions until layout.
+  // Recheck empty outbound links once the player is sized, including on rotation.
+  let resizeJob;
+  function recheckLinks() {
+    clearTimeout(resizeJob);
+    resizeJob = setTimeout(() => {
+      for (const link of document.querySelectorAll("a[href]:empty"))
+        removeAd(link);
+    }, 80);
+  }
+  window.addEventListener("load", recheckLinks, { once: true });
+  window.addEventListener("resize", recheckLinks, { passive: true });
+  if (document.readyState === "complete") recheckLinks();
   const attach = Element.prototype.attachShadow;
   Element.prototype.attachShadow = function (init) {
     const root = attach.call(this, init);

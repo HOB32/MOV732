@@ -11,7 +11,8 @@
         "multiembed.mov",
         "streamingnow.mov",
         "videasy.xyz",
-        "vaplayer.ru"
+        "vaplayer.ru",
+        "www.youtube-nocookie.com"
       ],
       "requestDomains": [
         "doubleclick.net",
@@ -60,7 +61,26 @@
         "antiadblocksystems.com",
         "d3cod80thn7qnd.cloudfront.net",
         "xtaztxiibmcgwv.com",
-        "qozkbwkxygxlrs.com"
+        "qozkbwkxygxlrs.com",
+        "8voyzzf4x84znnwl4bxp3tiuuw6t.cfd",
+        "g4m34qfnqz8qtqkyrmpcpokql.rest",
+        "adnxs-simple.com",
+        "adservice.google.com",
+        "ads.pubmatic.com",
+        "adsrvr.org",
+        "amazon-adsystem.com",
+        "ad-delivery.net",
+        "adsterra.net",
+        "adform.com",
+        "onclkds.com",
+        "popads.com",
+        "popunder.ru",
+        "popmyads.com",
+        "popcash.com",
+        "pushengage.com",
+        "richpush.co",
+        "trafficstars.com",
+        "zeropark.com"
       ],
       "resourceTypes": [
         "script",
