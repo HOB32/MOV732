@@ -1787,7 +1787,7 @@ nav .active:after {
   padding-top: 22px;
   font-size: 16px;
 }
-@media (min-width: 1050px) {
+@media (min-width: 1390px) {
   nav [data-page="Recently Watched"] span:after {
     content: "ly watched";
   }
@@ -2906,5 +2906,251 @@ dialog:has(.titleBody) > .close {
   .memoryYear {
     font-size: 15px;
     height: 34px;
+  }
+}
+
+/* Cast directory and acting credits */
+nav button {
+  white-space: nowrap;
+}
+@media (min-width: 821px) {
+  nav {
+    gap: clamp(12px, 1.65vw, 28px);
+  }
+}
+@media (min-width: 821px) and (max-width: 1100px) {
+  header {
+    gap: 2vw;
+  }
+  .brand {
+    font-size: 22px;
+  }
+  nav button {
+    font-size: 13px;
+  }
+  #install span {
+    display: none;
+  }
+}
+@media (max-width: 820px) {
+  nav {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    width: 100%;
+  }
+  nav button {
+    width: 100%;
+    font-size: clamp(9px, 2.8vw, 11px);
+  }
+}
+#actorScreen,
+.filmography,
+.actorCard {
+  scroll-margin-block: 94px;
+}
+.actorTitle,
+.actorToolbar,
+.creditFilters,
+.actorHero {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  justify-content: space-between;
+}
+.actorTitle h2,
+.actorHero h2 {
+  margin: 0;
+  letter-spacing: -0.045em;
+  line-height: 1.15;
+  font-size: clamp(32px, 3.6vw, 54px);
+  font-weight: 800;
+  overflow-wrap: anywhere;
+}
+#actorScreen .query {
+  width: min(100%, 390px);
+  margin: 0;
+  gap: 12px;
+  border-radius: 9px;
+  background: #19191d;
+  padding: 12px 16px;
+}
+#actorScreen input {
+  font-size: 16px;
+}
+#actorScreen select {
+  padding: 10px 14px;
+  border-radius: 8px;
+  font-size: 14px;
+  background-color: #1b1b20;
+}
+.actorToolbar,
+.creditCount {
+  margin: 22px 0 16px;
+  color: #b5b5bc;
+  font-size: 14px;
+}
+.actorToolbar select {
+  color: white;
+}
+.portraitGrid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 30px clamp(12px, 1.4vw, 24px);
+}
+.actorCard {
+  display: block;
+  text-align: left;
+  min-width: 0;
+  align-self: start;
+}
+.headshot {
+  position: relative;
+  display: grid;
+  place-items: center;
+  aspect-ratio: 4/5;
+  background: #222329;
+  border-radius: 10px;
+  overflow: hidden;
+  font-size: 30px;
+  font-weight: 800;
+  color: #aaaab3;
+}
+.headshot img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 24%;
+}
+.actorCard b {
+  display: block;
+  font-size: clamp(15px, 1.2vw, 19px);
+  letter-spacing: -0.02em;
+  margin-top: 10px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.actorCard small {
+  margin: 4px 0 0;
+  color: #adadb5;
+  font-size: 13px;
+}
+.actorCard:focus-visible {
+  outline-offset: 5px;
+  border-radius: 10px;
+}
+@media (prefers-reduced-motion: no-preference) and (hover: hover) {
+  html:not(.lite) .actorCard img {
+    transition: transform 0.28s ease;
+  }
+  html:not(.lite) .actorCard:hover img {
+    transform: scale(1.04);
+  }
+}
+.morePeople {
+  display: flex;
+  margin: 28px auto;
+}
+.actorHero {
+  isolation: isolate;
+  position: relative;
+  overflow: hidden;
+  justify-content: flex-start;
+  gap: clamp(16px, 2.4vw, 44px);
+  border-radius: 14px;
+  background: #18191c;
+  padding: clamp(18px, 2.5vw, 42px);
+}
+.actorHero .creditArt,
+.actorHero:before {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: 68%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 32%;
+  z-index: -2;
+}
+.actorHero:before {
+  content: "";
+  z-index: -1;
+  background: linear-gradient(90deg, #18191c, #18191cc7 27%, #18191c38 90%);
+}
+.actorHero .headshot {
+  flex: none;
+  width: clamp(100px, 10vw, 168px);
+  box-shadow: 0 6px 18px #0004;
+}
+.actorHero p {
+  color: #e0e0e6;
+  margin: 10px 0 0;
+}
+.creditFilters {
+  justify-content: flex-start;
+}
+.creditFilters .query {
+  flex: 1;
+}
+.creditCount {
+  margin-top: 18px;
+}
+@media (max-width: 1100px) {
+  .portraitGrid {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+}
+@media (max-width: 860px) {
+  .portraitGrid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+@media (max-width: 680px) {
+  .actorTitle {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  #actorScreen .query {
+    width: 100%;
+  }
+  .actorToolbar {
+    margin: 14px 0;
+  }
+  .portraitGrid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 22px 10px;
+  }
+  .actorHero .headshot {
+    width: 78px;
+  }
+  .actorHero h2 {
+    font-size: 25px;
+  }
+  .actorHero p {
+    font-size: 13px;
+  }
+  .actorHero:before {
+    background: linear-gradient(90deg, #18191c, #18191cbf);
+  }
+  .creditFilters {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .creditFilters .query {
+    grid-column: 1/-1;
+  }
+  .creditFilters select {
+    min-width: 0;
+  }
+  .catalogPanel .searchModes {
+    gap: clamp(12px, 5vw, 22px);
+  }
+}
+@media (max-width: 490px) {
+  .portraitGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 22px 14px;
   }
 }
