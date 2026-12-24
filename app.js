@@ -3165,10 +3165,6 @@ function profile() {
 }
 
 $("#profile").onclick = profile;
-$("#about").onclick = () =>
-  openDialog(
-    '<div class="body credits"><h2>About WeeMovies</h2><p>Discover movies and shows, save your favorites, and play selected films and episodes.</p><h3>Credits</h3><a href="https://www.themoviedb.org" target="_blank" rel="noopener"><img src="assets/tmdb.svg" width="98" alt="TMDB"></a><p>This product uses the TMDB API but is not endorsed or certified by TMDB.</p><p>Watch availability by JustWatch. Public domain selections from Internet Archive. Open films by Blender.</p></div>',
-  );
 $("#search").innerHTML = icon("search", 21) + "<span>Search</span><kbd>/</kbd>";
 $("#search").onclick = () => (page === "Search" ? weeBack() : render("Search"));
 let swipe;
@@ -4098,7 +4094,8 @@ function installPanel() {
       ${!android && !ios && !tv && !shieldReady() ? `<h3>Optional desktop extension</h3><p>For Chrome or Edge, <a href="${releaseBase}WeeMovies-Shield.zip">download the Shield extension</a>, unzip it, then load the unpacked folder from the extensions page in Developer mode.</p>` : ""}
       </details>`
     }
-    <label class="liteOption"><input id="lightMode" type="checkbox"> Reduce motion and visual effects</label></div>`);
+    <label class="liteOption"><input id="lightMode" type="checkbox"> Reduce motion and visual effects</label>
+    <small class="sources">This product uses the TMDB API but is not endorsed or certified by TMDB. Watch availability by JustWatch. Public domain selections from Internet Archive. Open films by Blender.</small></div>`);
   const button = $("#installNow");
   if (button) {
     button.onclick = installWebApp;
