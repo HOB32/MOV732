@@ -53,12 +53,13 @@ const actions = (t) =>
   `<div class="actions"><button class="primary" data-${playable(t) ? "play" : t.full ? "trailer" : "embed"}="${t.id}">${icon("play", 19)} ${playable(t) ? (series(t) ? "Play Series" : "Play Movie") : t.full ? "Play film" : series(t) ? "Watch series" : "Watch movie"}</button><button class="secondary" data-save="${t.id}">${listLabel(t)}</button></div>`;
 const features = catalog.slice(0, 5);
 function feature() {
-  const t = features[slide];
+  const t = features[slide],
+    upcoming = features[(slide + 1) % features.length];
   hero.innerHTML = `<img class="scene" alt="" src="${t.back}"><div class="shade"></div><div class="intro">
 ${slide === 0 ? `<h1 class="dune" aria-label="Dune Part Two"><svg viewBox="0 0 440 74" fill="none" stroke="currentColor" stroke-width="6"><path d="M3 4h31a33 33 0 0 1 0 66H3M126 4v33a33 33 0 0 0 66 0V4M249 70V37a33 33 0 0 1 66 0v33M438 4h-31a33 33 0 0 0 0 66h31"/><circle cx="413" cy="37" r="6" fill="currentColor" stroke="none"/></svg><span>PART TWO</span></h1>` : `<h1>${esc(t.title)}</h1>`}
 ${meta(t)}<p>${esc(t.summary)}</p><div class="buttons">${actions(t)}<button class="info round" data-detail="${t.id}" aria-label="More information and where to watch">${icon("info", 23)}</button></div></div>
 <div class="pager" aria-label="Featured titles">
- <div class="chapters"><span>0${slide + 1}</span>${features.map((x, i) => `<button class="dot ${slide === i ? "on" : ""}" data-slide="${i}" aria-label="${esc(x.title)}" aria-pressed="${slide === i}" title="${esc(x.title)}"></button>`).join("")}<span>05</span></div>
+ <button class="upcoming" data-slide="${(slide + 1) % features.length}" aria-label="Show next feature, ${esc(upcoming.title)}"><img alt="" src="${upcoming.back}"><span><small>Up next</small>${esc(upcoming.title)}</span>${icon("right", 18)}</button><div class="chapters"><span>0${slide + 1}</span>${features.map((x, i) => `<button class="dot ${slide === i ? "on" : ""}" data-slide="${i}" aria-label="${esc(x.title)}" aria-pressed="${slide === i}" title="${esc(x.title)}"></button>`).join("")}<span>05</span></div>
  <button class="round" aria-label="Previous feature" data-slide="${(slide + 4) % 5}">${icon("left", 18)}</button><button class="round" aria-label="Next feature" data-slide="${(slide + 1) % 5}">${icon("right", 18)}</button></div>`;
 }
 const langCodes = {
@@ -252,11 +253,11 @@ function badges(t) {
   const year = /^\d{4}$/.test(t.year) ? t.year : "TBA";
   return `<div class="badges" title="Original language and release year"><span aria-label="Original language ${lang}">${lang}</span><span aria-label="Release year ${year}">${year}</span></div>`;
 }
-function cards(items) {
+function cards(items, wide = false) {
   return items
     .map(
       (t) =>
-        `<button class="card" data-detail="${t.id}"><div class="poster">${badges(t)}${playable(t) ? "<em>▶ Watch free</em>" : ""}${t.poster ? `<img alt="" loading="lazy" decoding="async" src="${esc(t.poster)}">` : ""}${score(t)}${has(t) ? "<b>✓</b>" : ""}</div><span>${esc(t.title)}</span><small>${t.seenAt ? esc(new Date(t.seenAt).toLocaleDateString(undefined, { month: "short", day: "numeric" })) + (t.episode ? " · S" + esc(t.episode.replace(":", " E")) : "") + (t.seconds ? " · " + viewingTime(t.seconds) : "") : (series(t) ? "TV Show" : "Movie") + (t.genres?.length ? " · " + esc(t.genres[0]) : "")}</small></button>`,
+        `<button class="card" data-detail="${t.id}"><div class="poster">${badges(t)}${playable(t) ? "<em>▶ Watch free</em>" : ""}${t.poster ? `<img alt="" loading="lazy" decoding="async" src="${esc(wide && t.back ? t.back : t.poster)}">` : ""}${score(t)}${has(t) ? "<b>✓</b>" : ""}</div><span>${esc(t.title)}</span><small>${t.seenAt ? esc(new Date(t.seenAt).toLocaleDateString(undefined, { month: "short", day: "numeric" })) + (t.episode ? " · S" + esc(t.episode.replace(":", " E")) : "") + (t.seconds ? " · " + viewingTime(t.seconds) : "") : (series(t) ? "TV Show" : "Movie") + (t.genres?.length ? " · " + esc(t.genres[0]) : "")}</small></button>`,
     )
     .join("");
 }
@@ -314,15 +315,42 @@ Object.assign(paths, shelfIcons, {
     "M3 6h3c5 0 7 12 12 12h3m-3-3 3 3-3 3M3 18h3q2 0 4-3m4-6q2-3 4-3h3m-3-3 3 3-3 3",
 });
 function strip() {
-  return `<div class="categories" aria-label="Browse categories"><button class="surprise" data-random>${icon("shuffle", 19)} Surprise me</button>${Object.keys(
+  return `<div class="categoryBar"><button class="categoryShift" hidden aria-label="Previous categories">${icon("left", 18)}</button><div class="categories" aria-label="Browse categories"><button class="surprise" data-random>${icon("shuffle", 19)} Surprise me</button>${Object.keys(
     shelfIcons,
   )
     .map(
       (name) =>
         `<button data-page="${name}" aria-pressed="${page === name}">${icon(name, 18)}${name === "Home" ? "All" : name}</button>`,
     )
-    .join("")}</div>`;
+    .join(
+      "",
+    )}</div><button hidden class="categoryShift" aria-label="More categories">${icon("right", 18)}</button></div>`;
 }
+function setupCategories(left = 0) {
+  const bar = $(".categoryBar");
+  if (!bar) return;
+  const [prev, row, next] = bar.children;
+  const adjust = () => {
+    prev.hidden = row.scrollLeft < 2;
+    next.hidden = row.scrollWidth - row.clientWidth - row.scrollLeft < 2;
+  };
+  row.scrollLeft = left;
+  const selected = row.querySelector("[aria-pressed=true]");
+  if (selected && page !== "Home")
+    row.scrollLeft =
+      selected.offsetLeft - row.clientWidth / 2 + selected.clientWidth / 2;
+  row.onscroll = adjust;
+  for (const [index, b] of [prev, next].entries())
+    b.onclick = () =>
+      row.scrollBy({
+        left: (index ? 1 : -1) * row.clientWidth * 0.75,
+        behavior: document.documentElement.classList.contains("lite")
+          ? "instant"
+          : "smooth",
+      });
+  adjust();
+}
+window.addEventListener("resize", () => $(".categories")?.onscroll?.());
 function matchesGenre(t, name) {
   return t.genres.some(
     (g) =>
@@ -680,14 +708,16 @@ function homeRows() {
     el.dataset.row,
     el.scrollLeft,
   ]);
+  const categoryOffset = $(".categories")?.scrollLeft || 0;
   browse.innerHTML =
     strip() +
     names
       .map(
         (name) =>
-          `<section><div class="heading"><h2>${rowHeading(name)}</h2><div class="rowTools"><button data-page="${name}">View all ${icon("right", 15)}</button><button data-step="-1" aria-label="Previous ${name}">${icon("left", 16)}</button><button data-step="1" aria-label="Next ${name}">${icon("right", 16)}</button></div></div><div data-row="${name}" class="rail ${rankedRow(name) ? "ranked" : ""}">${cards(rows[name].slice(0, 12))}</div></section>`,
+          `<section><div class="heading"><h2>${rowHeading(name)}</h2><div class="rowTools"><button data-page="${name}">View all ${icon("right", 15)}</button><button data-step="-1" aria-label="Previous ${name}">${icon("left", 16)}</button><button data-step="1" aria-label="Next ${name}">${icon("right", 16)}</button></div></div><div data-row="${name}" class="rail ${rankedRow(name) ? "ranked" : name === recentPage ? "landscape" : ""}">${cards(rows[name].slice(0, 12), name === recentPage)}</div></section>`,
       )
       .join("");
+  setupCategories(categoryOffset);
   for (const [name, left] of scrolls) {
     const r = browse.querySelector('[data-row="' + name + '"]');
     if (r) r.scrollLeft = left;
@@ -733,6 +763,17 @@ function render(next, restore = false) {
     }
   } else if (page === "Search") {
     browse.innerHTML = `<div class="query">${icon("search")}<input placeholder="Search movies and TV shows" aria-label="Search titles" type="search"><button data-return aria-label="Close search">${icon("close")}</button></div><div id="results"></div>`;
+    $(".query").insertAdjacentHTML(
+      "afterend",
+      '<div class="searchModes" role="group" aria-label="Filter results"><button data-kind="all" aria-pressed="true">All</button><button data-kind="movie" aria-pressed="false">Movies</button><button data-kind="tv" aria-pressed="false">TV Shows</button></div>',
+    );
+    $(".searchModes").onclick = (e) => {
+      const b = e.target.closest("button");
+      if (!b) return;
+      for (const item of $(".searchModes").children)
+        item.setAttribute("aria-pressed", String(item === b));
+      search();
+    };
     $(".query input").oninput = search;
     $(".query input").focus();
     search();
@@ -760,6 +801,7 @@ function render(next, restore = false) {
     }
     if (Object.hasOwn(shelfIcons, page)) {
       browse.insertAdjacentHTML("afterbegin", strip());
+      setupCategories();
       if (!items.length)
         browse.querySelector(".heading").nextElementSibling.textContent =
           "No titles available in this category yet.";
@@ -787,7 +829,7 @@ function render(next, restore = false) {
           ),
         ));
   }
-  if (hero.hidden)
+  if (hero.hidden && page !== "Search")
     browse.insertAdjacentHTML(
       "afterbegin",
       '<button class="return" data-return>' +
@@ -846,6 +888,8 @@ function search() {
       t.title.toLowerCase().includes(q.toLowerCase()),
     );
   function results(a) {
+    const kind = $(".searchModes [aria-pressed=true]").dataset.kind;
+    if (kind !== "all") a = a.filter((t) => series(t) === (kind === "tv"));
     $("#results").innerHTML =
       `<h2>${q ? "Search results" : "Popular picks"}</h2><div class="grid">${cards(a)}</div>${q ? `<p>${a.length ? "Looking for another title?" : "No matching titles here."} <a target="_blank" rel="noopener" href="https://www.themoviedb.org/search?query=${encodeURIComponent(q)}">More results ↗</a></p>` : ""}`;
   }
@@ -861,14 +905,183 @@ function openDialog(html) {
   modal.innerHTML =
     `<button class="round close" aria-label="Close" data-close>${icon("close")}</button>` +
     html;
+  modal.classList.remove("theatre");
+  if (modal.querySelector(".cinema") && !window.weeProtected) {
+    const expand = document.createElement("button");
+    expand.className = "theatreToggle";
+    expand.setAttribute("aria-label", "Theatre mode");
+    expand.setAttribute("aria-pressed", "false");
+    expand.innerHTML =
+      '<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="5" width="20" height="14" rx="2"/></svg>';
+    expand.onclick = () => {
+      expand.setAttribute(
+        "aria-pressed",
+        String(modal.classList.toggle("theatre")),
+      );
+    };
+    modal.querySelector(".filmhead").append(expand);
+  }
   if (!modal.open) modal.showModal();
   modal.scrollTop = 0;
 }
 const external = (url, label) =>
   `<a target="_blank" rel="noopener" class="primary" href="${esc(url)}">${label} ↗</a>`;
+// Title panels share the same episode selection as playback.
+function episodeKey(t) {
+  return "vanta:last:" + t.id + ":episode";
+}
+function selectedEpisode(t) {
+  if (t.episodes) {
+    const track = t.episodes.find(
+      (x) => x.src === readPref("vanta:last:" + t.id),
+    );
+    return track ? track.season + ":" + track.episode : "";
+  }
+  const value = readPref(episodeKey(t));
+  return /^\d{1,5}:\d{1,5}$/.test(value) ? value : "";
+}
+async function showEpisodes(t, panel) {
+  panel.innerHTML = '<p role="status">Loading seasons…</p>';
+  const source = "show/" + t.id.slice(1);
+  const seasons = t.episodes
+    ? [...new Set(t.episodes.map((x) => x.season))].map((number) => ({
+        number,
+      }))
+    : await api(source);
+  if (!panel.isConnected) return;
+  if (!seasons?.length) {
+    panel.innerHTML =
+      "<p>Episode names are unavailable. Choose a season and episode in the player.</p>";
+    return;
+  }
+  const last = selectedEpisode(t);
+  panel.innerHTML = `<div class="seasonHead"><select aria-label="Choose season">${seasons.map(({ number }) => `<option value="${number}">Season ${number}</option>`).join("")}</select><span role="status"></span></div><div class="episodeRows"></div>`;
+  const select = panel.querySelector("select"),
+    status = panel.querySelector("span"),
+    rows = panel.querySelector(".episodeRows");
+  if (seasons.some((x) => x.number === Number(last.split(":")[0])))
+    select.value = last.split(":")[0];
+  let revision = 0;
+  async function update() {
+    const request = ++revision,
+      season = Number(select.value);
+    status.textContent = "Loading…";
+    rows.replaceChildren();
+    const items = t.episodes
+      ? t.episodes
+          .filter((x) => x.season === season)
+          .map((x) => ({ number: x.episode, name: x.name }))
+      : await api(source + "/" + season);
+    if (request !== revision || !panel.isConnected) return;
+    const episodes = items?.length
+      ? items
+      : Array.from(
+          { length: Math.min(5000, seasons[select.selectedIndex].count || 0) },
+          (_, i) => ({ number: i + 1 }),
+        );
+    status.textContent = episodes.length
+      ? episodes.length + " episode" + (episodes.length === 1 ? "" : "s")
+      : "Choose an episode in the player";
+    let offset = 0;
+    function more() {
+      rows.querySelector(".moreEpisodes")?.remove();
+      rows.insertAdjacentHTML(
+        "beforeend",
+        episodes
+          .slice(offset, offset + 30)
+          .map((ep) => {
+            const code = season + ":" + ep.number;
+            const active = code === last;
+            return `<button class="episodeRow" data-pick="${code}" ${active ? 'aria-current="true"' : ""}><span>${String(ep.number).padStart(2, "0")}</span><b>${esc(ep.name || "Episode " + ep.number)}${active ? "<small>Last selected</small>" : ""}</b>${icon("play", 15)}</button>`;
+          })
+          .join(""),
+      );
+      offset += 30;
+      if (offset < episodes.length) {
+        const button = document.createElement("button");
+        button.className = "moreEpisodes";
+        button.textContent = "Show more episodes";
+        button.onclick = more;
+        rows.append(button);
+      }
+    }
+    more();
+  }
+  rows.onclick = (event) => {
+    const code = event.target.closest("[data-pick]")?.dataset.pick;
+    if (!code) return;
+    if (t.episodes) {
+      const track = t.episodes.find((x) => x.season + ":" + x.episode === code);
+      writePref("vanta:last:" + t.id, track.src);
+    } else writePref(episodeKey(t), code);
+    modal.querySelector(".titleBody .actions .primary").click();
+  };
+  select.onchange = update;
+  update();
+}
+function titlePanels(t) {
+  const body = modal.querySelector(".titleBody");
+  const overview = body.querySelector(".overview");
+  const actions = body.querySelector(".actions");
+
+  const tabs = document.createElement("div");
+  tabs.className = "detailTabs";
+  const options = [
+    "Overview",
+    ...(series(t) ? ["Episodes"] : []),
+    "More like this",
+  ];
+  const panels = options.map((name, i) => {
+    const pane = i ? document.createElement("div") : overview;
+    pane.id = "titlePanel" + i;
+    pane.hidden = !!i;
+    body.append(pane);
+    return pane;
+  });
+  actions.after(tabs);
+  tabs.innerHTML = options
+    .map(
+      (label, i) =>
+        `<button aria-controls="titlePanel${i}" aria-pressed="${!i}">${label}</button>`,
+    )
+    .join("");
+  Array.from(tabs.children).forEach((tab, index) => {
+    tab.onclick = () => {
+      panels.forEach((panel, i) => {
+        panel.hidden = i !== index;
+        tabs.children[i].setAttribute("aria-pressed", String(i === index));
+      });
+      const panel = panels[index];
+      if (!panel.childElementCount) {
+        if (options[index] === "Episodes") showEpisodes(t, panel);
+        else {
+          const affinity = (x) =>
+            x.genres.filter((g) => t.genres.includes(g)).length * 3 +
+            Number(series(t) === series(x));
+          const matches = [...titles.values()]
+            .filter((x) => x.id !== t.id && x.poster && affinity(x) >= 3)
+            .sort((a, b) => affinity(b) - affinity(a) || b.rating - a.rating)
+            .slice(0, 6);
+          panel.innerHTML = matches.length
+            ? '<div class="grid similarGrid">' + cards(matches) + "</div>"
+            : "<p>No related titles available yet.</p>";
+        }
+      }
+      if (
+        tabs.getBoundingClientRect().bottom >
+        modal.getBoundingClientRect().bottom - 150
+      )
+        modal.scrollTop +=
+          tabs.getBoundingClientRect().top -
+          modal.getBoundingClientRect().top -
+          48;
+    };
+  });
+}
+
 function details(t) {
   openDialog(
-    `<div class="art" style="background-image:linear-gradient(transparent 32%,#141416),url('${t.back || t.poster}')"></div><div class="body titleBody"><h2>${esc(t.title)}</h2>${meta(t)}${actions(t)}<p>${esc(t.summary)}</p><h3>Where to watch · ${esc(region)}</h3><div id="services"></div>${external("https://www.themoviedb.org/" + path(t) + "/watch?locale=" + region, "See watch options")}<small>Availability by JustWatch. A subscription or rental may be required.</small></div>`,
+    `<div class="art" style="background-image:linear-gradient(transparent 32%,#141416),url('${t.back || t.poster}')"></div><div class="body titleBody"><h2>${esc(t.title)}</h2>${meta(t)}${actions(t)}<div class="overview"><p>${esc(t.summary)}</p><h3>Where to watch · ${esc(region)}</h3><div id="services"></div>${external("https://www.themoviedb.org/" + path(t) + "/watch?locale=" + region, "See watch options")}<small>Availability by JustWatch. A subscription or rental may be required.</small></div></div>`,
   );
   addFilePicker(t);
   const alternate = document.createElement("button");
@@ -880,13 +1093,14 @@ function details(t) {
     alternate.dataset.trailer = t.id;
     alternate.textContent = "Watch Trailer";
   }
+  alternate.insertAdjacentHTML("afterbegin", icon("film", 16));
   modal.querySelector(".local").prepend(alternate);
   const seenButton = document.createElement("button");
   seenButton.className = "files";
   const refreshSeen = () =>
-    (seenButton.textContent = watched().some((x) => x.id === t.id)
-      ? "✓ Watched"
-      : "Mark watched");
+    (seenButton.innerHTML = watched().some((x) => x.id === t.id)
+      ? icon("check", 16) + "Watched"
+      : icon("recent", 16) + "Mark watched");
   refreshSeen();
   seenButton.onclick = () => {
     recordView(
@@ -895,23 +1109,31 @@ function details(t) {
     );
     refreshSeen();
   };
-  modal.querySelector(".local").append(seenButton);
+  alternate.after(seenButton);
+  if (series(t) && selectedEpisode(t)) {
+    const [season, episode] = selectedEpisode(t).split(":");
+    modal.querySelector(".actions .primary").innerHTML =
+      icon("play", 18) + " Play S" + season + " E" + episode;
+  }
   if (playable(t)) {
     modal.querySelector("h3").textContent = series(t)
       ? "30 episodes · 2 seasons"
       : "Full movie";
-    modal.querySelector(".body > small").textContent =
+    modal.querySelector(".overview > small").textContent =
       "Public domain selection from Internet Archive.";
     modal.querySelector("a").remove();
+    titlePanels(t);
     return;
   }
   if (t.full) {
     modal.querySelector("h3").textContent = "Blender open film";
     modal.querySelector("a").remove();
-    modal.querySelector(".body > small").textContent =
+    modal.querySelector(".overview > small").textContent =
       "Watch the complete short film for free on YouTube.";
+    titlePanels(t);
     return;
   }
+  titlePanels(t);
   const services = $("#services");
   api("providers/" + path(t) + "?region=" + region).then((data) => {
     if (data)
@@ -1009,7 +1231,7 @@ function embedPlayer(t) {
     id = tv ? t.id.slice(1) : t.id;
   if (!/^[1-9]\d*$/.test(id)) return;
   const origin = "https://vidzee.site";
-  const pref = "vanta:last:" + t.id + ":episode";
+  const pref = episodeKey(t);
   const [initialSeason, initialEpisode] = (
     window.weeProtected?.last ||
     readPref(pref) ||
@@ -1281,7 +1503,7 @@ $("#about").onclick = () =>
   openDialog(
     '<div class="body credits"><h2>About WeeMovies</h2><p>Discover movies and shows, save your favorites, and play selected films and episodes.</p><h3>Credits</h3><a href="https://www.themoviedb.org" target="_blank" rel="noopener"><img src="assets/tmdb.svg" width="98" alt="TMDB"></a><p>This product uses the TMDB API but is not endorsed or certified by TMDB.</p><p>Watch availability by JustWatch. Public domain selections from Internet Archive. Open films by Blender.</p></div>',
   );
-$("#search").innerHTML = icon("search", 23);
+$("#search").innerHTML = icon("search", 21) + "<span>Search</span><kbd>/</kbd>";
 $("#search").onclick = () => (page === "Search" ? weeBack() : render("Search"));
 let swipe;
 hero.addEventListener(
@@ -1321,6 +1543,12 @@ document.addEventListener("keydown", (e) => {
   }
 });
 
+modal.addEventListener("cancel", (e) => {
+  if (modal.classList.contains("theatre")) {
+    e.preventDefault();
+    weeBack();
+  }
+});
 modal.onclose = () => {
   if (window.weeProtected) window.weeClose();
   stopPlayer();
@@ -1375,8 +1603,17 @@ document.addEventListener("click", (e) => {
   }
   if ("close" in d) modal.close();
   if (d.slide !== undefined) {
+    const control = b.classList.contains("dot")
+      ? ".dot.on"
+      : b.classList.contains("upcoming")
+        ? ".upcoming"
+        : b.matches(":last-child")
+          ? ".pager .round:last-child"
+          : ".pager .round";
     slide = +d.slide;
     feature();
+    if (e.detail === 0)
+      hero.querySelector(control)?.focus({ preventScroll: true });
   }
   if (d.detail) {
     if (window.weeProtected) modal.close();
@@ -1404,7 +1641,11 @@ document.addEventListener("click", (e) => {
     if (page === "My List") render(page);
     else
       document.querySelectorAll(".card").forEach((c) => {
-        if (c.dataset.detail === t.id) c.outerHTML = cards([t]);
+        if (c.dataset.detail === t.id) {
+          const box = c.querySelector(".poster");
+          box.querySelector("b")?.remove();
+          if (has(t)) box.insertAdjacentHTML("beforeend", "<b>✓</b>");
+        }
       });
   }
 });
@@ -1424,6 +1665,7 @@ function addFilePicker(t) {
   button.textContent = series(t)
     ? "Play my episode files"
     : "Play my video file";
+  button.insertAdjacentHTML("afterbegin", icon("monitor", 16));
   button.onclick = () => chooser.click();
   chooser.onchange = () => {
     if (!chooser.files.length) return;
@@ -1453,7 +1695,7 @@ function addFilePicker(t) {
       "beforeend",
       "<small>Select multiple files named S01E01, S01E02, etc. to group them by season.</small>",
     );
-  modal.querySelector(".titleBody > p").after(area);
+  modal.querySelector(".overview > p").after(area);
 }
 function playTitle(t, local) {
   const tracks = local || t.episodes || [{ src: t.stream }];
@@ -1947,6 +2189,10 @@ if (location.protocol === "https:" && "serviceWorker" in navigator)
     .catch(() => {});
 function weeBack() {
   if (modal.open) {
+    if (modal.classList.contains("theatre")) {
+      modal.querySelector(".theatreToggle").click();
+      return true;
+    }
     modal.close();
     return true;
   }
