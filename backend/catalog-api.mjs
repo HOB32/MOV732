@@ -32,6 +32,58 @@ const image = (file, size) =>
     ? "https://image.tmdb.org/t/p/" + size + file
     : "";
 const cache = new Map();
+// Keep only country codes for short-lived title availability checks. Provider
+// lists contain far more data than we need for a search results page.
+const markets = new Map();
+async function inRegion(items, region, get) {
+  const matches = [];
+  for (let i = 0; i < items.length; i += 4) {
+    const group = items.slice(i, i + 4);
+    const checks = await Promise.all(
+      group.map(async (item) => {
+        let record = markets.get(item.id);
+        if (!record || record.until < Date.now()) {
+          const path = item.id.startsWith("t")
+            ? "tv/" + item.id.slice(1)
+            : "movie/" + item.id;
+          const request = get(path + "/watch/providers").then(
+            (data) =>
+              new Set(
+                Object.entries(data.results || {})
+                  .filter(([, offers]) =>
+                    ["ads", "rent", "flatrate", "free", "buy"].some(
+                      (type) => offers[type]?.length,
+                    ),
+                  )
+                  .map(([country]) => country),
+              ),
+          );
+          record = { request, until: Date.now() + 3600000 };
+          if (markets.size >= 1000) markets.delete(markets.keys().next().value);
+          markets.set(item.id, record);
+          request.catch(() => markets.delete(item.id));
+        }
+        return (await record.request).has(region);
+      }),
+    );
+    matches.push(...group.filter((_, index) => checks[index]));
+  }
+  return matches;
+}
+function localFields(region, lang) {
+  return {
+    watch_region: region,
+    with_watch_monetization_types: "flatrate|free|ads|rent|buy",
+    ...(lang ? { with_original_language: lang } : {}),
+  };
+}
+function weeklyOrder(items, trends) {
+  const positions = new Map(clean(trends.results).map((t, i) => [t.id, i]));
+  return [...items].sort(
+    (a, b) =>
+      (positions.get(a.id) ?? Infinity) - (positions.get(b.id) ?? Infinity),
+  );
+}
 async function read(route, fields, key, token) {
   const params = new URLSearchParams({
     language: "en-US",
@@ -59,7 +111,7 @@ async function read(route, fields, key, token) {
       throw e;
     });
   if (cache.size >= 90) cache.delete(cache.keys().next().value);
-  if (!route.startsWith("search/"))
+  if (!route.startsWith("search/") && !route.endsWith("/watch/providers"))
     cache.set(index, { until: Date.now() + 3600000, promise });
   return promise;
 }
@@ -141,6 +193,13 @@ export async function api(url, key, token) {
   const region = /^[A-Z]{2}$/.test(url.searchParams.get("region"))
     ? url.searchParams.get("region")
     : "US";
+  const regional = url.searchParams.has("region");
+  const language = url.searchParams.get("lang") ?? "";
+  if (
+    (regional && !/^[A-Z]{2}$/.test(url.searchParams.get("region"))) ||
+    (language && !/^[a-z]{2}$/.test(language))
+  )
+    return null;
   if (method === "actors") {
     const query = (url.searchParams.get("q") || "").trim();
     const page = Number(url.searchParams.get("page") || "1");
@@ -176,6 +235,48 @@ export async function api(url, key, token) {
       return null;
     return { profile, items: actingCredits(data.combined_credits.cast) };
   }
+  if (method === "weekly" && url.searchParams.has("lang")) {
+    const discover = (type) =>
+      get("discover/" + type, {
+        page: 1,
+        ...localFields(region, language),
+        sort_by: "popularity.desc",
+      });
+    const [movies, shows, trends, cinemas] = await Promise.all([
+      discover("movie"),
+      discover("tv"),
+      get("trending/all/week", { page: 1 }),
+      Promise.all(
+        [1, 2].map((page) => get("movie/now_playing", { region, page })),
+      ),
+    ]);
+    const valid = (t) =>
+      t.poster && t.title && (!language || t.language === language);
+    const film = clean(movies.results, "movie").filter(valid);
+    const tv = clean(shows.results, "tv").filter(valid);
+    const now = clean(
+      cinemas.flatMap((data) => data.results),
+      "movie",
+    ).filter(valid);
+    const cinema = weeklyOrder(
+      [...new Map(now.map((t) => [t.id, t])).values()],
+      trends,
+    ).slice(0, 10);
+    const mixed = Array.from(
+      { length: Math.max(film.length, tv.length) },
+      (_, i) => [film[i], tv[i]],
+    )
+      .flat()
+      .filter(Boolean);
+    return {
+      region,
+      lang: language,
+      date: new Date().toISOString().slice(0, 10),
+      cinema,
+      tv: weeklyOrder(tv, trends).slice(0, 10),
+      items: weeklyOrder(mixed, trends),
+    };
+  }
   if (method === "weekly") {
     const [theaters, weekly, television] = await Promise.all([
       Promise.all(
@@ -205,7 +306,7 @@ export async function api(url, key, token) {
     };
   }
   const keyword = { christian: "253695|348144|386831", true_story: "9672" };
-  if (method === "browse") {
+  if (method === "browse" || (method === "weekly-list" && regional)) {
     const param = (name) => url.searchParams.get(name) || "";
     const kind = param("kind") || "all";
     const query = param("q").trim();
@@ -234,7 +335,12 @@ export async function api(url, key, token) {
         sort,
       ) ||
       (collection && !Object.hasOwn(keyword, collection)) ||
-      (query && (lang || genre || score || collection || sort !== "popular"))
+      (query &&
+        ((!regional && lang) ||
+          genre ||
+          score ||
+          collection ||
+          sort !== "popular"))
     )
       return null;
     const types = kind === "all" ? ["movie", "tv"] : [kind];
@@ -245,6 +351,20 @@ export async function api(url, key, token) {
         const fields = { page };
         if (year)
           fields[tv ? "first_air_date_year" : "primary_release_year"] = year;
+        if (regional) {
+          if (query) {
+            if (!tv) fields.region = region;
+          } else if (sort === "upcoming") {
+            if (tv) fields.with_origin_country = region;
+            else {
+              fields.region = region;
+              fields.with_release_type = "2|3|4|5|6";
+              fields["release_date.gte"] = new Date(Date.now() + 86400000)
+                .toISOString()
+                .slice(0, 10);
+            }
+          } else Object.assign(fields, localFields(region, lang));
+        }
         if (query) fields.query = query;
         else {
           const otherGenre = tv
@@ -278,7 +398,10 @@ export async function api(url, key, token) {
           fields,
         );
         const items = clean(data.results || [], type).filter(
-          (t) => t.title && (!year || t.year === year),
+          (t) =>
+            t.title &&
+            (!year || t.year === year) &&
+            (!regional || !lang || t.language === lang),
         );
         return {
           items,
@@ -292,6 +415,22 @@ export async function api(url, key, token) {
     for (let i = 0; i < Math.max(...groups.map((g) => g.items.length)); i++)
       for (const group of groups)
         if (group.items[i]) items.push(group.items[i]);
+    if (regional && query) {
+      // TMDB search does not have discovery's watch-region filter. Check actual
+      // offers for this page instead of presenting worldwide results as local.
+      const matches = await inRegion(items, region, get);
+      return {
+        items: matches,
+        page,
+        pages: Math.max(1, ...groups.map((g) => g.pages)),
+        total: matches.length,
+        pageTotal: true,
+      };
+    }
+    if (method === "weekly-list" && page === 1) {
+      const trending = await get("trending/all/week", { page });
+      items.splice(0, items.length, ...weeklyOrder(items, trending));
+    }
     if (sort === "rating") items.sort((a, b) => b.rating - a.rating);
     return {
       items,

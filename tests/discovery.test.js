@@ -84,21 +84,21 @@ test("Home shelves, year search and paginated filters work on mobile", async (t)
   await p.fill(".query input", "slow");
   await p.waitForTimeout(420);
   await p.fill(".query input", "Fast");
-  await wait("tv Fast 2017 1");
+  await wait("tv en Fast 2017 1");
   await p.waitForTimeout(640);
-  await wait("tv Fast 2017 1");
+  await wait("tv en Fast 2017 1");
   await p.click(".resetFilters");
   await p.fill(".query input", "Dune 2021");
-  await wait("all Dune 2021 1");
+  await wait("all en Dune 2021 1");
   assert.equal(await p.inputValue("[data-filter=year]"), "2021");
   await p.selectOption("[data-filter=year]", "1984");
-  await wait("all Dune 1984 1");
+  await wait("all en Dune 1984 1");
   assert.equal(await p.inputValue(".query input"), "Dune");
   await p.click("[data-return]");
   await p.locator(".memoryYear").scrollIntoViewIfNeeded();
   await p.selectOption(".memoryYear", "1988");
   await p.click('[data-shelf="era"] [data-expand]');
-  await wait("movie 1988 1");
+  await wait("movie en 1988 1");
   assert.ok(
     await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
   );

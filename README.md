@@ -100,6 +100,12 @@ Use a publicly trusted code-signing certificate and the Windows SDK SignTool on 
 
 ## Browsing and search
 
+In Account, choose a viewing region and original language. English is the default. Choose Any language to remove that filter. Guests keep their selections on this device. Signed-in users sync them with their library. Home, discovery and search use regional listings. My List, viewing history and acting credits stay complete.
+
+Discovery uses TMDB watch-provider coverage including subscription, free, ad-supported, rental and purchase offers. Search checks offers for each page, so some pages have fewer matches. Coming soon uses regional movie release dates and the country of origin for upcoming TV shows. Cinema listings are separate. The saved catalog is labeled when regional data is unavailable. These filters do not select an audio track or guarantee a stream.
+
+Selecting Watch here or an episode requests autoplay. Embedded providers and browser policies may still require pressing Play. The built-in video player tries muted playback if sound is blocked and offers a Turn sound on button.
+
 Choose Filters on Home to combine discovery filters. Movies use release year and shows use first air year. When searching for a title, enter the year separately or append it to the title. Use quotation marks for numeric titles. The combined view fetches one page of each type and alternates them. Results are limited to [500 pages per TMDB query](https://developer.themoviedb.org/docs/errors). Top rated requires 100 votes and rating filters require at least 10. The saved catalog is a fallback, with a smaller selection and approximate sorting.
 
 The Discover and Back to rows fetch data as they approach the viewport. Each View all link opens the matching collection. The browser caches up to 16 recent catalog requests in memory for five minutes. Search queries stay out of the server-side results cache.

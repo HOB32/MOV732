@@ -71,6 +71,7 @@ test("one sandboxed player follows server and episode selections", async (t) => 
     const frame = page.locator("#screen iframe");
     await page.waitForSelector('#screen iframe[src="' + url + '"]');
     assert.equal(await frame.count(), 1);
+    assert.match(await frame.getAttribute("allow"), /(^|; )autoplay;/);
     assert.equal(
       await frame.getAttribute("sandbox"),
       "allow-scripts allow-same-origin allow-presentation",
@@ -86,30 +87,37 @@ test("one sandboxed player follows server and episode selections", async (t) => 
     );
   }
   await page.evaluate(() => embedPlayer({ id: "522931", title: "Film" }));
-  await check("https://videasy.xyz/embed/movie/522931");
+  await check("https://videasy.xyz/embed/movie/522931?autoplay=true");
   await choose(1);
-  await check("https://multiembed.mov/?video_id=522931&tmdb=1");
+  await check("https://multiembed.mov/?video_id=522931&tmdb=1&autoplay=1");
   await choose(2);
-  await check("https://videasy.xyz/embed/movie/522931");
+  await check("https://videasy.xyz/embed/movie/522931?autoplay=true");
   await page.click("dialog .close");
   await page.evaluate(() => embedPlayer({ id: "t114472", title: "Series" }));
-  await check("https://videasy.xyz/embed/tv/114472/1/1");
+  await check("https://videasy.xyz/embed/tv/114472/1/1?autoplay=true");
+  await page.waitForSelector("#episode:enabled");
   await page.selectOption("#episode", "2");
   await choose(1);
-  await check("https://multiembed.mov/?video_id=114472&tmdb=1&s=1&e=2");
+  await check(
+    "https://multiembed.mov/?video_id=114472&tmdb=1&s=1&e=2&autoplay=1",
+  );
   await choose(2);
-  await check("https://videasy.xyz/embed/tv/114472/1/2");
+  await check("https://videasy.xyz/embed/tv/114472/1/2?autoplay=true");
   await page.click("#next");
-  await check("https://videasy.xyz/embed/tv/114472/2/1");
+  await check("https://videasy.xyz/embed/tv/114472/2/1?autoplay=true");
   await page.click("#shieldStop");
   await choose(1);
   assert.equal(await page.locator("#screen iframe").count(), 0);
   await page.click("#resumePlayer");
-  await check("https://multiembed.mov/?video_id=114472&tmdb=1&s=2&e=1");
+  await check(
+    "https://multiembed.mov/?video_id=114472&tmdb=1&s=2&e=1&autoplay=1",
+  );
   await page.click("#retry");
-  await check("https://multiembed.mov/?video_id=114472&tmdb=1&s=2&e=1");
+  await check(
+    "https://multiembed.mov/?video_id=114472&tmdb=1&s=2&e=1&autoplay=1",
+  );
   await choose(2);
-  await check("https://videasy.xyz/embed/tv/114472/2/1");
+  await check("https://videasy.xyz/embed/tv/114472/2/1?autoplay=true");
   await page.click("dialog .close");
   for (const platform of ["android", "tv", "windows"]) {
     await page.evaluate((platform) => {
@@ -119,11 +127,11 @@ test("one sandboxed player follows server and episode selections", async (t) => 
     const frame = page.locator("#screen iframe");
     assert.equal(
       await frame.getAttribute("src"),
-      "https://player.vidzee.wtf/embed/movie/522931",
+      "https://player.vidzee.wtf/embed/movie/522931?autoplay=true",
     );
     assert.equal(await frame.getAttribute("sandbox"), null);
     await choose(2);
-    await check("https://videasy.xyz/embed/movie/522931");
+    await check("https://videasy.xyz/embed/movie/522931?autoplay=true");
     await page.click("dialog .close");
   }
   await page.evaluate(() => {
@@ -131,16 +139,16 @@ test("one sandboxed player follows server and episode selections", async (t) => 
     embedPlayer({ id: "522931", title: "Film" });
   });
   assert.equal(await page.locator("[data-server='0']").count(), 0);
-  await check("https://videasy.xyz/embed/movie/522931");
+  await check("https://videasy.xyz/embed/movie/522931?autoplay=true");
   const urls = await page.evaluate(() => [
     playerURL(playbackServers[1], "movie/522931", "tt8385148").href,
     playerURL(playbackServers[1], "tv/114472/1/2", "tt13157618").href,
     playerURL(playbackServers[1], "movie/522931", "tt1234567&tmdb=1").href,
   ]);
   assert.deepEqual(urls, [
-    "https://multiembed.mov/?video_id=tt8385148",
-    "https://multiembed.mov/?video_id=tt13157618&s=1&e=2",
-    "https://multiembed.mov/?video_id=522931&tmdb=1",
+    "https://multiembed.mov/?video_id=tt8385148&autoplay=1",
+    "https://multiembed.mov/?video_id=tt13157618&s=1&e=2&autoplay=1",
+    "https://multiembed.mov/?video_id=522931&tmdb=1&autoplay=1",
   ]);
   assert.deepEqual(errors, []);
 });
