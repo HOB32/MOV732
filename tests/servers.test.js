@@ -121,6 +121,7 @@ test("one sandboxed player follows server and episode selections", async (t) => 
   await page.click("dialog .close");
   for (const platform of ["android", "tv", "windows"]) {
     await page.evaluate((platform) => {
+      localWrite("playback",null); // Each native install starts with a fresh profile.
       window.weeClient = { platform, filtered: true, framePolicy: 2 };
       embedPlayer({ id: "522931", title: "Film" });
     }, platform);

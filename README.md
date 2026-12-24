@@ -36,9 +36,23 @@ Free films from Blender include [Big Buck Bunny](https://www.youtube.com/watch?v
 
 
 
+## Playback settings
+
+Open Playback settings in Account or below the player. Preferences belong to the selected profile. Signed-in profiles sync them through the library. Guests keep them on the current device.
+
+- Choose a playback speed from 0.5× to 2×, a subtitle language, text size and style. The built-in player can load a local WebVTT file up to 5 MB. The file stays on your device. An available subtitle track is required. Custom captions drawn by a provider may ignore styling.
+- Use Picture-in-picture when supported by your device, browser and player. Some browsers require a second click inside the video.
+- Skip intro and Skip recap appear during a known segment when the player supports timing and seeking. The catalogue looks up the series IMDb ID and sends it with season and episode numbers to [IntroDB](https://api.introdb.app/). It sends no account details, file names or viewing progress. Community timings can be missing or differ between cuts.
+- Up next shows the following episode and any available artwork and synopsis. Binge mode is on by default. An end event starts an eight-second countdown. Cancel stops it and Play now advances immediately. Disable binge mode for manual playback. The timer waits while the tab is hidden.
+- The inactivity check defaults to 90 minutes. Choose 30, 60, 90 or 120 minutes, or switch it off. Continue watching resumes a connected player. External frames without pause controls are unloaded and reopened and may restart from the beginning.
+- Choosing a server saves that preference. Switch servers on failure tries each available server once on a reported failure or if the frame has not loaded after 18 seconds. You can disable this. Errors displayed solely inside a third-party page may need a manual switch. Automatic retries keep your preference intact.
+
+External players vary in the controls and events they expose. Updated Shield clients can control compatible HTML video elements in supported frames. Install the latest app or update the optional desktop extension to get those controls. Without a connection to the video, options are saved for compatible players.
+
+
 ## Full playback
 
-Open a title marked Watch free and select Play Movie or Play Series. The HTML video player supports seeking, fullscreen, volume and resume. Bonanza includes season 1 episodes 19–32 and season 2 episodes 2–17. Use the season and episode menus or Next episode. The next available episode starts automatically when the current one ends. Playback position is stored locally.
+Open a title marked Watch free and select Play Movie or Play Series. The HTML video player supports seeking, fullscreen, volume and resume. Bonanza includes season 1 episodes 19–32 and season 2 episodes 2–17. Use the season and episode menus or Next episode. With binge mode enabled, the next available episode starts after the countdown. Playback position is stored locally.
 
 The following streams are hosted by Internet Archive and marked public domain there. Availability depends on the host and your connection.
 
@@ -63,14 +77,14 @@ Watch here and episode selection load one player at a time. In supported Android
 
 Choose a provider under the video. MultiEmbed uses IMDb IDs when present and TMDB IDs otherwise. It may redirect within the frame to streamingnow.mov. Videasy uses the path form for TV episodes. Only the chosen server loads. Switching servers restarts the same title and episode, and the time position may change. Stop player keeps the frame unloaded until restarted.
 
-TMDB supplies the season and episode menus. If unavailable, enter positive season and episode numbers manually. WeeMovies remembers the last selected episode. The player accepts play, pause and ended events only from the active Vidzee frame at https://player.vidzee.wtf. An ended event advances to the next listed episode when available. Exact resume timestamps depend on the provider. Provider availability may vary. Use Details for other viewing options.
+TMDB supplies the season and episode menus. If unavailable, enter positive season and episode numbers manually. WeeMovies remembers the last selected episode. WeeMovies checks the message origin and active frame before accepting playback events. Exact resume timestamps depend on the provider. Provider availability may vary. Use Details for other viewing options.
 
 ## Local protected window
 
 On localhost the player opens in a temporary Chrome or Edge session. The player uses the Ghostery network filter engine with EasyList and a targeted filter for misleading extension prompts. The first run needs network access to fetch the list. Rules are cached in node_modules and refreshed daily. Close the parent dialog to stop the window. Do not install software requested by a third-party player.
 ## WeeMovies Shield
 
-Android and TV 1.4 package the complete Shield bundle and AndroidX WebKit 1.12.1. On launch the WebView adapter reads the extension manifest, applies the network rules in the app and registers the player script. This keeps filtering inside WeeMovies. Update Android System WebView for document-start support. The app blocks known advertising hosts, new windows, downloads and scripted dialogs even when document-start is unavailable.
+Android and TV apps package the complete Shield bundle and AndroidX WebKit 1.12.1. On launch the WebView adapter reads the extension manifest, applies the network rules in the app and registers the player script. This keeps filtering inside WeeMovies. Update Android System WebView for document-start support. The app blocks known advertising hosts, new windows, downloads and scripted dialogs even when document-start is unavailable.
 
 The optional portable Windows build requires x64 Windows 10 or 11 and Microsoft Edge WebView2 Runtime. The current EXE is unsigned. On first launch, WeeMovies installs its bundled Manifest V3 Shield extension into the dedicated WebView2 profile under LocalAppData/WeeMovies. Subsequent launches reuse that registration. If the extension cannot be loaded, the built-in player guard handles filtering. This process leaves the default browser alone. Build with .NET 10 SDK using `dotnet publish windows/WeeMovies.csproj -c Release` on Windows. The Android and Windows builds load local rules and send no filtering logs. They communicate protection status to the WeeMovies page without modifying the browser user agent. Providers still receive normal requests, including your IP address, and may observe that some resources did not load.
 

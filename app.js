@@ -460,7 +460,7 @@ function recordView(t, remove = false, delta = 0) {
     const entry = {
       id: t.id,
       title: t.title.slice(0, 180),
-      genres: t.genres.slice(0, 6),
+      genres: (t.genres || []).slice(0, 6),
       year: t.year,
       language: t.language,
       poster: t.poster,
@@ -1092,6 +1092,7 @@ async function api(endpoint) {
     }
   } catch {}
   if (
+    endpoint.startsWith("segments/") ||
     /^actors?[/?]/.test(endpoint) ||
     endpoint.startsWith("browse?") ||
     endpoint.startsWith("weekly-list?")
@@ -2307,6 +2308,397 @@ function quickPlay(t) {
     playSelected(t, v?.episode || selectedEpisode(t) || "1:1");
   else startEmbed(t);
 }
+
+// Playback preferences are stored as one validated value per profile.
+const rates = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
+function cleanPlayback(value) {
+  const p = value || {};
+  return {
+    rate: rates.includes(p.rate) ? p.rate : 1,
+    language:
+      p.language === "off" || validLanguage(p.language) ? p.language : "",
+    size: ["small", "medium", "large"].includes(p.size) ? p.size : "medium",
+    style: ["standard", "contrast", "yellow"].includes(p.style)
+      ? p.style
+      : "standard",
+    binge: p.binge !== false,
+    fallback: p.fallback !== false,
+    server: ["0", "1", "2"].includes(p.server) ? p.server : "",
+    idle: [0, 30, 60, 90, 120].includes(p.idle) ? p.idle : 90,
+  };
+}
+function playbackPrefs() {
+  try {
+    return cleanPlayback(JSON.parse(readPref("playback") || "{}"));
+  } catch {
+    return cleanPlayback();
+  }
+}
+function savePlayback(options) {
+  const value = cleanPlayback(options);
+  localWrite("playback", JSON.stringify(value));
+  if (user && !window.weeProtected) sendChanges({ playback: value });
+  return value;
+}
+function nativePlayback() {
+  return (
+    window.weeClient?.framePolicy === 2 &&
+    window.weeClient.filtered === true &&
+    ["android", "tv", "windows"].includes(window.weeClient.platform) &&
+    location.origin === "https://hob32.github.io" &&
+    location.pathname.startsWith("/MOV732/")
+  );
+}
+function playerPreferences(container, embedded = true, onChange) {
+  const prefs = playbackPrefs();
+  const field = (label, key, items) =>
+    `<label>${label}<select data-pref="${key}">${choices(items, String(prefs[key]))}</select></label>`;
+  const toggle = (label, key) =>
+    `<label class="toggle"><input type="checkbox" data-pref="${key}" ${prefs[key] ? "checked" : ""}>${label}</label>`;
+  const options = document.createElement("details");
+  options.className = "playbackSettings";
+  const serverOptions = playbackServers
+    .map((s, i) => [i, s.name])
+    .filter(([i]) => i !== 0 || nativePlayback());
+  options.innerHTML = `<summary>Playback settings ${icon("down", 16)}</summary>
+ <div class="prefGrid">
+ ${field("Playback speed", "rate", {})}
+ ${field("Still watching check", "idle", { 0: "Off", 30: "30 minutes", 60: "1 hour", 90: "90 minutes", 120: "2 hours" })}
+ ${field("Subtitles", "language", { "": "Player default", off: "Off", ...languages })}
+ ${field("Text size", "size", { small: "Small", medium: "Medium", large: "Large" })}
+ ${field("Subtitle style", "style", { standard: "White · shadow", contrast: "White on black", yellow: "Yellow on black" })}
+ ${embedded ? `<label>Preferred server<select data-pref="server"><option value="">Automatic</option>${serverOptions.map(([i, name]) => `<option value="${i}" ${prefs.server === String(i) ? "selected" : ""}>${name}</option>`).join("")}</select></label>` : ""}
+ </div>
+ <div class="prefToggles">${toggle("Binge mode · Play next episode", "binge")}${embedded ? toggle("Switch servers on failure", "fallback") : ""}</div>
+ <small class="prefHint">${embedded ? "Speed, subtitles, skipping and picture-in-picture depend on player support." : "Choose an available caption track or load a WebVTT file."} Skip timings by IntroDB.</small>`;
+  const speed = options.querySelector('[data-pref="rate"]');
+  speed.innerHTML = rates
+    .map(
+      (n) =>
+        `<option value="${n}" ${prefs.rate === n ? "selected" : ""}>${n === 1 ? "Normal" : n + "×"}</option>`,
+    )
+    .join("");
+  options.onchange = (e) => {
+    const key = e.target.dataset.pref;
+    if (!key) return;
+    const val =
+      e.target.type === "checkbox"
+        ? e.target.checked
+        : ["rate", "idle"].includes(key)
+          ? Number(e.target.value)
+          : e.target.value;
+    const updated = savePlayback({ ...playbackPrefs(), [key]: val });
+    onChange?.(key, updated);
+  };
+  container.append(options);
+  return options;
+}
+const trackDefaults = new WeakMap();
+function captionPrefs(video, prefs) {
+  video.playbackRate = prefs.rate;
+  const tracks = Array.from(video.textTracks || []).filter((x) =>
+    ["captions", "subtitles"].includes(x.kind),
+  );
+  const match = tracks.find(
+    (x) => x.language?.toLowerCase().split("-")[0] === prefs.language,
+  );
+  for (const track of tracks) {
+    if (!prefs.language) {
+      if (trackDefaults.has(track)) {
+        track.mode = trackDefaults.get(track);
+        trackDefaults.delete(track);
+      }
+    } else if (match || prefs.language === "off") {
+      if (!trackDefaults.has(track)) trackDefaults.set(track, track.mode);
+      track.mode = match === track ? "showing" : "disabled";
+    }
+  }
+  video.dataset.cueSize = prefs.size;
+  video.dataset.cueStyle = prefs.style;
+}
+function pipAllowed(video) {
+  return !!(
+    (document.pictureInPictureEnabled &&
+      video.requestPictureInPicture &&
+      !video.disablePictureInPicture) ||
+    video.webkitSupportsPresentationMode?.("picture-in-picture")
+  );
+}
+async function togglePip(video) {
+  if (document.pictureInPictureElement === video)
+    return document.exitPictureInPicture();
+  if (video.requestPictureInPicture && document.pictureInPictureEnabled)
+    return video.requestPictureInPicture();
+  if (video.webkitSetPresentationMode)
+    return video.webkitSetPresentationMode(
+      video.webkitPresentationMode === "picture-in-picture"
+        ? "inline"
+        : "picture-in-picture",
+    );
+  throw Error("Picture-in-picture unavailable");
+}
+const segmentRequests = new Map();
+function markerData(t, code) {
+  if (!series(t) || !/^[1-9]\d{0,4}:[1-9]\d{0,4}$/.test(code))
+    return Promise.resolve([]);
+  const key = "segments/" + t.id.slice(1) + "/" + code.replace(":", "/");
+  if (!segmentRequests.has(key)) {
+    if (segmentRequests.size >= 24)
+      segmentRequests.delete(segmentRequests.keys().next().value);
+    segmentRequests.set(
+      key,
+      api(key).then((rows) => (Array.isArray(rows) ? rows : [])),
+    );
+  }
+  return segmentRequests.get(key);
+}
+function mountPlayback(t, video, actions) {
+  const cinema = $(".cinema"),
+    screen = $("#screen");
+  cinema.querySelector(".playbackSettings")?.remove();
+  cinema.querySelector(".playTools")?.remove();
+  const controls = document.createElement("div");
+  controls.className = "playTools";
+  controls.innerHTML =
+    '<button class="pip" hidden>Picture-in-picture</button><button class="episodePreview" hidden>Up next</button><span role="status"></span>';
+  const status = controls.querySelector("span"),
+    pip = controls.querySelector(".pip"),
+    preview = controls.querySelector(".episodePreview");
+  cinema.querySelector(".transport").before(controls);
+  let opts = playbackPrefs(),
+    markers = [],
+    episode = "",
+    skip,
+    peer = null,
+    currentTime = 0,
+    duration = 0,
+    overlay = null,
+    trackUrl,
+    live = true;
+  const cleanup = new AbortController(),
+    signal = cleanup.signal;
+  function post(command, fields = {}) {
+    peer?.source.postMessage(
+      { type: "wee:control", command, ...fields },
+      peer.origin,
+    );
+  }
+  function apply() {
+    if (video) captionPrefs(video, opts);
+    else
+      post("preferences", {
+        rate: opts.rate,
+        language: opts.language,
+        size: opts.size,
+        style: opts.style,
+      });
+  }
+  const panel = playerPreferences(cinema, !video, (key, next) => {
+    opts = next;
+    apply();
+    if (key === "idle") reset();
+    if (key === "binge" && !opts.binge) cancelCountdown();
+    if (key === "server") actions.prefer?.(next.server);
+    if (!video && !peer && ["rate", "language", "size", "style"].includes(key))
+      status.textContent = "Saved for compatible players.";
+  });
+  if (video) {
+    const label = document.createElement("label");
+    label.className = "addCues";
+    label.innerHTML =
+      'Load subtitles <input type="file" accept=".vtt,text/vtt">';
+    panel.append(label);
+    label.querySelector("input").onchange = (e) => {
+      const file = e.target.files[0];
+      if (!file || !live) return;
+      if (!/\.vtt$/i.test(file.name) || file.size > 5e6) {
+        status.textContent = "Choose a WebVTT file under 5 MB.";
+        return;
+      }
+      if (trackUrl) URL.revokeObjectURL(trackUrl);
+      video.querySelector("track[data-local]")?.remove();
+      const track = document.createElement("track");
+      track.dataset.local = "";
+      track.label = "Local subtitles";
+      track.kind = "subtitles";
+      track.srclang = (validLanguage(opts.language) && opts.language) || "en";
+      trackUrl = URL.createObjectURL(new Blob([file], { type: "text/vtt" }));
+      track.src = trackUrl;
+      track.onerror = () =>
+        (status.textContent = "Could not read these subtitles.");
+      track.onload = () => {
+        track.track.mode = "showing";
+        status.textContent = "Subtitles loaded.";
+      };
+      video.append(track);
+      track.track.mode = "showing";
+    };
+    video.addEventListener(
+      "loadedmetadata",
+      () => {
+        pip.hidden = !pipAllowed(video);
+        apply();
+      },
+      { signal },
+    );
+    video.textTracks?.addEventListener("addtrack", apply, { signal });
+    pip.hidden = !pipAllowed(video);
+    apply();
+  }
+  pip.onclick = async () => {
+    status.textContent = "";
+    if (video) {
+      try {
+        await togglePip(video);
+      } catch {
+        status.textContent = "Use the device’s picture-in-picture control.";
+      }
+    } else {
+      screen.scrollIntoView({ block: "nearest", behavior: "instant" });
+      post("pip");
+    }
+  };
+  preview.onclick = () => countdown($("#next"), actions.upcoming?.(), false);
+  function updatePreview() {
+    preview.hidden =
+      actions.manual?.() ||
+      !$("#next") ||
+      $("#next").disabled ||
+      !actions.upcoming;
+  }
+  function sync(position, length) {
+    if (!Number.isFinite(position) || !Number.isFinite(length) || length <= 0)
+      return;
+    currentTime = position;
+    duration = length;
+    const part = markers.find(
+      (m) => m.start <= position && m.end > position && m.end < length,
+    );
+    if (!part || (!video && !peer && !actions.canSeek?.())) {
+      skip?.remove();
+      skip = null;
+      return;
+    }
+    if (skip?.dataset.part === part.kind) return;
+    skip?.remove();
+    skip = document.createElement("button");
+    skip.className = "skipPart";
+    skip.dataset.part = part.kind;
+    skip.textContent = part.kind === "intro" ? "Skip intro" : "Skip recap";
+    skip.onclick = () => {
+      if (video) video.currentTime = part.end;
+      else if (peer) post("seek", { position: part.end });
+      else actions.seek(part.end, duration);
+      skip?.remove();
+      skip = null;
+    };
+    screen.append(skip);
+  }
+  function attach(e) {
+    if (e.data.controls !== true) return;
+    if (!peer || peer.source !== e.source || peer.origin !== e.origin) {
+      peer = { source: e.source, origin: e.origin };
+      apply();
+      status.textContent = "";
+    }
+    pip.hidden = !e.data.pip;
+    if (e.data.playError) status.textContent = "Press play in the video.";
+    if (e.data.pipBlocked)
+      status.textContent = "Picture-in-picture is unavailable on this device.";
+    if (e.data.pipError)
+      status.textContent = "Select Picture-in-picture inside the video.";
+    if (e.data.interaction) reset();
+  }
+  function start(code) {
+    overlay?.remove();
+    overlay = null;
+    peer = null;
+    markers = [];
+    currentTime = duration = 0;
+    skip?.remove();
+    skip = null;
+    if (!video) {
+      pip.hidden = true;
+      status.textContent = "";
+    }
+    episode = code;
+    updatePreview();
+    if (code)
+      markerData(t, code).then((data) => {
+        if (live && episode === code) {
+          markers = data;
+          sync(currentTime, duration);
+        }
+      });
+  }
+  const timer = setInterval(checkIdle, 15000);
+  function reset() {
+    cinema.lastInput = Date.now();
+  }
+  if (!cinema.lastInput) reset();
+  for (const type of ["keydown", "pointerdown", "touchstart"])
+    cinema.addEventListener(type, reset, { signal, passive: true });
+  if (video)
+    video.addEventListener(
+      "timeupdate",
+      () => sync(video.currentTime, video.duration),
+      { signal },
+    );
+  function checkIdle() {
+    if (
+      !live ||
+      !opts.idle ||
+      overlay ||
+      !cinema.isConnected ||
+      !modal.open ||
+      $("#upNext")?.tick ||
+      actions.finished?.() ||
+      Date.now() - cinema.lastInput < opts.idle * 60000
+    )
+      return;
+    if (
+      (video && (video.paused || video.ended)) ||
+      (!video && !screen.querySelector("iframe"))
+    )
+      return;
+    cancelCountdown();
+    if (video) video.pause();
+    else if (peer) post("pause");
+    else actions.stop?.();
+    overlay = document.createElement("div");
+    overlay.className = "idleCheck";
+    overlay.innerHTML =
+      '<h3>Are you still watching?</h3><div><button class="primary">Continue watching</button><button class="secondary">Close player</button></div>';
+    screen.append(overlay);
+    overlay.querySelector(".secondary").onclick = () => modal.close();
+    const resume = overlay.querySelector(".primary");
+    resume.onclick = () => {
+      reset();
+      overlay.remove();
+      overlay = null;
+      if (video)
+        video
+          .play()
+          .catch(() => (status.textContent = "Press play in the video."));
+      else if (peer) post("play");
+      else actions.restart?.();
+    };
+    resume.focus({ preventScroll: true });
+    overlay.scrollIntoView({ block: "nearest", behavior: "instant" });
+  }
+  function dispose() {
+    live = false;
+    clearInterval(timer);
+    cleanup.abort();
+    if (trackUrl) URL.revokeObjectURL(trackUrl);
+    overlay?.remove();
+    skip?.remove();
+    panel.remove();
+    controls.remove();
+  }
+  return { start, attach, sync, updatePreview, dispose, checkIdle, reset };
+}
+
 function cancelCountdown() {
   const el = $("#upNext");
   if (el) {
@@ -2314,34 +2706,67 @@ function cancelCountdown() {
     el.remove();
   }
 }
-function countdown(next) {
+function countdown(next, episode, automatic = playbackPrefs().binge) {
   if (!next || next.disabled || !next.isConnected || $("#upNext")) return;
   const box = document.createElement("div");
   box.id = "upNext";
   box.innerHTML =
-    '<span role="status"></span><button class="secondary">Cancel</button><button class="primary">Play now</button>';
-  $(".cinema").append(box);
+    '<img hidden alt=""><div><span role="status"></span><strong>Next episode</strong><p></p></div><section class="previewActions"><button class="secondary">Cancel</button><button class="primary">Play now</button></section>';
+  $("#screen").append(box);
+  Promise.resolve(episode).then((item) => {
+    if (!item || !box.isConnected) return;
+    const image = box.querySelector("img");
+    if (item.art) {
+      image.onerror = () => (image.hidden = true);
+      image.src = item.art;
+      image.hidden = false;
+    }
+    box.querySelector("strong").textContent =
+      `S${item.season} E${item.number}` + (item.name ? " · " + item.name : "");
+    box.querySelector("p").textContent = item.summary || "";
+  });
   let left = 8;
   const start = () => {
     cancelCountdown();
-    if (next.isConnected) next.click();
+    if (next.isConnected && !next.disabled) next.click();
   };
-  box.querySelector(".secondary").onclick = cancelCountdown;
+  const cancel = box.querySelector(".secondary");
+  cancel.onclick = () => {
+    cancelCountdown();
+    if (next.isConnected) next.focus({ preventScroll: true });
+  };
   box.querySelector(".primary").onclick = start;
   const label = box.querySelector("span");
-  const update = () => (label.textContent = "Next episode in " + left + "s");
+  const update = () =>
+    (label.textContent = automatic
+      ? "Next episode in " + left + "s"
+      : "Up next");
   update();
-  box.tick = setInterval(() => {
-    if (!box.isConnected) {
-      clearInterval(box.tick);
-      return;
-    }
-    if (document.hidden) return;
-    if (--left <= 0) start();
-    else update();
-  }, 1000);
-  box.querySelector(".secondary").focus({ preventScroll: true });
+  if (automatic)
+    box.tick = setInterval(() => {
+      if (!box.isConnected) {
+        clearInterval(box.tick);
+        return;
+      }
+      if (document.hidden) return;
+      if (--left <= 0) start();
+      else update();
+    }, 1000);
+  cancel.focus({ preventScroll: true });
+  box.scrollIntoView({ block: "nearest", behavior: "instant" });
 }
+async function episodeInfo(t, season, number, fallback = {}) {
+  const data = await api("show/" + t.id.slice(1) + "/" + season);
+  const item = data?.find?.((x) => x.number === number);
+  return {
+    season,
+    number,
+    name: item?.name || fallback.name,
+    art: item?.art || fallback.art || t.back,
+    summary: item?.summary || fallback.summary,
+  };
+}
+
 function floatingTools(container, video) {
   const tools = document.createElement("div");
   tools.className = "floatingTools";
@@ -2747,14 +3172,15 @@ function embedPlayer(t) {
   if (!/^[1-9]\d*$/.test(id)) return;
   // Only current native builds enforce frame navigation, permissions and popup
   // policy at the WebView boundary. Never infer this capability from a user agent.
-  const nativeFrames =
-    window.weeClient?.framePolicy === 2 &&
-    window.weeClient.filtered === true &&
-    ["android", "tv", "windows"].includes(window.weeClient.platform) &&
-    location.origin === "https://hob32.github.io" &&
-    location.pathname.startsWith("/MOV732/");
+  const nativeFrames = nativePlayback();
   const available = nativeFrames ? [0, 1, 2] : [2, 1];
-  let server = playbackServers[available[0]];
+  const selectedServer = (value) =>
+    playbackServers[
+      value !== "" && available.includes(Number(value))
+        ? Number(value)
+        : available[0]
+    ];
+  let server = selectedServer(playbackPrefs().server);
   const pref = episodeKey(t);
   const [initialSeason, initialEpisode] = (
     window.weeProtected?.last ||
@@ -2766,7 +3192,7 @@ function embedPlayer(t) {
   openDialog(`<article class="cinema embed">
  <div class="filmhead"><button data-detail="${t.id}">${icon("left", 16)} Details</button><h2>${esc(t.title)}</h2></div>
  <div id="screen"><p>Loading player…</p></div>
- <div class="serverBar" role="group" aria-label="Playback server">${available.map((i, position) => `<button type="button" aria-pressed="${position === 0}" data-server="${i}"><span>${position ? "Server " + position : "Default"}</span>${playbackServers[i].name}</button>`).join("")}</div>
+ <div class="serverBar" role="group" aria-label="Playback server">${available.map((i, position) => `<button type="button" aria-pressed="${server === playbackServers[i]}" data-server="${i}"><span>${position ? "Server " + position : "Default"}</span>${playbackServers[i].name}</button>`).join("")}</div>
  <div class="shieldInfo"><span id="shieldState">${shieldLabel()}</span><small>Never install software offered inside a video.</small></div>
  ${tv ? '<div class="selectors"><select id="season" aria-label="Season" disabled><option>Loading seasons…</option></select><select id="episode" aria-label="Episode" disabled><option>Loading episodes…</option></select></div>' : ""}
  <div class="transport"><button id="retry" hidden>Reload player</button><button id="shieldStop" hidden>Stop player</button><span id="embedNote" role="status"></span>${tv ? '<button class="primary" id="next" disabled>Next episode ›</button>' : ""}</div>
@@ -2784,10 +3210,67 @@ function embedPlayer(t) {
   const code = () => (tv ? current.split("/").slice(2).join(":") : "");
   let lastPoint = 0,
     canResume = true;
+  const attempted = new Set();
+  let loadTimer,
+    seasonEpisodes = [];
+  function upcoming() {
+    if (!tv || next.disabled || manual) return;
+    const item = seasonEpisodes[episode.selectedIndex + 1];
+    if (item)
+      return { ...item, season: +season.value, art: item.art || t.back };
+    const following = seasons[season.selectedIndex + 1];
+    if (following) return episodeInfo(t, following.number, 1);
+  }
+  function markServer() {
+    for (const item of choices)
+      item.setAttribute(
+        "aria-pressed",
+        String(server === playbackServers[item.dataset.server]),
+      );
+  }
+  function prefer(value) {
+    const choice = selectedServer(value);
+    if (server === choice) return;
+    server = choice;
+    markServer();
+    if (frame && current) show(current);
+  }
+  function failed() {
+    if (!frame || !screen.isConnected) return;
+    clearTimeout(loadTimer);
+    clock.pause();
+    const alternate = available
+      .map((i) => playbackServers[i])
+      .find((s) => !attempted.has(s));
+    if (!playbackPrefs().fallback || !alternate) {
+      note.textContent = "Playback failed. Reload or choose a server.";
+      return;
+    }
+    const previous = server;
+    server = alternate;
+    show(current, false, true);
+    note.textContent = previous.name + " failed. Trying " + server.name + "…";
+  }
+  const tools = mountPlayback(t, null, {
+    upcoming,
+    finished: () => ended,
+    manual: () => manual,
+    prefer,
+    stop: () => stop.click(),
+    restart: () => show(current),
+    canSeek: () => server !== playbackServers[1] && !window.weeProtected,
+    seek(position, duration) {
+      checkpoint(t, position, duration, code());
+      show(current);
+    },
+  });
+
   function report(data) {
     if (!data || typeof data !== "object" || !current) return;
     const position = Number(data.currentTime ?? data.time),
       duration = Number(data.duration);
+    tools.sync(position, duration);
+    if (Number.isFinite(duration) && duration > 0) clearTimeout(loadTimer);
     if (
       Number.isFinite(position) &&
       Number.isFinite(duration) &&
@@ -2802,11 +3285,14 @@ function embedPlayer(t) {
       lastPoint = Date.now();
     }
   }
+  let ended = false;
   function finished() {
+    if (ended) return;
+    ended = true;
     clock.pause();
     checkpoint(t, 0, 0, code(), true);
     note.textContent = "Finished";
-    if (!manual) countdown(next);
+    if (!manual && next && !next.disabled) countdown(next, upcoming());
   }
   function message(e) {
     if (
@@ -2826,11 +3312,16 @@ function embedPlayer(t) {
       }
       if (msg?.type !== "PLAYER_EVENT") return;
       const evt = msg.data;
+      if (evt?.event === "error") return failed();
       if (evt?.event === "ended") {
         finished();
         return;
       }
-      if (evt?.event === "play") clock.start();
+      if (evt?.event === "play") {
+        ended = false;
+        cancelCountdown();
+        clock.start();
+      }
       if (evt?.event === "pause") clock.pause();
       if (["play", "pause", "timeupdate"].includes(evt?.event)) report(evt);
       return;
@@ -2852,9 +3343,15 @@ function embedPlayer(t) {
           i++, source = source.parent
         ) {
           if (source === frame.contentWindow) {
+            if (e.data.failed === true) return failed();
+            tools.attach(e);
             if (e.data.ended) {
               finished();
               return;
+            }
+            if (e.data.playing && ended) {
+              ended = false;
+              cancelCountdown();
             }
             if (canResume && e.data.playing === true && e.data.duration > 60) {
               canResume = false;
@@ -2894,9 +3391,13 @@ function embedPlayer(t) {
     report(e.data);
     switch (e.data?.type) {
       case "vidzee:play":
+        ended = false;
+        cancelCountdown();
         clock.start();
         note.textContent = "Playing";
         break;
+      case "vidzee:error":
+        return failed();
       case "vidzee:pause":
         clock.pause();
         note.textContent = "Paused";
@@ -2911,6 +3412,8 @@ function embedPlayer(t) {
     clock.pause();
     version++;
     window.removeEventListener("message", message);
+    clearTimeout(loadTimer);
+    tools.dispose();
     frame?.remove();
     frame = null;
   };
@@ -2920,17 +3423,11 @@ function embedPlayer(t) {
   const choices = screen.parentElement.querySelectorAll("[data-server]");
   for (const button of choices) {
     button.onclick = () => {
-      const selected = playbackServers[button.dataset.server];
-      if (
-        !selected ||
-        selected === server ||
-        !available.includes(Number(button.dataset.server))
-      )
-        return;
-      server = selected;
-      for (const item of choices)
-        item.setAttribute("aria-pressed", String(item === button));
-      if (frame && current) show(current);
+      const value = button.dataset.server;
+      if (!available.includes(+value)) return;
+      savePlayback({ ...playbackPrefs(), server: value });
+      $(".cinema [data-pref=server]").value = value;
+      prefer(value);
     };
   }
   stop.onclick = () => {
@@ -2938,7 +3435,12 @@ function embedPlayer(t) {
     frame = null;
     show(current, true);
   };
-  function show(path, stopped = false) {
+  function show(path, stopped = false, automatic = false) {
+    clearTimeout(loadTimer);
+    if (!automatic) attempted.clear();
+    ended = false;
+    attempted.add(server);
+    markServer();
     cancelCountdown();
     lastPoint = 0;
     canResume = true;
@@ -2952,10 +3454,14 @@ function embedPlayer(t) {
       $("#resumePlayer").onclick = () => show(current);
       return;
     }
+    tools.start(code());
     // Vidzee requires a standard iframe in a locked-down native WebView.
     $("#shieldState").textContent = shieldLabel();
     retry.hidden = stop.hidden = false;
     const url = playerURL(server, path, t.imdb_id);
+    const language = playbackPrefs().language;
+    if (server === playbackServers[0] && /^[a-z]{2}$/.test(language))
+      url.searchParams.set("lang", language);
     const savedPoint = progress(t);
     if (
       savedPoint &&
@@ -2991,11 +3497,23 @@ function embedPlayer(t) {
         "allow-scripts allow-same-origin allow-presentation",
       );
     frame.src = url.href;
+    const loading = frame;
+    const onError = () => {
+      if (frame === loading) failed();
+    };
+    loadTimer = setTimeout(onError, 18000);
+    loading.addEventListener("error", onError, { once: true });
     note.textContent = "Starting player…";
     frame.addEventListener(
       "load",
       () => {
-        if (note.textContent === "Starting player…") note.textContent = "";
+        if (frame !== loading) return;
+        clearTimeout(loadTimer);
+        if (
+          note.textContent === "Starting player…" ||
+          note.textContent.endsWith("Trying " + server.name + "…")
+        )
+          note.textContent = "";
       },
       { once: true },
     );
@@ -3026,6 +3544,7 @@ function embedPlayer(t) {
       ? e >= 99999
       : episode.selectedIndex === episode.length - 1 &&
         season.selectedIndex === season.length - 1;
+    tools.updatePreview();
     const path = "tv/" + id + "/" + s + "/" + e;
     if (current !== path) show(path, !!$("#resumePlayer"));
   }
@@ -3048,6 +3567,7 @@ function embedPlayer(t) {
       s = Number(season.value);
     next.disabled = true;
     episode.disabled = true;
+    tools.updatePreview();
     episode.innerHTML = "<option>Loading episodes…</option>";
     const data = await api("show/" + id + "/" + s);
     if (v !== version || !screen.isConnected) return;
@@ -3061,6 +3581,7 @@ function embedPlayer(t) {
       manualMenu(s, preferred);
       return;
     }
+    seasonEpisodes = episodes;
     episode.innerHTML = options(episodes, "E");
     episode.disabled = false;
     if (episodes.some((x) => x.number === preferred))
@@ -3152,6 +3673,8 @@ function profile() {
   settings.onclick = installPanel;
   modal.querySelector(".body").append(settings);
   $("#switchViewer").onclick = profilePicker;
+  const prefs = playerPreferences(modal.querySelector(".body"));
+  modal.querySelector(".marketSettings").after(prefs);
   accountPanel();
   $("#region").onchange = (e) => {
     writePref("vantaRegion", e.target.value);
@@ -3433,6 +3956,12 @@ function playTitle(t, local) {
     video.setAttribute("aria-label", t.title + " " + (track.name || ""));
     $("#screen").replaceChildren(video);
     floatingTools($("#screen"), video);
+    const upcoming = () => {
+      const item = tracks[n + 1];
+      if (item) return episodeInfo(t, item.season, item.episode, item);
+    };
+    const tools = mountPlayback(t, video, { upcoming });
+    tools.start(series(t) ? track.season + ":" + track.episode : "");
     msg.textContent = "Loading video…";
     const src = track.file ? URL.createObjectURL(track.file) : track.src;
     let last = 0;
@@ -3458,6 +3987,7 @@ function playTitle(t, local) {
     const clock = viewingClock(t);
     video.onwaiting = video.onseeking = () => clock.pause();
     video.onplaying = () => {
+      cancelCountdown();
       clock.start();
       writePref(lastKey, trackKey(track), !!local);
       msg.textContent = "";
@@ -3475,7 +4005,7 @@ function playTitle(t, local) {
     video.onended = () => {
       clock.pause();
       save();
-      if (index + 1 < tracks.length) countdown(next);
+      if (index + 1 < tracks.length) countdown(next, upcoming());
     };
     video.onerror = () => {
       clock.pause();
@@ -3498,6 +4028,7 @@ function playTitle(t, local) {
     disposePlayer = () => {
       clock.pause();
       save();
+      tools.dispose();
       window.removeEventListener("pagehide", save);
       video.onerror =
         video.onended =
@@ -3872,6 +4403,8 @@ async function switchAccount(session, changed = false) {
       )
         localWrite(key, value);
 
+      if (key === "playback" && value)
+        localWrite(key, JSON.stringify(cleanPlayback(value)));
       if (key === "favoritePeople" && Array.isArray(value))
         localWrite(key, JSON.stringify(value));
       if (/^resume:t?\d+$/.test(key))
@@ -4143,13 +4676,24 @@ function weeBack() {
 document.addEventListener("keydown", (e) => {
   if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
   const el = document.activeElement;
+  if (
+    television() &&
+    e.key === "Enter" &&
+    el.matches(".playbackSettings input[type=checkbox]")
+  ) {
+    e.preventDefault();
+    el.click();
+    return;
+  }
   if ((e.key === "Escape" || e.key === "GoBack") && !modal.open) {
     if (weeBack()) e.preventDefault();
     return;
   }
   if (
     !["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.key) ||
-    el.matches("video,iframe,input,select,textarea")
+    el.matches("video,iframe,input:not([type=checkbox]),textarea") ||
+    (el.matches("select") &&
+      (!television() || !el.closest(".playbackSettings")))
   )
     return;
   if (
@@ -4174,10 +4718,34 @@ document.addEventListener("keydown", (e) => {
     }
     return;
   }
-  const parent = modal.open ? modal : document;
+  // A remote must be able to leave the grid even when a checkbox
+  // is far from the centre of the last focused select.
+  const settings = el.closest(".playbackSettings");
+  if (television() && settings) {
+    const grid = [...settings.querySelectorAll(".prefGrid select")];
+    let dest;
+    if (el.matches("select")) {
+      if (e.key === "ArrowDown" && el.offsetTop === grid.at(-1).offsetTop)
+        dest = settings.querySelector(".prefToggles input");
+      if (e.key === "ArrowUp" && el.offsetTop === grid[0].offsetTop)
+        dest = settings.querySelector("summary");
+      e.preventDefault();
+    }
+    if (el.matches(".prefToggles input") && e.key === "ArrowUp")
+      dest = grid.find((x) => x.offsetTop === grid.at(-1).offsetTop);
+    if (dest) {
+      e.preventDefault();
+      dest.focus({ preventScroll: true });
+      dest.scrollIntoView({ block: "nearest", behavior: "instant" });
+      return;
+    }
+  }
+  const parent = modal.open
+    ? $(".idleCheck") || $("#upNext") || modal
+    : document;
   const targets = [
     ...parent.querySelectorAll(
-      "button:not(:disabled),a[href],select:not(:disabled),input:not(:disabled),iframe,video",
+      "button:not(:disabled),a[href],select:not(:disabled),input:not(:disabled),iframe,video,summary",
     ),
   ].filter((x) => x.getClientRects().length);
   const horizontal = ["ArrowLeft", "ArrowRight"].includes(e.key);

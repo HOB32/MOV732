@@ -91,12 +91,26 @@ async function open(t) {
         contentType: "text/html",
         body: '<video id="v"></video><script>Object.defineProperties(v,{duration:{value:1200},currentTime:{value:0,writable:true}})</script>',
       });
+    if (u.pathname.includes("/catalog/segments/"))
+      return r.fulfill({
+        headers: { "Access-Control-Allow-Origin": new URL(base).origin },
+        json: [
+          { kind: "recap", start: 0, end: 8 },
+          { kind: "intro", start: 8, end: 60 },
+        ],
+      });
     if (u.pathname.includes("/catalog/show/"))
       return r.fulfill({
         headers: { "Access-Control-Allow-Origin": new URL(base).origin },
         json: [
           { number: 1, count: 2 },
-          { number: 2, count: 2 },
+          {
+            number: 2,
+            count: 2,
+            name: "Next one",
+            summary: "A second chapter.",
+            art: "https://image.tmdb.org/t/p/w300/example.jpg",
+          },
         ],
       });
     return r.abort();
@@ -258,22 +272,233 @@ test("A signed-in profile syncs a separate list, region and history without repl
     saveTitle(movie);
     recordView(movie, false, 45);
     writePref("vantaRegion", "AU");
+    savePlayback({ rate: 1.5, binge: false });
     await queue;
     await selectViewer(mainProfile);
-    const primary = [region, saved.length, watched().length];
+    const primary = [
+      region,
+      saved.length,
+      watched().length,
+      playbackPrefs().rate,
+    ];
     const prefix = accountScope() + "person:" + person.id + ":";
-    for (const key of ["vantaRegion", "weeHistory", "vantaList"])
+    for (const key of ["vantaRegion", "weeHistory", "vantaList", "playback"])
       localStorage.removeItem(prefix + key);
     await selectViewer(person);
     return {
       primary,
-      second: [region, saved.length, watched()[0]?.seconds],
+      second: [
+        region,
+        saved.length,
+        watched()[0]?.seconds,
+        playbackPrefs().rate,
+      ],
       global: table.get("vantaRegion"),
     };
   });
   assert.deepEqual(sync, {
-    primary: ["GB", 0, 0],
-    second: ["AU", 1, 45],
+    primary: ["GB", 0, 0, 1],
+    second: ["AU", 1, 45, 1.5],
     global: "GB",
   });
+});
+
+test("Segment lookup validates episode identity, confidence and timing and shares only IDs", async (t) => {
+  const { api } = await import("../backend/catalog-api.mjs");
+  const run = (season) =>
+    api(
+      new URL("https://test/api/segments/110012/" + season + "/1"),
+      "mock",
+      null,
+    );
+  const calls = [];
+  t.mock.method(global, "fetch", async (href) => {
+    const url = new URL(href);
+    calls.push(url);
+    if (url.hostname === "api.themoviedb.org")
+      return Response.json({ imdb_id: "tt2223334" });
+    assert.equal(url.origin, "https://api.introdb.app");
+    assert.equal(
+      url.search,
+      "?imdb_id=tt2223334&season=" +
+        url.searchParams.get("season") +
+        "&episode=1",
+    );
+    const season = Number(url.searchParams.get("season"));
+    return Response.json({
+      imdb_id: "tt2223334",
+      season,
+      episode: season === 3 ? 2 : 1,
+      intro: { start_sec: 8, end_sec: 60, confidence: season === 2 ? 0.2 : 1 },
+      recap: { start_sec: 0, end_sec: season === 2 ? 500 : 8 },
+    });
+  });
+  assert.equal(await run(0), null);
+  assert.equal(calls.length, 0);
+  const expected = [
+    { kind: "recap", start: 0, end: 8 },
+    { kind: "intro", start: 8, end: 60 },
+  ];
+  assert.deepEqual(await run(1), expected);
+  assert.deepEqual(await run(1), expected);
+  assert.equal(calls.length, 2);
+  assert.deepEqual(await run(2), []);
+  assert.deepEqual(await run(3), []);
+});
+test("Guarded frame seeks both segments, applies track and rate, and respects manual up next", async (t) => {
+  const p = await open(t);
+  await p.evaluate(() => embedPlayer({ id: "t123", title: "Demo" }));
+  await p.waitForSelector("#episode:enabled");
+  const frame = p.frameLocator("#screen iframe").locator("video");
+  await frame.evaluate((v) => {
+    v.addTextTrack("subtitles", "French", "fr");
+    v.dispatchEvent(new Event("playing"));
+  });
+  await p.click(".skipPart[data-part=recap]");
+  await frame.evaluate(async (v) => {
+    for (let i = 0; i < 100 && v.currentTime !== 8; i++)
+      await new Promise((r) => setTimeout(r, 15));
+    v.dispatchEvent(new Event("playing"));
+  });
+  await p.click(".skipPart[data-part=intro]");
+  await p.click(".playbackSettings summary");
+  for (const [key, value] of Object.entries({
+    rate: "1.5",
+    language: "fr",
+    size: "large",
+    style: "yellow",
+  }))
+    await p.selectOption("[data-pref=" + key + "]", value);
+  await p.uncheck("[data-pref=binge]");
+  await frame.evaluate(async (v) => {
+    for (let i = 0; i < 120; i++) {
+      if (
+        v.currentTime === 60 &&
+        v.playbackRate === 1.5 &&
+        v.dataset.cueStyle === "yellow" &&
+        v.dataset.cueSize === "large" &&
+        v.textTracks[0].mode === "showing"
+      )
+        return;
+      await new Promise((r) => setTimeout(r, 15));
+    }
+    throw Error("Controls did not reach the selected video");
+  });
+  await frame.evaluate((v) => v.dispatchEvent(new Event("ended")));
+  await p.waitForSelector("#upNext");
+  assert.equal(await p.innerText("#upNext span"), "Up next");
+  assert.match(await p.innerText("#upNext strong"), /Next one/);
+  assert.equal(await p.innerText("#upNext p"), "A second chapter.");
+  assert.ok(await p.locator("#upNext img").getAttribute("src"));
+  assert.equal(
+    await p.evaluate(() => !!document.getElementById("upNext").tick),
+    false,
+  );
+  await p.click("#upNext .primary");
+  assert.equal(await p.inputValue("#episode"), "2");
+  await p.click("dialog .close");
+  await p.click("#profile");
+  await p.click(".playbackSettings summary");
+  assert.equal(await p.inputValue("[data-pref=rate]"), "1.5");
+  assert.equal(await p.isChecked("[data-pref=binge]"), false);
+});
+test("Fallback keeps the episode and preferred server, stops after each source and can be disabled", async (t) => {
+  const p = await open(t);
+  const start = () =>
+    p.evaluate(() => embedPlayer({ id: "t123", title: "Demo" }));
+  const fail = () => p.locator("#screen iframe").dispatchEvent("error");
+  await start();
+  await p.waitForSelector("#episode:enabled");
+  await p.selectOption("#episode", "2");
+  await p.click('[data-server="1"]');
+  await p.click("dialog .close");
+  await start();
+  await p.waitForSelector('iframe[src*="multiembed.mov"]');
+  await fail();
+  await p.waitForSelector('iframe[src*="videasy.xyz/embed/tv/123/1/2"]');
+  await fail();
+  assert.match(await p.innerText("#embedNote"), /Playback failed/);
+  assert.equal(await p.inputValue("[data-pref=server]"), "1");
+  await p.click(".playbackSettings summary");
+  await p.uncheck("[data-pref=fallback]");
+  await p.click("#retry");
+  await fail();
+  assert.match(await p.innerText("#embedNote"), /Playback failed/);
+  assert.equal(await p.locator("#screen iframe").count(), 1);
+});
+test("Idle check pauses and resumes a simulated local video, PiP toggles and binge advances", async (t) => {
+  const p = await open(t);
+  await p.clock.install();
+  await p.evaluate(() => {
+    playTitle(
+      { id: "t123", title: "Demo" },
+      [1, 2].map((episode) => ({
+        episode,
+        season: 1,
+        name: "Title",
+        src: "https://example.invalid/" + episode,
+      })),
+    );
+    const v = $("#screen video");
+    Object.defineProperties(v, {
+      paused: { value: false, writable: true },
+      duration: { value: 1200 },
+      currentTime: { value: 2, writable: true },
+    });
+    v.pause = () => (v.paused = true);
+    v.play = async () => (v.paused = false);
+    Object.defineProperty(document, "pictureInPictureEnabled", { value: true });
+    v.requestPictureInPicture = async () => (v.dataset.pip = "on");
+    v.dispatchEvent(new Event("loadedmetadata"));
+    v.dispatchEvent(new Event("timeupdate"));
+  });
+  await p.click(".pip");
+  assert.equal(await p.getAttribute("#screen video", "data-pip"), "on");
+  await p.evaluate(() => ($(".cinema").lastInput = Date.now() - 91 * 60000));
+  await p.clock.fastForward(16000);
+  await p.waitForSelector(".idleCheck");
+  assert.equal(await p.evaluate(() => $("#screen video").paused), true);
+  await p.click(".idleCheck .primary");
+  assert.equal(await p.evaluate(() => $("#screen video").paused), false);
+  await p.locator("#screen video").dispatchEvent("ended");
+  await p.waitForSelector("#upNext");
+  await p.clock.runFor(8100);
+  assert.equal(await p.inputValue("#episode"), "1");
+});
+
+test("TV remote can open settings and toggle binge mode, and unconnected frames stop during inactivity", async (t) => {
+  const p = await open(t);
+  await p.clock.install();
+  await p.setViewportSize({ width: 1280, height: 720 });
+  await p.evaluate(() => {
+    window.weeClient = { platform: "tv", framePolicy: 2, filtered: true };
+    window.dispatchEvent(new Event("weeclient"));
+    embedPlayer({ id: "123", title: "Test", genres: [] });
+  });
+  await p.focus(".playbackSettings summary");
+  await p.keyboard.press("Enter");
+  await p.keyboard.press("ArrowDown");
+  assert.equal(
+    await p.evaluate(() => document.activeElement.dataset.pref),
+    "idle",
+  );
+  await p.keyboard.press("ArrowDown");
+  assert.equal(
+    await p.evaluate(() => document.activeElement.dataset.pref),
+    "style",
+  );
+  await p.keyboard.press("ArrowDown");
+  assert.equal(
+    await p.evaluate(() => document.activeElement.dataset.pref),
+    "binge",
+  );
+  await p.keyboard.press("Enter");
+  assert.equal(await p.isChecked("[data-pref=binge]"), false);
+  await p.evaluate(() => ($(".cinema").lastInput = Date.now() - 91 * 60000));
+  await p.clock.fastForward(16000);
+  await p.waitForSelector(".idleCheck");
+  assert.equal(await p.locator("#screen iframe").count(), 0);
+  await p.keyboard.press("Enter");
+  await p.waitForSelector("#screen iframe");
+  assert.equal(await p.locator(".idleCheck").count(), 0);
 });

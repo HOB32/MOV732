@@ -186,6 +186,62 @@ function actingCredits(cast) {
     }));
 }
 
+// Resolve the series ID inside the catalog. No app credentials, viewer data
+// or viewing position are sent to the community timestamp service.
+const segmentCache = new Map();
+async function skipTimes(get, id, s, e) {
+  const key = [id, s, e].join("/");
+  const cached = segmentCache.get(key);
+  if (cached && cached.until > Date.now()) return cached.result;
+  const result = (async () => {
+    const ids = await get("tv/" + id + "/external_ids");
+    if (!/^tt\d{7,12}$/.test(ids.imdb_id)) return [];
+    const params = new URLSearchParams({
+      imdb_id: ids.imdb_id,
+      season: s,
+      episode: e,
+    });
+    const response = await fetch("https://api.introdb.app/segments?" + params, {
+      signal: AbortSignal.timeout(3800),
+      redirect: "error",
+    });
+    if (!response.ok) throw Error("Markers unavailable");
+    const data = await response.json();
+    if (
+      data.imdb_id !== ids.imdb_id ||
+      Number(data.season) !== Number(s) ||
+      Number(data.episode) !== Number(e)
+    )
+      return [];
+    const markers = [];
+    for (const kind of ["recap", "intro"]) {
+      const segment = data[kind];
+      if (!segment || data["no_" + kind]) continue;
+      const start = segment.start_sec,
+        end = segment.end_sec;
+      if (
+        !Number.isFinite(start) ||
+        !Number.isFinite(end) ||
+        start < 0 ||
+        end - start < 1 ||
+        end - start > (kind === "intro" ? 300 : 480)
+      )
+        continue;
+      if (segment.confidence != null && Number(segment.confidence) < 0.5)
+        continue;
+      markers.push({ kind, start, end });
+    }
+    return markers.sort((a, b) => a.start - b.start);
+  })().catch(() => {
+    segmentCache.delete(key);
+    return [];
+  });
+  if (segmentCache.size >= 200)
+    segmentCache.delete(segmentCache.keys().next().value);
+  segmentCache.set(key, { result, until: Date.now() + 3600000 });
+  return result;
+}
+
 export async function api(url, key, token) {
   if (!key && !token) return null;
   const method = url.pathname.slice(5);
@@ -608,6 +664,10 @@ export async function api(url, key, token) {
     const query = (url.searchParams.get("q") || "").trim().slice(0, 150);
     return query ? clean((await get("search/multi", { query })).results) : [];
   }
+  const timing = method.match(
+    /^segments\/([1-9]\d{0,9})\/([1-9]\d{0,4})\/([1-9]\d{0,4})$/,
+  );
+  if (timing) return skipTimes(get, ...timing.slice(1));
   const show = method.match(/^show\/(\d{1,10})(?:\/(\d{1,5}))?$/);
   const match = method.match(/^(video|providers)\/(movie|tv)\/(\d{1,10})$/);
   if (!show && !match) return null;
@@ -630,6 +690,13 @@ export async function api(url, key, token) {
         number: x[key],
         name: String(x.name || ""),
         count: Number(x.episode_count) || 0,
+        ...(show[2]
+          ? {
+              art: image(x.still_path, "w300"),
+              summary: String(x.overview || "").slice(0, 420),
+              runtime: Number(x.runtime) || 0,
+            }
+          : {}),
       }))
       .sort((a, b) => a.number - b.number);
   }

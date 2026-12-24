@@ -18,7 +18,7 @@
   )
     return;
 
-  // Only exchange playback timing with the app that owns this frame.
+  // Only exchange playback controls and timing with the app that owns this frame.
   // Never send media URLs, account identifiers or title data.
   let active,
     lastReport = 0;
@@ -31,11 +31,115 @@
     "streamingnow.mov",
     "videasy.xyz",
   ].includes(location.hostname);
-  function sendState(video, playing, ended = false) {
+  const trackDefaults = new WeakMap();
+  function captionPrefs(video, prefs) {
+    video.playbackRate = prefs.rate;
+    const tracks = Array.from(video.textTracks || []).filter((x) =>
+      ["captions", "subtitles"].includes(x.kind),
+    );
+    const match = tracks.find(
+      (x) => x.language?.toLowerCase().split("-")[0] === prefs.language,
+    );
+    for (const track of tracks) {
+      if (!prefs.language) {
+        if (trackDefaults.has(track)) {
+          track.mode = trackDefaults.get(track);
+          trackDefaults.delete(track);
+        }
+      } else if (match || prefs.language === "off") {
+        if (!trackDefaults.has(track)) trackDefaults.set(track, track.mode);
+        track.mode = match === track ? "showing" : "disabled";
+      }
+    }
+    video.dataset.cueSize = prefs.size;
+    video.dataset.cueStyle = prefs.style;
+  }
+  function pipAllowed(video) {
+    return !!(
+      (document.pictureInPictureEnabled &&
+        video.requestPictureInPicture &&
+        !video.disablePictureInPicture) ||
+      video.webkitSupportsPresentationMode?.("picture-in-picture")
+    );
+  }
+  async function togglePip(video) {
+    if (document.pictureInPictureElement === video)
+      return document.exitPictureInPicture();
+    if (video.requestPictureInPicture && document.pictureInPictureEnabled)
+      return video.requestPictureInPicture();
+    if (video.webkitSetPresentationMode)
+      return video.webkitSetPresentationMode(
+        video.webkitPresentationMode === "picture-in-picture"
+          ? "inline"
+          : "picture-in-picture",
+      );
+    throw Error("Picture-in-picture unavailable");
+  }
+
+  let interaction = false,
+    styled = false,
+    preferences;
+  for (const type of ["pointerdown", "keydown"])
+    document.addEventListener(
+      type,
+      (e) => {
+        if (e.isTrusted) interaction = true;
+      },
+      { capture: true, passive: true },
+    );
+  function applyPreferences() {
+    if (!active || !preferences) return;
+    if (!styled) {
+      styled = true;
+      const rules = document.createElement("style");
+      rules.textContent =
+        "video[data-cue-size=small]::cue{font-size:80%}\nvideo[data-cue-size=large]::cue{font-size:135%}\nvideo[data-cue-style=standard]::cue{color:white;background-color:transparent;text-shadow:0 1px 3px black,1px 1px 2px black,-1px -1px 2px black}\nvideo[data-cue-style=contrast]::cue{color:white;background-color:black}\nvideo[data-cue-style=yellow]::cue{color:#ffe858;background-color:black}\n";
+      document.documentElement.appendChild(rules);
+    }
+    captionPrefs(active, preferences);
+  }
+
+  // Some browsers require a direct gesture in the video frame itself.
+  let pipButton;
+  function offerPip(video) {
+    pipButton?.remove();
+    const button = document.createElement("button");
+    pipButton = button;
+    button.type = "button";
+    button.textContent = "Picture-in-picture";
+    Object.assign(button.style, {
+      position: "fixed",
+      bottom: "26%",
+      right: "5%",
+      zIndex: "2147483647",
+      background: "#17171a",
+      color: "white",
+      border: "2px solid white",
+      borderRadius: "8px",
+      font: "600 15px sans-serif",
+      padding: "10px 14px",
+      cursor: "pointer",
+    });
+    button.onclick = () => {
+      button.remove();
+      if (active === video)
+        togglePip(video).catch(() =>
+          sendState(video, !video.paused, false, { pipBlocked: true }),
+        );
+    };
+    (document.fullscreenElement || document.body).append(button);
+    button.focus({ preventScroll: true });
+    setTimeout(() => button.remove(), 15000);
+  }
+  function sendState(video, playing, ended = false, extra = {}) {
     if (!supported) return;
     window.top.postMessage(
       {
         type: "wee:state",
+        controls: true,
+        pip: pipAllowed(video),
+        interaction,
+        ...extra,
         playing,
         ended,
         currentTime: video.currentTime,
@@ -43,6 +147,7 @@
       },
       appOrigin,
     );
+    interaction = false;
   }
   window.addEventListener("message", (event) => {
     if (
@@ -50,10 +155,51 @@
       !active ||
       event.source !== window.top ||
       event.origin !== appOrigin ||
-      event.data?.type !== "wee:resume"
+      !["wee:resume", "wee:control"].includes(event.data?.type)
     )
       return;
     const offset = event.data.position;
+    if (event.data.type === "wee:control") {
+      const video = active;
+      const { command, rate, language, size, style } = event.data;
+      switch (command) {
+        case "preferences":
+          if (
+            ![0.5, 0.75, 1, 1.25, 1.5, 1.75, 2].includes(rate) ||
+            typeof language !== "string" ||
+            !/^(?:off|[a-z]{2,3})?$/.test(language) ||
+            !["small", "medium", "large"].includes(size) ||
+            !["standard", "contrast", "yellow"].includes(style)
+          )
+            return;
+          preferences = { rate, language, size, style };
+          applyPreferences();
+          break;
+        case "seek":
+          if (Number.isFinite(offset) && offset > 0 && offset < video.duration)
+            video.currentTime = offset;
+          break;
+        case "pause":
+          video.pause();
+          break;
+        case "play":
+          video.play().catch(() => {
+            if (video === active)
+              sendState(video, false, false, { playError: true });
+          });
+          break;
+        case "pip":
+          if (pipAllowed(video))
+            togglePip(video).catch(() => {
+              if (video === active) {
+                offerPip(video);
+                sendState(video, !video.paused, false, { pipError: true });
+              }
+            });
+          break;
+      }
+      return;
+    }
     if (
       Number.isFinite(offset) &&
       offset > 3 &&
@@ -80,15 +226,30 @@
         if (
           type === "playing" &&
           Number.isFinite(video.duration) &&
-          video.duration > 60
-        )
+          video.duration > 60 &&
+          active !== video
+        ) {
           active = video;
+          video.textTracks.addEventListener("addtrack", applyPreferences);
+          applyPreferences();
+        }
+        if (
+          type === "error" &&
+          !active &&
+          video.error?.code >= 2 &&
+          video.clientWidth >= 200 &&
+          video.clientHeight >= 100
+        ) {
+          sendState(video, false, false, { failed: true });
+          return;
+        }
         if (active !== video) return;
         if (type === "timeupdate") {
           if (
             video.paused ||
             video.seeking ||
-            performance.now() - lastReport < 12000
+            performance.now() - lastReport <
+              (video.currentTime < 600 ? 1000 : 10000)
           )
             return;
           lastReport = performance.now();
@@ -97,9 +258,14 @@
         }
         const playing = type === "playing";
         window.weePlayed?.(playing);
-        sendState(video, playing, type === "ended");
-        if (type === "ended" || type === "error" || type === "emptied")
+        sendState(video, playing, type === "ended", {
+          failed: type === "error" && video.error?.code !== 1,
+        });
+        if (type === "ended" || type === "error" || type === "emptied") {
+          video.textTracks.removeEventListener("addtrack", applyPreferences);
+          pipButton?.remove();
           active = null;
+        }
       },
       true,
     );
