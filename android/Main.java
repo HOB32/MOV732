@@ -18,6 +18,9 @@ import android.widget.*;
 public final class Main extends Activity {
     private static final String HOME = "https://hob32.github.io/MOV732/";
     private final java.util.Set<String> adHosts = new java.util.HashSet<>();
+    private final java.util.Set<String> players = new java.util.HashSet<>();
+    private final java.util.Set<String> allowedScripts = new java.util.HashSet<>();
+    private String readyScript = "";
 
     private String asset(String file) throws java.io.IOException {
         try (InputStream in = getAssets().open(file);
@@ -25,9 +28,10 @@ public final class Main extends Activity {
             return reader.next();
         }
     }
-    private boolean blockedHost(String host) {
+    private static boolean matches(java.util.Set<String> domains, String host) {
+        if (host == null) return false;
         while (!host.isEmpty()) {
-            if (adHosts.contains(host)) return true;
+            if (domains.contains(host)) return true;
             int dot = host.indexOf('.');
             if (dot < 0) break;
             host = host.substring(dot+1);
@@ -44,21 +48,44 @@ public final class Main extends Activity {
         String ref = request.getRequestHeaders().get("Referer");
         if (ref == null) return false;
         String source = Uri.parse(ref).getHost();
-        if (!"vidzee.site".equals(source) && !"vidnest.pro".equals(source)) return false;
+        if (!matches(players, source)) return false;
         String path = request.getUrl().getPath();
         if (!"script".equals(request.getRequestHeaders().get("Sec-Fetch-Dest")) &&
                 (path == null || !(path.endsWith(".js") || path.endsWith(".mjs")))) return false;
-        return !(host.equals("vidzee.site") || host.endsWith(".vidzee.site") ||
-                host.equals("vidnest.pro") || host.endsWith(".vidnest.pro") ||
-                host.equals("cdn.jsdelivr.net") || host.equals("cdnjs.cloudflare.com") || host.equals("unpkg.com"));
+        return !matches(allowedScripts, host);
     }
+    private static void addDomains(java.util.Set<String> target, org.json.JSONArray domains)
+            throws org.json.JSONException {
+        for (int i=0; i<domains.length(); i++) target.add(domains.getString(i));
+    }
+    // WebView has no Chrome extension manager. Register the bundled Shield
+    // scripts and map its two network rules onto WebView's native callbacks.
     private boolean installShield(WebView view, boolean tv) {
         try {
-            org.json.JSONArray rules = new org.json.JSONArray(asset("rules.json"));
-            org.json.JSONArray hosts = rules.getJSONObject(0).getJSONObject("condition").getJSONArray("requestDomains");
-            for (int i=0; i<hosts.length(); i++) adHosts.add(hosts.getString(i));
+            org.json.JSONObject manifest = new org.json.JSONObject(asset("manifest.json"));
+            String path = manifest.getJSONObject("declarative_net_request")
+                    .getJSONArray("rule_resources").getJSONObject(0).getString("path");
+            org.json.JSONArray rules = new org.json.JSONArray(asset(path));
+            for (int i=0; i<rules.length(); i++) {
+                org.json.JSONObject condition = rules.getJSONObject(i).getJSONObject("condition");
+                if (condition.has("requestDomains")) addDomains(adHosts, condition.getJSONArray("requestDomains"));
+                if (condition.has("excludedRequestDomains")) {
+                    addDomains(players, condition.getJSONArray("initiatorDomains"));
+                    addDomains(allowedScripts, condition.getJSONArray("excludedRequestDomains"));
+                }
+            }
             if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return false;
-            WebViewCompat.addDocumentStartJavaScript(view, asset("guard.js"), Collections.singleton("*"));
+            org.json.JSONArray scripts = manifest.getJSONArray("content_scripts");
+            boolean registered = false;
+            for (int i=0; i<scripts.length(); i++) {
+                org.json.JSONObject script = scripts.getJSONObject(i);
+                String file = script.getJSONArray("js").getString(0);
+                if ("guard.js".equals(file) && "document_start".equals(script.getString("run_at"))) {
+                    WebViewCompat.addDocumentStartJavaScript(view, asset(file), Collections.singleton("*"));
+                    registered = true;
+                } else if ("status.js".equals(file)) readyScript = asset(file);
+            }
+            if (!registered) return false;
             WebViewCompat.addDocumentStartJavaScript(view, clientStatus(tv, true), Collections.singleton("https://hob32.github.io"));
             return true;
         } catch (Exception | LinkageError unavailable) {
@@ -97,14 +124,17 @@ public final class Main extends Activity {
         web.setDownloadListener((url, agent, disposition, type, length) -> {});
         web.setWebViewClient(new WebViewClient() {
             @Override public void onPageFinished(WebView v, String url) {
-                if (url.startsWith(HOME)) v.evaluateJavascript(clientStatus(tv, filtered), null);
+                if (url.startsWith(HOME)) {
+                    String notify = filtered ? "if (self === top && location.href.startsWith('" + HOME + "')) {" + readyScript + "}" : "";
+                    v.evaluateJavascript(clientStatus(tv, filtered) + notify, null);
+                }
             }
             @Override public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
                 String host = r.getUrl().getHost();
                 if (host != null) {
                     host = host.toLowerCase(java.util.Locale.ROOT);
                     if (outsidePlayerScript(r, host)) return new WebResourceResponse("text/plain", "utf-8", new ByteArrayInputStream(new byte[0]));
-                    if (blockedHost(host))
+                    if (matches(adHosts,host))
                             return new WebResourceResponse("text/plain", "utf-8", new ByteArrayInputStream(new byte[0]));
                 }
                 return null;

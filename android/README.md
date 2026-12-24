@@ -8,7 +8,7 @@ Use Android SDK platform 35 and build tools 35 or compatible tools with JDK 17. 
 mkdir -p build/classes build/dex build/assets
 curl -fLo build/webkit.aar https://dl.google.com/dl/android/maven2/androidx/webkit/webkit/1.12.1/webkit-1.12.1.aar
 unzip -p build/webkit.aar classes.jar > build/webkit.jar
-cp ../blocker/guard.js ../blocker/rules.json AndroidX-LICENSE.txt build/assets/
+cp ../blocker/manifest.json ../blocker/status.js ../blocker/guard.js ../blocker/rules.json AndroidX-LICENSE.txt build/assets/
 aapt2 compile --dir res -o build/res.zip
 aapt2 link -I "$ANDROID_HOME/platforms/android-35/android.jar" --manifest AndroidManifest.xml -o build/base.apk build/res.zip
 javac --release 8 -cp "$ANDROID_HOME/platforms/android-35/android.jar:build/webkit.jar" -d build/classes Main.java

@@ -40,10 +40,44 @@ internal sealed class Desktop : Form {
     static bool Domain(string host, string suffix) =>
         host == suffix || host.EndsWith("." + suffix, StringComparison.Ordinal);
 
+    // WebView2 persists the registration, but needs the unpacked files on later launches.
+    static async Task<bool> InstallShield(CoreWebView2Profile profile, string appData) {
+        string folder = Path.Combine(appData, "Shield");
+        string registration = Path.Combine(appData, "Shield.id");
+        try {
+            Directory.CreateDirectory(folder);
+            var files = new[] { "manifest.json", "guard.js", "status.js", "rules.json" };
+            var contents = files.ToDictionary(name => name, Read);
+            var updates = files.Where(name => {
+                string target = Path.Combine(folder, name);
+                return !File.Exists(target) || File.ReadAllText(target) != contents[name];
+            }).ToArray();
+            string id = File.Exists(registration) ? File.ReadAllText(registration) : "";
+            var current = (await profile.GetBrowserExtensionsAsync())
+                .FirstOrDefault(x => x.Id == id && x.Name == "WeeMovies Shield");
+            if (current != null && updates.Length == 0) return current.IsEnabled;
+            if (current != null) await current.RemoveAsync();
+            foreach (var name in updates) {
+                string path = Path.Combine(folder, name);
+                string temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+                File.WriteAllText(temp, contents[name]);
+                File.Move(temp, path, true);
+            }
+            var installed = await profile.AddBrowserExtensionAsync(folder);
+            File.WriteAllText(registration, installed.Id);
+            return installed.IsEnabled;
+        } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException
+            or NotSupportedException or System.Runtime.InteropServices.COMException
+            or ArgumentException or InvalidOperationException) {
+            return false;
+        }
+    }
+
     async void Start(object? sender, EventArgs args) {
         try {
             string profile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WeeMovies", "WebView");
-            var environment = await CoreWebView2Environment.CreateAsync(null, profile);
+            var options = new CoreWebView2EnvironmentOptions { AreBrowserExtensionsEnabled = true };
+            var environment = await CoreWebView2Environment.CreateAsync(null, profile, options);
             await browser.EnsureCoreWebView2Async(environment);
             var core = browser.CoreWebView2;
             core.Settings.AreDefaultScriptDialogsEnabled = false;
@@ -90,9 +124,11 @@ internal sealed class Desktop : Form {
                     block = players.Any(d => Domain(origin.IdnHost, d)) && !scripts.Any(d => Domain(uri.IdnHost, d));
                 if (block) e.Response = environment.CreateWebResourceResponse(null, 403, "Blocked", "Cache-Control: no-store");
             };
-            await core.AddScriptToExecuteOnDocumentCreatedAsync(Read("guard.js"));
+            bool extension = await InstallShield(core.Profile, Path.GetDirectoryName(profile)!);
+            if (!extension) await core.AddScriptToExecuteOnDocumentCreatedAsync(Read("guard.js"));
             await core.AddScriptToExecuteOnDocumentCreatedAsync(
-                "if (self === top && location.href.startsWith('" + Home + "')) window.weeClient = {platform:'windows', filtered:true};");
+                "if (self === top && location.href.startsWith('" + Home + "')) window.weeClient = {platform:'windows', filtered:true, extension:" +
+                (extension ? "true" : "false") + "};");
             core.Navigate(Home);
         } catch (Exception ex) {
             if (IsDisposed) return;
