@@ -6,7 +6,7 @@ const paths = {
   house: "M3 10 12 3l9 7v11h-6v-7H9v7H3Z",
   film: "M3 9h18v11H3ZM3 9l-1-5 18-2 1 5-18 2Zm4-5 3 4m3-5 3 4",
   monitor: "M2 5h20v13H2zM8 21h8",
-  free: "M22 12a10 10 0 1 0-20 0 10 10 0 1 0 20 0M10 8l6 4-6 4z",
+  recent: "M3 11a9 9 0 1 1 2 7M3 5v6h6M12 7v5l4 2",
   bookmark: "M5 3h14v18l-7-5-7 5z",
 
   search: "M17 17l5 5 M19 11a8 8 0 1 1-16 0 8 8 0 0 1 16 0",
@@ -256,7 +256,7 @@ function cards(items) {
   return items
     .map(
       (t) =>
-        `<button class="card" data-detail="${t.id}"><div class="poster">${badges(t)}${playable(t) ? "<em>▶ Watch free</em>" : ""}${t.poster ? `<img alt="" loading="lazy" decoding="async" src="${esc(t.poster)}">` : ""}${score(t)}${has(t) ? "<b>✓</b>" : ""}</div><span>${esc(t.title)}</span><small>${series(t) ? "TV Show" : "Movie"}${t.genres?.length ? " · " + esc(t.genres[0]) : ""}</small></button>`,
+        `<button class="card" data-detail="${t.id}"><div class="poster">${badges(t)}${playable(t) ? "<em>▶ Watch free</em>" : ""}${t.poster ? `<img alt="" loading="lazy" decoding="async" src="${esc(t.poster)}">` : ""}${score(t)}${has(t) ? "<b>✓</b>" : ""}</div><span>${esc(t.title)}</span><small>${t.seenAt ? esc(new Date(t.seenAt).toLocaleDateString(undefined, { month: "short", day: "numeric" })) + (t.episode ? " · S" + esc(t.episode.replace(":", " E")) : "") + (t.seconds ? " · " + viewingTime(t.seconds) : "") : (series(t) ? "TV Show" : "Movie") + (t.genres?.length ? " · " + esc(t.genres[0]) : "")}</small></button>`,
     )
     .join("");
 }
@@ -273,10 +273,7 @@ function collections() {
     ...categoryRows(all),
     [cinemaRow]: charts?.cinema || [],
     [tvRow]: charts?.tv || [],
-    "Free to Watch": [
-      ...catalog.filter(playable),
-      ...catalog.filter((t) => t.full),
-    ],
+    [recentPage]: recentTitles(),
     "Trending Now": live.length
       ? live
       : [1, 2, 3, 9, 5, 4, 7, 11, 8, 15, 37, 13].map((i) => catalog[i]),
@@ -335,39 +332,237 @@ function matchesGenre(t, name) {
       (name === "Action" && g === "Action & Adventure"),
   );
 }
+const recentPage = "Recently Watched";
 function watched() {
   try {
-    const list = JSON.parse(readPref("weeHistory") || "[]");
-    return Array.isArray(list)
-      ? list
-          .filter(
-            (x) =>
-              x &&
-              /^t?\d+$/.test(x.id) &&
-              Array.isArray(x.genres) &&
-              typeof x.title === "string",
-          )
-          .slice(0, 40)
-      : [];
+    return JSON.parse(readPref("weeHistory") || "[]")
+      .filter(
+        (x) =>
+          x &&
+          /^t?\d+$/.test(x.id) &&
+          typeof x.title === "string" &&
+          Array.isArray(x.genres),
+      )
+      .map((x) => ({ ...x, genres: x.genres.map(String) }));
   } catch {
     return [];
   }
 }
-function recordView(t, remove = false) {
-  if (window.weeProtected) return;
-  const history = watched();
-  if (!remove && history[0]?.id === t.id) return;
-  const keep = history.filter((x) => x.id !== t.id);
-  if (!remove)
-    keep.unshift({
-      id: t.id,
-      title: t.title.slice(0, 100),
-      genres: t.genres.slice(0, 4),
-    });
-  writePref("weeHistory", JSON.stringify(keep.slice(0, 40)));
+const deviceID = () => (localStorage.weeDevice ||= crypto.randomUUID());
+function recentTitles() {
+  return watched().map((x) => {
+    const t = titles.get(x.id) || safeTitle(x);
+    titles.set(x.id, t);
+    return { ...t, seenAt: x.at, seconds: x.seconds, episode: x.episode };
+  });
 }
+function viewingTime(s) {
+  s = Math.floor(Number(s) || 0);
+  return s < 60
+    ? s + "s"
+    : (s >= 3600 ? Math.floor(s / 3600) + "h " : "") +
+        (Math.floor(s / 60) % 60) +
+        "m";
+}
+function stats() {
+  const list = watched(),
+    counts = new Map();
+  let total = 0;
+  for (const t of list) {
+    total += Number(t.seconds) || 0;
+    for (const genre of new Set(t.genres))
+      counts.set(genre, (counts.get(genre) || 0) + 1);
+  }
+  const top = [...counts].sort((a, b) => b[1] - a[1]).slice(0, 3);
+  return `<div class="viewStats"><div><small>Watch time</small><strong>${viewingTime(total)}</strong></div><div><small>Titles watched</small><strong>${list.length}</strong></div><div><small>Favourite genres</small><strong>${top.map(([g]) => esc(g)).join(" · ") || "No favourites yet"}</strong></div></div>`;
+}
+function refreshWatching() {
+  if (page === "Home") homeRows();
+  else if (page === recentPage) render(page);
+}
+let refreshAfterPlay = false;
+function recordView(t, remove = false, delta = 0) {
+  if (window.weeProtected) return;
+  const list = watched(),
+    old = list.find((x) => x.id === t.id);
+  const keep = list.filter((x) => x.id !== t.id);
+  if (!remove) {
+    const entry = {
+      id: t.id,
+      title: t.title.slice(0, 180),
+      genres: t.genres.slice(0, 6),
+      year: t.year,
+      language: t.language,
+      poster: t.poster,
+      back: t.back,
+      summary: t.summary?.slice(0, 1400),
+      rating: t.rating,
+      episode: series(t) ? readPref("vanta:last:" + t.id + ":episode") : null,
+      at: Date.now(),
+      seconds: (old?.seconds || 0) + delta,
+      own: (old?.own || 0) + delta,
+    };
+    keep.unshift(entry);
+  }
+  localWrite("weeHistory", JSON.stringify(keep));
+  if (user) syncWatching({ [t.id]: remove ? null : keep[0] });
+  if (delta) refreshAfterPlay = true;
+  if (remove || !delta || list[0]?.id !== t.id) refreshWatching();
+}
+function syncWatching(changes = {}) {
+  const id = user.id,
+    key = scope() + "viewPending",
+    read = () => JSON.parse(localStorage.getItem(key) || "{}");
+  localStorage.setItem(key, JSON.stringify({ ...read(), ...changes }));
+  queue = queue
+    .then(async () => {
+      if (user?.id !== id) return;
+      const batch = read();
+      const deleted = Object.keys(batch).filter((k) => !batch[k]);
+      if (deleted.length)
+        await db
+          .from("wee_viewing")
+          .delete()
+          .eq("user_id", id)
+          .in("title_id", deleted)
+          .throwOnError();
+      const rows = Object.values(batch)
+        .filter(Boolean)
+        .map(({ seconds, own, at, ...metadata }) => ({
+          user_id: id,
+          title_id: metadata.id,
+          metadata,
+          device: deviceID(),
+          watched_seconds: own || 0,
+          last_played: new Date(at || Date.now()).toISOString(),
+        }));
+      if (rows.length)
+        await db
+          .from("wee_viewing")
+          .upsert(rows, { onConflict: "user_id,title_id,device" })
+          .throwOnError();
+      const dirty = read();
+      for (const k in batch)
+        if (JSON.stringify(dirty[k]) === JSON.stringify(batch[k]))
+          delete dirty[k];
+      localStorage.setItem(key, JSON.stringify(dirty));
+    })
+    .catch(() => {
+      if (user?.id === id)
+        statusLine("Viewing history saved locally · Sync pending");
+    });
+}
+async function loadWatching(gen, legacy) {
+  const id = user.id,
+    entries = new Map();
+  for (let start = 0; ; start += 500) {
+    const { data } = await db
+      .from("wee_viewing")
+      .select("title_id,metadata,last_played,device,watched_seconds")
+      .eq("user_id", id)
+      .order("last_played", { ascending: false })
+      .order("title_id")
+      .order("device")
+      .range(start, start + 499)
+      .throwOnError();
+    if (gen !== generation) return;
+    for (const row of data) {
+      const m = row.metadata;
+      if (!safeTitle(m) || row.title_id !== m.id) continue;
+      const entry = entries.get(m.id) || {
+        ...m,
+        at: Date.parse(row.last_played),
+        seconds: 0,
+        own: 0,
+      };
+      entry.seconds += Number(row.watched_seconds);
+      if (row.device === deviceID()) entry.own = Number(row.watched_seconds);
+      entries.set(m.id, entry);
+    }
+    if (data.length < 500) break;
+  }
+  const pending = JSON.parse(readPref("viewPending") || "{}");
+  const migrate =
+    legacy && typeof legacy === "string" && !readPref("historyMigrated");
+  if (migrate) {
+    const older = JSON.parse(legacy);
+    if (Array.isArray(older))
+      older.slice(0, 40).forEach((x, i) => {
+        if (safeTitle(x) && !entries.has(x.id) && !(x.id in pending))
+          pending[x.id] = { ...x, at: Date.now() - i, seconds: 0, own: 0 };
+      });
+  }
+  for (const [k, x] of Object.entries(pending))
+    x ? entries.set(k, x) : entries.delete(k);
+  localWrite(
+    "weeHistory",
+    JSON.stringify([...entries.values()].sort((a, b) => b.at - a.at)),
+  );
+  if (Object.keys(pending).length) syncWatching(pending);
+  if (migrate) {
+    localWrite("historyMigrated", "1");
+    sendChanges({ weeHistory: null });
+  }
+}
+let lastViewingCheck = 0;
+async function updateRecent() {
+  if (!user || modal.open || Date.now() - lastViewingCheck < 60000) return;
+  lastViewingCheck = Date.now();
+  const gen = generation;
+  await queue;
+  if (gen !== generation || modal.open) return;
+  try {
+    const before = readPref("weeHistory");
+    await loadWatching(gen);
+    if (gen === generation && before !== readPref("weeHistory"))
+      refreshWatching();
+  } catch {
+    if (gen === generation)
+      statusLine("Viewing history saved locally · Sync pending");
+  }
+}
+window.addEventListener("focus", updateRecent);
+window.addEventListener("online", () => {
+  if (user) {
+    syncWatching();
+    sendChanges({});
+    lastViewingCheck = 0;
+    updateRecent();
+  }
+});
+function viewingClock(t) {
+  let since = null,
+    interval,
+    remainder = 0;
+  function flush() {
+    if (since === null) return;
+    const now = performance.now();
+    remainder += Math.min(35000, now - since);
+    since = now;
+    const seconds = Math.floor(remainder / 1000);
+    if (seconds) {
+      recordView(t, false, seconds);
+      remainder -= seconds * 1000;
+    }
+  }
+  function pause() {
+    flush();
+    since = null;
+    clearInterval(interval);
+    window.removeEventListener("pagehide", pause);
+  }
+  function start() {
+    if (since !== null || window.weeProtected) return;
+    since = performance.now();
+    recordView(t);
+    interval = setInterval(flush, 30000);
+    window.addEventListener("pagehide", pause);
+  }
+  return { start, pause };
+}
+
 function surprise() {
-  const history = watched(),
+  const history = watched().slice(0, 40),
     seen = new Set(history.map((t) => t.id));
   const pool = unique([
     ...live,
@@ -459,7 +654,7 @@ function rowHeading(name) {
   return (
     {
       "Trending Now": "Trending now",
-      "Free to Watch": "Free to watch",
+
       "TV Shows": "TV shows",
       "Top Rated": "Top rated",
     }[name] || name
@@ -468,10 +663,11 @@ function rowHeading(name) {
 function homeRows() {
   const rows = collections();
   const names = [
+    recentPage,
     cinemaRow,
     tvRow,
     "Trending Now",
-    "Free to Watch",
+
     "Movies",
     "TV Shows",
     "Top Rated",
@@ -502,10 +698,10 @@ function homeRows() {
       ?.focus({ preventScroll: true });
 }
 
-const pageIcons = ["house", "film", "monitor", "free", "bookmark"];
+const pageIcons = ["house", "film", "monitor", "recent", "bookmark"];
 let homeScroll = 0,
   homeOffsets = [];
-const pages = ["Home", "Movies", "TV Shows", "Free to Watch", "My List"];
+const pages = ["Home", "Movies", "TV Shows", recentPage, "My List"];
 function render(next, restore = false) {
   if (page === "Home" && next !== "Home") {
     homeScroll = scrollY;
@@ -520,7 +716,7 @@ function render(next, restore = false) {
   $("nav").innerHTML = pages
     .map(
       (p, i) =>
-        `<button data-page="${p}" aria-label="${p}" ${p === page ? 'aria-current="page"' : ""} class="${p === page ? "active" : ""}">${icon(pageIcons[i], 21)}<span>${p === "Free to Watch" ? "Free" : p}</span></button>`,
+        `<button data-page="${p}" aria-label="${p}" ${p === page ? 'aria-current="page"' : ""} class="${p === page ? "active" : ""}">${icon(pageIcons[i], 21)}<span>${p === recentPage ? "Recent" : p}</span></button>`,
     )
     .join("");
   hero.hidden = page !== "Home";
@@ -544,6 +740,24 @@ function render(next, restore = false) {
     const items = collections()[page] || [],
       genres = [...new Set(items.flatMap((t) => t.genres))].sort();
     browse.innerHTML = `<div class="heading"><h2>${page}</h2>${genres.length ? `<select aria-label="Genre"><option value="">All genres</option>${genres.map((g) => `<option>${esc(g)}</option>`).join("")}</select>` : ""}</div>${items.length ? `<div class="grid">${cards(items)}</div>` : '<p>Choose My List on a title to save it here.</p><button class="primary" data-page="Home">Browse titles</button>'}`;
+    if (page === recentPage) {
+      const heading = browse.querySelector(".heading");
+      heading.insertAdjacentHTML(
+        "afterend",
+        stats() +
+          '<div class="statsNote"><span>' +
+          (user ? "Your account" : "This device") +
+          " · Time includes reported playback only.</span>" +
+          (items.length
+            ? '<button id="manageHistory">Manage history</button>'
+            : "") +
+          "</div>",
+      );
+      if (items.length) $("#manageHistory").onclick = historyPanel;
+      else
+        browse.querySelector("p").textContent =
+          "Start watching or mark a title as watched to see it here.";
+    }
     if (Object.hasOwn(shelfIcons, page)) {
       browse.insertAdjacentHTML("afterbegin", strip());
       if (!items.length)
@@ -715,6 +929,7 @@ function protectedPlayer(t) {
   openDialog(
     `<div class="body protected"><h2>${esc(t.title)}</h2><p id="shieldStatus" role="status">Opening the filtered player in a separate window…</p><div class="buttons"><button class="primary" id="shieldOpen" disabled>Show player</button><button class="secondary" data-detail="${t.id}">Other options</button></div><small>Only this player uses a temporary Chrome or Edge session. Closing this panel also closes the player.</small></div>`,
   );
+  const clock = viewingClock(t);
   const status = $("#shieldStatus"),
     button = $("#shieldOpen");
   async function command(action) {
@@ -743,11 +958,13 @@ function protectedPlayer(t) {
         return;
       }
       if (!state.open) {
+        clock.pause();
         status.textContent = "Player closed.";
         button.textContent = "Reopen player";
         return;
       }
-      if (state.played) recordView(t);
+      if (state.played) clock.start();
+      else clock.pause();
       if (series(t) && last !== state.last) {
         last = state.last;
         writePref(pref, last);
@@ -757,6 +974,7 @@ function protectedPlayer(t) {
       button.textContent = "Show player";
       timer = setTimeout(() => run("status"), 2000);
     } catch {
+      clock.pause();
       status.textContent =
         "The filtered player could not connect. Check that the local server and Chrome or Edge are available.";
       button.textContent = "Retry";
@@ -767,6 +985,7 @@ function protectedPlayer(t) {
   button.onclick = () => run("open");
   function finish() {
     if (stopped) return;
+    clock.pause();
     stopped = true;
     clearTimeout(timer);
     window.removeEventListener("pagehide", finish);
@@ -812,18 +1031,42 @@ function embedPlayer(t) {
     frame = null,
     current = "",
     manual = false;
+  const clock = viewingClock(t);
   function message(e) {
+    if (
+      frame &&
+      e.origin === "https://vidnest.pro" &&
+      e.data?.type === "wee:state"
+    ) {
+      let source = e.source;
+      try {
+        for (
+          let i = 0;
+          i < 4 && source && source !== window;
+          i++, source = source.parent
+        ) {
+          if (source === frame.contentWindow) {
+            if (e.data.playing === true) clock.start();
+            else clock.pause();
+            return;
+          }
+        }
+      } catch {}
+      return;
+    }
     if (!frame || e.source !== frame.contentWindow || e.origin !== origin)
       return;
     switch (e.data?.type) {
       case "vidzee:play":
-        recordView(t);
+        clock.start();
         note.textContent = "Playing";
         break;
       case "vidzee:pause":
+        clock.pause();
         note.textContent = "Paused";
         break;
       case "vidzee:ended":
+        clock.pause();
         note.textContent = "Finished";
         if (next && !next.disabled && !manual) next.click();
         break;
@@ -831,6 +1074,7 @@ function embedPlayer(t) {
   }
   window.addEventListener("message", message);
   disposePlayer = () => {
+    clock.pause();
     version++;
     window.removeEventListener("message", message);
     frame?.remove();
@@ -846,6 +1090,7 @@ function embedPlayer(t) {
     show(current, true);
   };
   function show(path, stopped = false) {
+    clock.pause();
     current = path;
     const filtered = shieldReady();
     if (stopped || (!filtered && !allowed)) {
@@ -905,6 +1150,7 @@ function embedPlayer(t) {
       e = Number(episode.value);
     if (![s, e].every((n) => Number.isInteger(n) && n >= 1 && n <= 99999))
       return;
+    clock.pause();
     writePref(pref, s + ":" + e);
     if (window.weeProtected) window.weeEpisode(s + ":" + e);
     next.disabled = manual
@@ -928,6 +1174,7 @@ function embedPlayer(t) {
   }
   let seasons = [];
   async function loadSeason(preferred = 1) {
+    clock.pause();
     const v = ++version,
       s = Number(season.value);
     next.disabled = true;
@@ -1001,7 +1248,7 @@ async function trailer(t) {
 function historyPanel() {
   const history = watched();
   openDialog(
-    `<div class="body"><h2>Watch history</h2><p>Surprise me uses up to 40 recent titles. Remove a title to stop using it for recommendations.</p><div class="historyList">${history.map((x, i) => `<div><span>${esc(x.title)}</span><button data-remove="${i}" aria-label="Remove ${esc(x.title)}">Remove</button></div>`).join("") || "<p>No titles watched yet.</p>"}</div><button id="backProfile" class="secondary">Back to profile</button></div>`,
+    `<div class="body"><h2>Watch history</h2><p>Removing a title also removes its watch time and genre counts.</p><div class="historyList">${history.map((x, i) => `<div><span>${esc(x.title)}</span><button data-remove="${i}" aria-label="Remove ${esc(x.title)}">Remove</button></div>`).join("") || "<p>No titles watched yet.</p>"}</div><button id="backProfile" class="secondary">Back to profile</button></div>`,
   );
   $("#backProfile").onclick = profile;
   for (const b of modal.querySelectorAll("[data-remove]"))
@@ -1013,15 +1260,15 @@ function historyPanel() {
 function profile() {
   const names = new Intl.DisplayNames(["en"], { type: "region" });
   openDialog(
-    `<div class="body"><h2>${user ? "Your account" : "Welcome to WeeMovies"}</h2><div id="account"></div><label>Viewing region <select id="region">${[...new Set([region, ..."US GB IN CA AU NZ IE DE FR ES IT NL PL PT BR MX AR ZA SE NO FI DK JP KR SG PH ID MY TH HK TW AE SA TR CH AT BE GR CZ HU RO IL PK EG NG CL CO PE UA".split(" ")])].map((r) => `<option value="${esc(r)}">${esc(names.of(r))}</option>`).join("")}</select></label><button class="primary" data-page="My List">My List (${saved.length})</button></div>`,
+    `<div class="body"><h2>${user ? "Your account" : "Welcome to WeeMovies"}</h2><div id="account"></div>${stats()}<label>Viewing region <select id="region">${[...new Set([region, ..."US GB IN CA AU NZ IE DE FR ES IT NL PL PT BR MX AR ZA SE NO FI DK JP KR SG PH ID MY TH HK TW AE SA TR CH AT BE GR CZ HU RO IL PK EG NG CL CO PE UA".split(" ")])].map((r) => `<option value="${esc(r)}">${esc(names.of(r))}</option>`).join("")}</select></label><button class="primary" data-page="My List">My List (${saved.length})</button></div>`,
   );
   modal
     .querySelector(".body")
     .insertAdjacentHTML(
       "beforeend",
-      '<button id="historyButton" class="secondary">Watch history</button>',
+      '<button id="historyButton" class="secondary" data-page="Recently Watched">Recently Watched</button>',
     );
-  $("#historyButton").onclick = historyPanel;
+
   accountPanel();
   $("#region").onchange = (e) => {
     writePref("vantaRegion", (region = e.target.value));
@@ -1078,6 +1325,10 @@ modal.onclose = () => {
   if (window.weeProtected) window.weeClose();
   stopPlayer();
   modal.innerHTML = "";
+  if (refreshAfterPlay) {
+    refreshAfterPlay = false;
+    refreshWatching();
+  }
 };
 modal.onclick = (e) => {
   if (e.target !== modal) return;
@@ -1271,8 +1522,10 @@ function playTitle(t, local) {
       if (resume > 3 && resume < video.duration - 3) video.currentTime = resume;
       msg.textContent = "";
     };
+    const clock = viewingClock(t);
+    video.onwaiting = video.onseeking = () => clock.pause();
     video.onplaying = () => {
-      recordView(t);
+      clock.start();
       writePref(lastKey, trackKey(track), !!local);
       msg.textContent = "";
     };
@@ -1282,12 +1535,17 @@ function playTitle(t, local) {
         last = Date.now();
       }
     };
-    video.onpause = save;
+    video.onpause = () => {
+      clock.pause();
+      save();
+    };
     video.onended = () => {
+      clock.pause();
       save();
       if (index + 1 < tracks.length) load(index + 1);
     };
     video.onerror = () => {
+      clock.pause();
       msg.textContent = track.file
         ? "This browser cannot play the file. Try an H.264 MP4."
         : "Could not load the stream. Check your connection or try again.";
@@ -1305,6 +1563,7 @@ function playTitle(t, local) {
     };
     window.addEventListener("pagehide", save);
     disposePlayer = () => {
+      clock.pause();
       save();
       window.removeEventListener("pagehide", save);
       video.onerror =
@@ -1448,11 +1707,12 @@ function refreshLibrary() {
 async function switchAccount(session) {
   const incoming = session?.user || null;
   if (incoming?.id === user?.id) return;
-  const gen = ++generation;
+  const gen = generation + 1;
   if (modal.open) {
     stopPlayer();
     modal.close();
   }
+  generation = gen;
   user = incoming;
   $("#profile").classList.toggle("signed", !!user);
   $("#profile").title = user?.email || "Sign in or create an account";
@@ -1476,8 +1736,7 @@ async function switchAccount(session) {
       if (key.startsWith("title:") && value) list.push(value);
       if (key === "vantaRegion" && /^[A-Z]{2}$/.test(value))
         localWrite(key, value);
-      if (key === "weeHistory" && typeof value === "string")
-        localWrite(key, value);
+
       if (/^vanta:(time|last):t?\d+/.test(key)) localWrite(key, value);
     }
     localWrite(
@@ -1490,6 +1749,9 @@ async function switchAccount(session) {
       ),
     );
     refreshLibrary();
+    await loadWatching(gen, rows.weeHistory);
+    if (gen !== generation) return;
+    refreshWatching();
     statusLine("Cloud sync active");
     if (Object.keys(pending).length) sendChanges({});
   } catch {
@@ -1684,7 +1946,7 @@ if (window.weeProtected) {
   embedPlayer(window.weeProtected);
   $(".filmhead button").textContent = "Close player";
 } else {
-  render(location.hash === "#watch" ? "Free to Watch" : "Home");
+  render(location.hash === "#recent" ? recentPage : "Home");
   if (location.hash === "#install") installPanel();
   loadCharts();
   backupData()

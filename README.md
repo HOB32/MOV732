@@ -20,7 +20,7 @@ Create a file named `.env` beside server.js with a single line such as `TMDB_REA
 
 Live mode requests weekly trends, the first page of TMDB search results, trailers and watch providers. Without credentials or when TMDB is unavailable, the home page uses the saved snapshot when available. The 45 starter titles and featured picks are stored locally. My List and the selected region are saved per browser and origin.
 
-Select a poster or the information button for watch options. Commercial titles require your own playable copy or access through an external provider. Availability comes from JustWatch via TMDB. Select Free to Watch for complete Blender shorts via YouTube. Embedding depends on the video owner, network and region. Use Play on YouTube if embedding is blocked.
+Select a poster or the information button for watch options. Commercial titles require your own playable copy or access through an external provider. Availability comes from JustWatch via TMDB. Search for a Blender short to play it via YouTube. Embedding depends on the video owner, network and region. Use Play on YouTube if embedding is blocked.
 
 ## Credits
 
@@ -32,7 +32,7 @@ Free films from Blender include [Big Buck Bunny](https://www.youtube.com/watch?v
 
 ## Full playback
 
-Choose Free to Watch, open a title marked Watch free and select Play Movie or Play Series. The HTML video player supports seeking, fullscreen, volume and resume. Bonanza includes season 1 episodes 19–32 and season 2 episodes 2–17. Use the season and episode menus or Next episode. The next available episode starts automatically when the current one ends. Playback position is stored locally.
+Open a title marked Watch free and select Play Movie or Play Series. The HTML video player supports seeking, fullscreen, volume and resume. Bonanza includes season 1 episodes 19–32 and season 2 episodes 2–17. Use the season and episode menus or Next episode. The next available episode starts automatically when the current one ends. Playback position is stored locally.
 
 The following streams are hosted by Internet Archive and marked public domain there. Availability depends on the host and your connection.
 
@@ -62,7 +62,7 @@ TMDB supplies the season and episode menus. If unavailable, enter positive seaso
 On localhost the Vidzee player opens in a temporary Chrome or Edge session. The player uses the Ghostery network filter engine with EasyList and a targeted filter for misleading extension prompts. The first run needs network access to fetch the list. Rules are cached in node_modules and refreshed daily. Close the parent dialog to stop the window. Do not install software requested by a third-party player.
 ## WeeMovies Shield
 
-Android and TV version 1.1.0 bundle the player filter and AndroidX WebKit 1.12.1. Update Android System WebView for document-start support. The app blocks known advertising hosts, new windows, downloads and scripted dialogs even when document-start is unavailable.
+Android and TV version 1.2.0 bundle the player filter and AndroidX WebKit 1.12.1. Update Android System WebView for document-start support. The app blocks known advertising hosts, new windows, downloads and scripted dialogs even when document-start is unavailable.
 
 For desktop Chrome or Edge, unzip WeeMovies-Shield.zip from the release, enable Developer mode on the extensions page, select Load unpacked and choose the folder containing manifest.json. Refresh the site. No store installation or automatic updates are provided. Never install software offered by a video frame.
 
@@ -74,6 +74,12 @@ On browsers without Shield, Vidzee stays unloaded until the viewer opts in per p
 
 The regional cinema chart intersects the first two TMDB now-playing pages with the first two weekly movie trend pages. Remaining slots follow now-playing order. The TV chart uses global weekly TV trends. These are popularity rankings, not ticket sales. The service caches successful weekly results for up to an hour. Change your viewing region via the avatar.
 
-Christian and True Story use TMDB keywords. Their classifications depend on TMDB contributors. Surprise me makes a weighted random selection from unseen titles using recent genres and avoids the previous six suggestions when possible. Playback signals or Mark watched add to the list. Open the avatar → Watch history to remove a title. The signed-in library stores up to 40 entries.
+Christian and True Story use TMDB keywords. Their classifications depend on TMDB contributors. Surprise me makes a weighted random selection from unseen titles using recent genres and avoids the previous six suggestions when possible. Playback signals or Mark watched add to the list. Open Recently Watched → Manage history to remove a title. Recommendations use the last 40 titles.
+
+## Private viewing history
+
+Apply backend/viewing.sql after supabase.sql when setting up a fresh project. Both are installed on the current project. Signed-in accounts save separate cumulative seconds by title and device, grouped by title for the Recent page. The latest 12 titles appear on Home. Each genre counts once per distinct title. Removing an entry removes its time and genre contribution. Guests use local browser storage only.
+
+The player saves reported playback at 30-second intervals and on pause or close. A manually marked title has no added time. Unsupported sources and embedded YouTube videos may not report playback. Older viewing records retain their titles without estimated times. Android 1.2 and the 1.1 extension also relay play and pause state from supported nested video frames.
 
 The hosted client calls the catalog Edge Function in backend/index.ts. It reads the weemovies_tmdb_v3 secret using its server-side database connection. The function serves public catalog data only, checks the site origin and publishable key, limits request rates per worker and allows only predefined TMDB routes. Never publish the TMDB key or a database password. The local Node server uses the same backend/catalog-api.mjs module.

@@ -740,8 +740,7 @@ dialog:has(.cinema) {
 }
 #account {
   margin: 20px 0 24px;
-  padding-bottom: 24px;
-  border-bottom: 1px solid #ffffff24;
+  padding-bottom: 0;
 }
 #account input {
   margin-top: 7px;
@@ -1789,8 +1788,8 @@ nav .active:after {
   font-size: 16px;
 }
 @media (min-width: 1050px) {
-  nav [data-page="Free to Watch"] span:after {
-    content: " to watch";
+  nav [data-page="Recently Watched"] span:after {
+    content: "ly watched";
   }
 }
 @media (max-width: 930px) {
@@ -1926,4 +1925,55 @@ nav .active:after {
 .embed #embedNote {
   font-size: 13px;
   color: #c3c3cc;
+}
+
+.viewStats {
+  display: flex;
+  gap: 24px 40px;
+  flex-wrap: wrap;
+  padding: 20px 0;
+  border-block: 1px solid #ffffff24;
+  margin: 20px 0;
+}
+.viewStats small,
+.body .viewStats small {
+  margin: 0 0 6px;
+  display: block;
+  color: #aaaab3;
+  font-size: 13px;
+}
+.viewStats strong {
+  font-size: clamp(18px, 1.7vw, 24px);
+  letter-spacing: -0.04em;
+}
+.viewStats div:last-child {
+  flex: 1 1 190px;
+}
+.statsNote {
+  display: flex;
+  gap: 14px;
+  justify-content: space-between;
+  color: #bcbcc3;
+  font-size: 14px;
+  margin-bottom: 24px;
+}
+.statsNote button {
+  color: white;
+  font-weight: 700;
+  flex: none;
+}
+#historyButton {
+  margin: 8px;
+}
+@media (max-width: 680px) {
+  .viewStats {
+    gap: 14px 30px;
+  }
+  .statsNote {
+    font-size: 12px;
+  }
+  .inner .heading {
+    flex-wrap: wrap;
+    gap: 10px;
+  }
 }

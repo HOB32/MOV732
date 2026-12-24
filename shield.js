@@ -165,13 +165,13 @@ async function launch(origin, title, headless = false) {
         if (current === instance) current = null;
         browser.close().catch(() => {});
       });
-      await page.exposeBinding("weePlayed", ({ frame }) => {
+      await page.exposeBinding("weePlayed", ({ frame }, playing) => {
         if (
           ["https://vidzee.site", "https://vidnest.pro"].includes(
             new URL(frame.url()).origin,
           )
         )
-          instance.played = true;
+          instance.played = playing === true;
       });
       await page.exposeBinding("weeEpisode", ({ frame }, value) => {
         if (

@@ -16,17 +16,36 @@
   )
     return;
 
-  document.addEventListener(
+  // Only relay play state. No title, URL, account or media data crosses frames.
+  let active;
+  for (const type of [
     "playing",
-    (event) => {
-      if (
-        event.target instanceof HTMLVideoElement &&
-        event.target.duration > 60
-      )
-        window.weePlayed?.();
-    },
-    true,
-  );
+    "pause",
+    "waiting",
+    "seeking",
+    "ended",
+    "error",
+    "emptied",
+  ]) {
+    document.addEventListener(
+      type,
+      (event) => {
+        const video = event.target;
+        if (!(video instanceof HTMLVideoElement)) return;
+        const playing = type === "playing";
+        if (playing && video.duration > 60) active = video;
+        if (active !== video) return;
+        window.weePlayed?.(playing);
+        if (location.hostname === "vidnest.pro")
+          window.top.postMessage(
+            { type: "wee:state", playing },
+            chain[chain.length - 1],
+          );
+        if (!playing) active = null;
+      },
+      true,
+    );
+  }
   // The player is isolated. Do not give its scripts access to normal browser tabs.
   const ads = [
     "[data-ad-slot]",
