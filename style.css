@@ -861,8 +861,11 @@ footer button:first-child {
   letter-spacing: -0.6px;
   gap: 6px;
 }
-.credits a {
-  background: none;
+.installBody .sources {
+  color: #a5a5af;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.5;
 }
 dialog {
   border: 1px solid #ffffff1f;
