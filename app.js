@@ -3,6 +3,7 @@ const hero = $("#hero"),
   browse = $("#browse"),
   modal = $("dialog");
 const paths = {
+  expand: "M8 3H3v5M16 3h5v5M3 16v5h5M21 16v5h-5",
   house: "M3 10 12 3l9 7v11h-6v-7H9v7H3Z",
   film: "M3 9h18v11H3ZM3 9l-1-5 18-2 1 5-18 2Zm4-5 3 4m3-5 3 4",
   actors:
@@ -78,12 +79,13 @@ function feature() {
   }
   const t = features[slide],
     upcoming = features[(slide + 1) % features.length];
-  hero.innerHTML = `<img class="scene" alt="" src="${t.back}"><div class="shade"></div><div class="intro">
+  hero.innerHTML = `<img class="scene" alt="" src="${t.back}"><div class="shade"></div><div class="intro"><div class="featureType"><span>W</span> ${series(t) ? "Series" : "Film"}</div>
 ${t.id === "693134" ? `<h1 class="dune" aria-label="Dune Part Two"><svg viewBox="0 0 440 74" fill="none" stroke="currentColor" stroke-width="6"><path d="M3 4h31a33 33 0 0 1 0 66H3M126 4v33a33 33 0 0 0 66 0V4M249 70V37a33 33 0 0 1 66 0v33M438 4h-31a33 33 0 0 0 0 66h31"/><circle cx="413" cy="37" r="6" fill="currentColor" stroke="none"/></svg><span>PART TWO</span></h1>` : `<h1 class="${t.title.length > 30 ? "longTitle" : ""}" title="${esc(t.title)}">${esc(t.title)}</h1>`}
 ${meta(t)}<p>${esc(t.summary)}</p><div class="buttons">${actions(t)}<button class="info round" data-detail="${t.id}" aria-label="Title details">${icon("info", 23)}</button></div></div>
 <div class="pager" aria-label="Featured titles">
  <button class="upcoming" data-slide="${(slide + 1) % features.length}" aria-label="Show next feature, ${esc(upcoming.title)}"><img alt="" src="${upcoming.back}"><span><small>Up next</small>${esc(upcoming.title)}</span>${icon("right", 18)}</button><div class="chapters"><span>0${slide + 1}</span>${features.map((x, i) => `<button class="dot ${slide === i ? "on" : ""}" data-slide="${i}" aria-label="${esc(x.title)}" aria-pressed="${slide === i}" title="${esc(x.title)}"></button>`).join("")}<span>0${features.length}</span></div>
  <button class="round" aria-label="Previous feature" data-slide="${(slide + features.length - 1) % features.length}">${icon("left", 18)}</button><button class="round" aria-label="Next feature" data-slide="${(slide + 1) % features.length}">${icon("right", 18)}</button></div>`;
+  decorateFeature(t);
 }
 const langCodes = {
   aa: "AAR",
@@ -280,7 +282,7 @@ function cards(items, wide = false) {
   return items
     .map(
       (t) =>
-        `<button class="card" data-detail="${t.id}"><div class="poster">${badges(t)}${playable(t) ? "<em>▶ Watch free</em>" : ""}${t.poster ? `<img alt="" loading="lazy" decoding="async" src="${esc(wide && t.back ? t.back : t.poster)}">` : ""}${score(t)}${has(t) ? "<b>✓</b>" : ""}</div><span>${esc(t.title)}</span><small>${t.castAs ? esc(t.castAs) : t.seenAt ? esc(new Date(t.seenAt).toLocaleDateString(undefined, { month: "short", day: "numeric" })) + (t.episode ? " · S" + esc(t.episode.replace(":", " E")) : "") + (t.seconds ? " · " + viewingTime(t.seconds) : "") : (series(t) ? "TV Show" : "Movie") + (t.genres?.length ? " · " + esc(t.genres[0]) : "")}</small></button>`,
+        `<button class="card" data-detail="${t.id}"><div class="poster"><span data-peek aria-hidden="true" title="Quick preview">•••</span>${badges(t)}${playable(t) ? "<em>▶ Watch free</em>" : ""}${t.poster ? `<img alt="" loading="lazy" decoding="async" src="${esc(wide && t.back ? t.back : t.poster)}">` : ""}${score(t)}${has(t) ? "<b>✓</b>" : ""}</div><span>${esc(t.title)}</span><small>${t.castAs ? esc(t.castAs) : t.seenAt ? esc(new Date(t.seenAt).toLocaleDateString(undefined, { month: "short", day: "numeric" })) + (t.episode ? " · S" + esc(t.episode.replace(":", " E")) : "") + (t.seconds ? " · " + viewingTime(t.seconds) : "") : (series(t) ? "TV Show" : "Movie") + (t.genres?.length ? " · " + esc(t.genres[0]) : "")}</small></button>`,
     )
     .join("");
 }
@@ -337,6 +339,19 @@ function strip() {
   return `<div class="categoryBar"><button class="categoryShift" hidden aria-label="Previous categories">${icon("left", 18)}</button><div class="categories" aria-label="Browse categories"><button data-page="Discover" aria-pressed="${page === "Discover"}"><svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 7h5m5 0h10M2 17h10m5 0h5"/><circle cx="9.5" cy="7" r="2.5"/><circle cx="14.5" cy="17" r="2.5"/></svg>Filters</button><button class="surprise" data-random>${icon("shuffle", 19)} Surprise me</button>${Object.keys(
     shelfIcons,
   )
+    .filter(
+      (n) =>
+        !viewer.kids ||
+        [
+          "Home",
+          "Family",
+          "Animation",
+          "Action",
+          "Comedy",
+          "Drama",
+          "Sci-Fi",
+        ].includes(n),
+    )
     .map(
       (name) =>
         `<button data-page="${name}" aria-pressed="${page === name}">${icon(name, 18)}${name === "Home" ? "All" : name}</button>`,
@@ -388,7 +403,8 @@ function watched() {
           x &&
           /^t?\d+$/.test(x.id) &&
           typeof x.title === "string" &&
-          Array.isArray(x.genres),
+          Array.isArray(x.genres) &&
+          allowed(x),
       )
       .map((x) => ({ ...x, genres: x.genres.map(String) }));
   } catch {
@@ -432,6 +448,13 @@ function recordView(t, remove = false, delta = 0) {
   if (window.weeProtected) return;
   const list = watched(),
     old = list.find((x) => x.id === t.id);
+  if (remove) {
+    writePref("resume:" + t.id, null);
+    localWrite(
+      "lastOpened",
+      JSON.stringify(openings().filter((x) => x.id !== t.id)),
+    );
+  }
   const keep = list.filter((x) => x.id !== t.id);
   if (!remove) {
     const entry = {
@@ -452,11 +475,16 @@ function recordView(t, remove = false, delta = 0) {
     keep.unshift(entry);
   }
   localWrite("weeHistory", JSON.stringify(keep));
-  if (user) syncWatching({ [t.id]: remove ? null : keep[0] });
+  if (user) {
+    if (profilePrefix())
+      sendChanges({ ["history:" + t.id]: remove ? null : keep[0] });
+    else syncWatching({ [t.id]: remove ? null : keep[0] });
+  }
   if (delta) refreshAfterPlay = true;
   if (remove || !delta || list[0]?.id !== t.id) refreshWatching();
 }
 function syncWatching(changes = {}) {
+  if (profilePrefix()) return;
   const id = user.id,
     key = scope() + "viewPending",
     read = () => JSON.parse(localStorage.getItem(key) || "{}");
@@ -500,6 +528,7 @@ function syncWatching(changes = {}) {
     });
 }
 async function loadWatching(gen, legacy) {
+  if (profilePrefix()) return;
   const id = user.id,
     entries = new Map();
   for (let start = 0; ; start += 500) {
@@ -698,14 +727,20 @@ async function loadCharts() {
     homeRows();
   }
   const data = await api(
-    "weekly?" + new URLSearchParams({ region, lang: preferredLanguage }),
+    "weekly?" +
+      new URLSearchParams({
+        region,
+        lang: preferredLanguage,
+        kids: viewer.kids ? "1" : "0",
+      }),
   );
   if (id !== chartVersion) return;
   const offline =
     !Array.isArray(data?.items) ||
     data.region !== region ||
     data.lang !== preferredLanguage;
-  const matches = (t) => !preferredLanguage || t.language === preferredLanguage;
+  const matches = (t) =>
+    allowed(t) && (!preferredLanguage || t.language === preferredLanguage);
   const available = offline ? unique([...catalog, ...otherTitles]) : data.items;
   live = remember(available.filter(matches));
   charts = {
@@ -761,7 +796,7 @@ function interactiveRow(key) {
     <div class="rowTools"><button data-expand>View all ${icon("right", 15)}</button>
     <button data-step="-1" aria-label="Previous ${title} titles">${icon("left", 16)}</button><button data-step="1" aria-label="Next ${title} titles">${icon("right", 16)}</button></div></div>
     <div class="collectionTabs" role="group" aria-label="${era ? "Media type" : "Collections"}">
-    ${tabs.map((label, i) => `<button data-theme="${i}" aria-pressed="${selected === i}">${label}</button>`).join("")}
+    ${tabs.map((label, i) => (viewer.kids && label === "True crime" ? "" : `<button data-theme="${i}" aria-pressed="${selected === i}">${label}</button>`)).join("")}
     ${era ? `<button data-year-shuffle>${icon("shuffle", 16)} Random year</button>` : ""}</div>
     <div class="rail ${era ? "landscape" : ""}" data-row="${key}" aria-live="polite"></div></section>`;
 }
@@ -889,6 +924,7 @@ function homeRows() {
   const categoryOffset = $(".categories")?.scrollLeft || 0;
   browse.innerHTML =
     strip() +
+    personalizedRows() +
     (charts?.offline
       ? '<p class="offlineMarket">Saved catalog · Regional listings are unavailable. <button data-refresh-market>Retry</button></p>'
       : "") +
@@ -910,6 +946,7 @@ function homeRows() {
     browse.insertAdjacentHTML("beforeend", interactiveRow("era"));
   setupCategories(categoryOffset);
   bindHomeShelves();
+  fillPersonal();
   for (const [name, left] of scrolls) {
     const r = browse.querySelector('[data-row="' + name + '"]');
     if (r) r.scrollLeft = left;
@@ -925,6 +962,8 @@ let homeScroll = 0,
   homeOffsets = [];
 const pages = ["Home", "Movies", "TV Shows", "Actors", recentPage, "My List"];
 function render(next, restore = false, initial = {}) {
+  dismissQuick();
+  if (viewer.kids && next === "Actors") next = "Home";
   if (next !== "Actors" && actorRoute())
     history.replaceState(null, "", location.pathname + location.search);
   shelfObserver?.disconnect();
@@ -939,9 +978,10 @@ function render(next, restore = false, initial = {}) {
   version++;
   clearTimeout(timer);
   $("nav").innerHTML = pages
-    .map(
-      (p, i) =>
-        `<button data-page="${p}" aria-label="${p}" ${p === page ? 'aria-current="page"' : ""} class="${p === page ? "active" : ""}">${icon(pageIcons[i], 21)}<span>${p === recentPage ? "Recent" : p}</span></button>`,
+    .map((p, i) =>
+      viewer.kids && p === "Actors"
+        ? ""
+        : `<button data-page="${p}" aria-label="${p}" ${p === page ? 'aria-current="page"' : ""} class="${p === page ? "active" : ""}">${icon(pageIcons[i], 21)}<span>${p === recentPage ? "Recent" : p}</span></button>`,
     )
     .join("");
   hero.hidden = page !== "Home";
@@ -1141,6 +1181,13 @@ function yearOptions(selected, first = 1870, last = yearNow + 3) {
 }
 function availableGenres(kind) {
   return Object.entries(genreIds)
+    .filter(
+      ([name]) =>
+        !viewer.kids ||
+        !["War", "Thriller", "Horror", "Crime", "War & Politics"].includes(
+          name,
+        ),
+    )
     .filter(([name, id]) =>
       id >= 10762
         ? kind === "tv"
@@ -1176,11 +1223,25 @@ function filterLocally(f) {
     : unique([...titles.values(), ...catalog]);
   const items = source.filter(
     (t) =>
+      allowed(t) &&
       (!f.kind || f.kind === "all" || series(t) === (f.kind === "tv")) &&
       (!f.q || t.title.toLowerCase().includes(f.q.toLowerCase())) &&
       (!f.year || String(t.year) === String(f.year)) &&
       (!genre || matchesGenre(t, genre)) &&
       (!f.lang || t.language === f.lang) &&
+      (!f.decade || Math.floor(+t.year / 10) === +f.decade / 10) &&
+      !f.provider &&
+      !f.runtime &&
+      !f.cast &&
+      (!f.mood ||
+        {
+          fun: ["Comedy"],
+          uplifting: ["Family", "Comedy"],
+          intense: ["Action", "Crime", "Thriller"],
+          curious: ["Mystery", "Documentary"],
+          romantic: ["Romance", "Drama"],
+          escape: ["Adventure", "Fantasy", "Science Fiction"],
+        }[f.mood]?.some((g) => t.genres.includes(g))) &&
       (!f.rating || t.rating >= Number(f.rating)) &&
       (f.sort !== "upcoming" || Number(t.year) > yearNow),
   );
@@ -1203,7 +1264,11 @@ function filterLocally(f) {
 const pageCache = new Map();
 async function catalogPage(f) {
   f = { lang: preferredLanguage, ...f };
-  const params = new URLSearchParams({ region, lang: f.lang });
+  const params = new URLSearchParams({
+    region,
+    lang: f.lang,
+    kids: viewer.kids ? "1" : "0",
+  });
   for (const k of [
     "kind",
     "year",
@@ -1211,6 +1276,11 @@ async function catalogPage(f) {
     "rating",
     "sort",
     "collection",
+    "mood",
+    "runtime",
+    "decade",
+    "provider",
+    "cast",
     "q",
     "page",
   ])
@@ -1219,7 +1289,8 @@ async function catalogPage(f) {
   const cached = pageCache.get(key);
   if (cached && Date.now() < cached.until) return cached.request;
   const request = api(key).then((data) => {
-    if (data && Array.isArray(data.items)) return data;
+    if (data && Array.isArray(data.items))
+      return { ...data, items: data.items.filter(allowed) };
     pageCache.delete(key);
     return filterLocally(f);
   });
@@ -1245,6 +1316,10 @@ function discover(name, initial = {}) {
   const defaults = {
     kind: fixedKind,
     year: "",
+    mood: "",
+    runtime: "",
+    decade: "",
+    provider: "",
     lang: preferredLanguage,
     rating: "",
     genre: String(genreIds[name] || ""),
@@ -1269,7 +1344,7 @@ function discover(name, initial = {}) {
       ? `<div class="query">${icon("search")}<input maxlength="150" placeholder="Search titles or a year" aria-label="Search titles" type="search"><button data-return aria-label="Close search">${icon("close")}</button></div>`
       : `<div class="heading"><h2>${esc(name)}</h2><button id="lookup">${icon("search", 17)} Search titles</button></div>`
   }
-  ${fixedKind === "all" ? `<div class="searchModes" role="group" aria-label="Title type">${tabs()}${searching ? '<button data-actor-search data-page="Actors">Actors</button>' : ""}</div>` : ""}
+  ${fixedKind === "all" ? `<div class="searchModes" role="group" aria-label="Title type">${tabs()}${searching && !viewer.kids ? '<button data-actor-search data-page="Actors">Actors</button>' : ""}</div>` : ""}
   <div class="filters ${searching ? "byTitle" : ""}" ${weekly ? "hidden" : ""}>
   ${searching || Object.hasOwn(genreIds, name) ? "" : select("genre", "Genre", genreOptions(state.kind, state.genre))}
   ${select("year", "Year", '<option value="">All years</option>' + yearOptions(state.year))}
@@ -1293,11 +1368,84 @@ function discover(name, initial = {}) {
           ),
         ) + select("sort", "Sort by", choices(orderOptions, state.sort))
   }
-  <button class="resetFilters" type="button">Reset</button></div></div>
+  ${!searching && !weekly ? '<button type="button" id="moreFilters" aria-expanded="false">More filters ' + icon("down", 15) + "</button>" : ""}
+  <button class="resetFilters" type="button">Reset</button></div>
+  ${
+    !searching && !weekly
+      ? `<div class="filters extraFilters" hidden>
+  ${select("mood", "Mood", choices({ "": "Any mood", fun: "Light & funny", uplifting: "Feel-good", intense: "Adrenaline", curious: "Curious", romantic: "Romantic", escape: "Escape" }, state.mood))}
+  ${select(
+    "decade",
+    "Decade",
+    '<option value="">All decades</option>' +
+      Array.from(
+        { length: Math.floor((yearNow - 1900) / 10) + 1 },
+        (_, i) => Math.floor(yearNow / 10) * 10 - i * 10,
+      )
+        .map((y) => '<option value="' + y + '">' + y + "s</option>")
+        .join(""),
+  )}
+  ${select("runtime", "Runtime", choices({ "": "Any length", short: "Under 30 min", half: "30–59 min", hour: "60–89 min", feature: "90–119 min", long: "120+ min" }, state.runtime))}
+  ${select("provider", "Streaming service", '<option value="">All services</option>')}
+  </div>`
+      : ""
+  }</div>
   <div id="results"></div>`;
   if (types) setupCategories();
   const results = $("#results"),
     input = $(".query input");
+
+  const extra = $(".extraFilters"),
+    more = $("#moreFilters");
+  let services = [],
+    serviceRegion = "";
+  function updateExtra() {
+    if (!extra) return;
+    const count = ["provider", "decade", "runtime", "mood"].filter(
+      (k) => state[k],
+    ).length;
+    more.innerHTML =
+      "More filters" + (count ? " (" + count + ")" : "") + icon("down", 15);
+    if (serviceRegion !== region) {
+      services = [];
+      state.provider = "";
+      if (!extra.hidden) loadServices();
+    }
+    const select = extra.querySelector("[data-filter=provider]");
+    const options = services.filter(
+      (p) => state.kind === "all" || p[state.kind],
+    );
+    select.innerHTML =
+      '<option value="">' +
+      (services.length
+        ? "All services"
+        : serviceRegion === region
+          ? "Services unavailable"
+          : "All services") +
+      "</option>" +
+      options
+        .map((p) => `<option value="${p.id}">${esc(p.name)}</option>`)
+        .join("");
+    select.value = state.provider;
+    if (select.selectedIndex === -1) {
+      state.provider = "";
+      select.value = "";
+    }
+  }
+  async function loadServices() {
+    const current = (serviceRegion = region);
+    const list = await api("services?region=" + region);
+    if (!extra.isConnected || current !== region) return;
+    services = Array.isArray(list) ? list : [];
+    updateExtra();
+  }
+  if (more)
+    more.onclick = () => {
+      extra.hidden = !extra.hidden;
+      more.setAttribute("aria-expanded", String(!extra.hidden));
+      if (!extra.hidden && !services.length) loadServices();
+    };
+
   const yearSelect = $("[data-filter=year]");
   function read() {
     const f = { ...state };
@@ -1359,6 +1507,7 @@ function discover(name, initial = {}) {
     load(0, true);
   }
   function sync() {
+    updateExtra();
     for (const b of browse.querySelectorAll("[data-kind]"))
       b.setAttribute("aria-pressed", String(b.dataset.kind === state.kind));
     for (const el of browse.querySelectorAll("[data-filter]")) {
@@ -1383,6 +1532,26 @@ function discover(name, initial = {}) {
       if (previous.year) input.value = previous.q;
     }
     state[e.target.dataset.filter] = value;
+    if (value) {
+      const key = e.target.dataset.filter;
+      const clear = (k) => {
+        state[k] = "";
+        const el = browse.querySelector('[data-filter="' + k + '"]');
+        if (el) el.value = "";
+      };
+      if (key === "year") clear("decade");
+      if (key === "decade") clear("year");
+      if (key === "sort" && value === "upcoming") {
+        clear("provider");
+        clear("decade");
+      }
+      if (["provider", "decade"].includes(key) && state.sort === "upcoming") {
+        state.sort = "popular";
+        $("[data-filter=sort]").value = "popular";
+      }
+    }
+    updateExtra();
+
     state.page = 1;
     load();
   };
@@ -1523,6 +1692,27 @@ async function actorScreen() {
     <div class="actorToolbar"><span role="status" class="actorCount"></span>
     <select aria-label="Sort actors"><option value="featured">Featured</option><option value="name">Name A–Z</option></select></div>
     <div class="actorResults"></div>`;
+  const follows = favoritePeople();
+  if (follows.length)
+    root
+      .querySelector(".actorTitle")
+      .insertAdjacentHTML(
+        "afterend",
+        '<div class="favPeople">' +
+          follows
+            .map(
+              (p) =>
+                '<button data-fav-id="' +
+                p.id +
+                '">★ ' +
+                esc(p.name) +
+                "</button>",
+            )
+            .join("") +
+          "</div>",
+      );
+  for (const button of root.querySelectorAll("[data-fav-id]"))
+    button.onclick = () => visitActors(+button.dataset.favId);
   const input = root.querySelector("input"),
     sort = root.querySelector("select"),
     output = root.querySelector(".actorResults"),
@@ -1681,7 +1871,7 @@ async function showFilmography(root, id) {
   root.innerHTML = `<div class="actorHero">
     ${art ? `<img class="creditArt" alt="" src="${esc(art)}">` : ""}
     ${profilePicture(profile)}
-    <div><h2>${esc(profile.name)}</h2><p>${movies} ${movies === 1 ? "movie" : "movies"} · ${shows} ${shows === 1 ? "TV show" : "TV shows"}</p></div>
+    <div><h2>${esc(profile.name)}</h2><p>${movies} ${movies === 1 ? "movie" : "movies"} · ${shows} ${shows === 1 ? "TV show" : "TV shows"}</p><button class="followActor" id="followActor"></button></div>
   </div>
   ${offline ? '<div class="actorToolbar"><span role="status">Showing saved credits only</span><button class="secondary" data-retry>Retry live</button></div>' : ""}
   <div class="searchModes" role="group" aria-label="Acting credits">${Object.entries(
@@ -1703,6 +1893,7 @@ async function showFilmography(root, id) {
       .join("")}</select>
     <select aria-label="Sort credits"><option value="known">Known for</option><option value="newest">Newest first</option><option value="oldest">Oldest first</option><option value="rating">Top rated</option></select>
   </div><div class="filmography"></div>`;
+  bindFavorite(profile);
   const output = root.querySelector(".filmography"),
     input = root.querySelector("input"),
     [year, sort] = root.querySelectorAll("select");
@@ -1755,7 +1946,437 @@ async function showFilmography(root, id) {
   draw();
 }
 
+// Only the active feature requests a transparent title treatment.
+const treatments = new Map();
+function decorateFeature(t) {
+  const heading = hero.querySelector("h1:not(.dune)");
+  if (!heading || navigator.connection?.saveData) return;
+  if (!treatments.has(t.id)) {
+    if (treatments.size >= 15)
+      treatments.delete(treatments.keys().next().value);
+    treatments.set(t.id, api("art/" + path(t)));
+  }
+  treatments.get(t.id).then((data) => {
+    if (!heading.isConnected || !data?.logo) return;
+    const img = new Image();
+    img.decoding = "async";
+    img.alt = t.title;
+    img.onload = () => {
+      if (heading.isConnected) {
+        heading.className = "titleTreatment";
+        heading.replaceChildren(img);
+      }
+    };
+    img.src = data.logo;
+  });
+}
+function favoritePeople() {
+  try {
+    return JSON.parse(readPref("favoritePeople") || "[]")
+      .filter((x) => Number.isSafeInteger(x.id) && typeof x.name === "string")
+      .slice(0, 24);
+  } catch {
+    return [];
+  }
+}
+function bindFavorite(person) {
+  const button = $("#followActor");
+  const draw = () => {
+    const active = favoritePeople().some((x) => x.id === person.id);
+    button.setAttribute("aria-pressed", String(active));
+    button.textContent = active ? "✓ Favourite actor" : "+ Favourite actor";
+  };
+  button.onclick = () => {
+    const list = favoritePeople(),
+      on = list.some((x) => x.id === person.id);
+    const next = on
+      ? list.filter((x) => x.id !== person.id)
+      : [{ id: person.id, name: person.name }, ...list].slice(0, 24);
+    localWrite("favoritePeople", JSON.stringify(next));
+    if (user) sendChanges({ favoritePeople: next });
+    draw();
+  };
+  draw();
+}
+let featuredPerson = 0;
+function taste() {
+  const history = watched(),
+    seen = new Set(history.map((t) => t.id)),
+    scores = new Map();
+  [...history.slice(0, 35), ...saved.slice(0, 12)].forEach((t, i) => {
+    for (const g of t.genres)
+      scores.set(
+        g,
+        (scores.get(g) || 0) +
+          (1 + Math.min((t.seconds || 0) / 1800, 1)) / (1 + i / 10),
+      );
+  });
+  const genres = [...scores].sort((a, b) => b[1] - a[1]).map(([g]) => g);
+  const favorites = viewer.kids ? [] : favoritePeople();
+  const actor = favorites.find((p) => p.id === featuredPerson) || favorites[0];
+  const score = (t) => t.genres.reduce((n, g) => n + (scores.get(g) || 0), 0);
+  const picks = regionalTitles()
+    .filter((t) => !seen.has(t.id) && score(t) > 0)
+    .sort((a, b) => score(b) - score(a) || b.rating - a.rating);
+  return { seen, picks, actor, genres };
+}
+function specialRail(label, key, content) {
+  return `<section class="personal" data-personal="${key}"><div class="heading"><h2>${esc(label)}</h2><div class="rowTools"><button data-step="-1" aria-label="Previous ${esc(label)}">${icon("left", 16)}</button><button data-step="1" aria-label="Next ${esc(label)}">${icon("right", 16)}</button></div></div><div data-row="${key}" class="rail ${key === "resume" ? "landscape" : ""}">${content}</div></section>`;
+}
+function personalizedRows() {
+  const { picks, actor, genres } = taste();
+  const ongoing = unique([...openings(), ...recentTitles().slice(0, 40)])
+    .map((t) => ({ t, v: progress(t) }))
+    .filter(({ t, v }) => !v?.done && !v?.local && (v || t.seconds > 0))
+    .sort((a, b) => (b.v?.at || b.t.seenAt || 0) - (a.v?.at || a.t.seenAt || 0))
+    .slice(0, 12)
+    .map((item) => item.t);
+  remember(ongoing);
+  let html = ongoing.length
+    ? specialRail(
+        "Continue watching",
+        "resume",
+        ongoing.map(resumeCard).join(""),
+      )
+    : "";
+  if (picks.length || genres.length) {
+    const title = genres[0]
+      ? "More " + genres[0].toLowerCase() + " for you"
+      : "Picked for you";
+    html += specialRail(title, "taste", cards(picks.slice(0, 12)));
+  }
+  if (actor && charts && !charts.offline) {
+    const people = favoritePeople();
+    const row = specialRail(
+      "Starring " + actor.name,
+      "favorites",
+      "<span class='shelfMessage'>Finding films…</span>",
+    );
+    const options = people
+      .map(
+        (p) =>
+          "<option value='" +
+          p.id +
+          "' " +
+          (p.id === actor.id ? "selected" : "") +
+          ">" +
+          esc(p.name) +
+          "</option>",
+      )
+      .join("");
+    html +=
+      people.length === 1
+        ? row
+        : row.replace(
+            "<h2>Starring " + esc(actor.name) + "</h2>",
+            () =>
+              '<h2>Starring <select id="favoriteChoice" aria-label="Favourite actor">' +
+              options +
+              "</select></h2>",
+          );
+  }
+  return html;
+}
+async function fillPersonal() {
+  if (!charts || charts.offline) return;
+  const { seen, actor, genres, picks } = taste();
+  const rail = $('[data-row="taste"]'),
+    stars = $('[data-row="favorites"]');
+  async function fill(node, filter, initial = []) {
+    const data = await catalogPage(filter);
+    if (!node.isConnected) return;
+    const items = unique([
+      ...initial,
+      ...(data.offline ? [] : remember(data.items)),
+    ])
+      .filter((t) => t.poster && !seen.has(t.id))
+      .slice(0, 12);
+    if (!items.length) {
+      if (node === stars && $("#favoriteChoice"))
+        node.innerHTML =
+          '<span class="shelfMessage">No new films here. Try another actor.</span>';
+      else node.closest("section").remove();
+    } else if (!node.contains(document.activeElement))
+      node.innerHTML = cards(items);
+  }
+  const genre = genres
+    .map(
+      (g) =>
+        genreIds[g] ||
+        {
+          "Action & Adventure": 28,
+          "Sci-Fi & Fantasy": 878,
+          "Science Fiction": 878,
+        }[g],
+    )
+    .find(Boolean);
+  if (rail && picks.length < 12 && genre)
+    fill(rail, { kind: "all", genre: String(genre) }, picks);
+  if (stars && actor) fill(stars, { kind: "movie", cast: String(actor.id) });
+  const chooser = $("#favoriteChoice");
+  if (chooser)
+    chooser.onchange = () => {
+      featuredPerson = Number(chooser.value);
+      homeRows();
+      $("#favoriteChoice")?.focus({ preventScroll: true });
+    };
+}
+// One still preview for the whole page. Avoid video downloads on hover.
+let quickPanel, quickDelay;
+function dismissQuick() {
+  clearTimeout(quickDelay);
+  quickPanel?.remove();
+  quickPanel = null;
+}
+function quickLook(card, explicit = false) {
+  dismissQuick();
+  if (modal.open || !card.isConnected) return;
+  const t = titles.get(card.dataset.detail);
+  if (!t || !allowed(t)) return;
+  const panel = (quickPanel = document.createElement("aside"));
+  panel.className = "quickPanel";
+  panel.dataset.top = String(scrollY);
+  panel.setAttribute("aria-label", t.title + " preview");
+  panel.innerHTML = `<button class="quickClose" aria-label="Close preview">${icon("close", 16)}</button>
+ ${t.back ? `<img src="${esc(t.back)}" alt="">` : ""}
+ <div><b>${esc(t.title)}</b>${meta(t)}<p>${esc(t.summary || "")}</p>
+ <div class="quickButtons"><button class="primary" data-quickplay="${t.id}">${icon("play", 15)} ${progress(t) && !progress(t).done ? "Resume" : "Play"}</button>
+ <button class="secondary" data-save="${t.id}">${listLabel(t)}</button>
+ <button data-detail="${t.id}" aria-label="More details">${icon("down", 18)}</button></div></div>`;
+  document.body.append(panel);
+  const r = card.getBoundingClientRect();
+  panel.style.left =
+    Math.max(
+      10,
+      Math.min(
+        innerWidth - panel.offsetWidth - 10,
+        r.left + r.width / 2 - panel.offsetWidth / 2,
+      ),
+    ) + "px";
+  panel.style.top =
+    Math.max(
+      10,
+      Math.min(
+        innerHeight - panel.offsetHeight - 10,
+        r.top + r.height / 2 - panel.offsetHeight / 2,
+      ),
+    ) + "px";
+  panel.querySelector(".quickClose").onclick = () => {
+    dismissQuick();
+    card.focus({ preventScroll: true });
+  };
+  if (explicit) {
+    panel.dataset.explicit = "yes";
+    panel.querySelector(".primary").focus({ preventScroll: true });
+  } else panel.onpointerleave = dismissQuick;
+}
+browse.addEventListener("pointerover", (e) => {
+  const card = e.target.closest(".card[data-detail]");
+  if (
+    quickPanel?.dataset.explicit ||
+    !card ||
+    e.pointerType !== "mouse" ||
+    card.contains(e.relatedTarget) ||
+    document.documentElement.classList.contains("lite") ||
+    card.closest(".personal[data-personal=resume]")
+  )
+    return;
+  clearTimeout(quickDelay);
+  quickDelay = setTimeout(() => {
+    if (card.matches(":hover")) quickLook(card);
+  }, 620);
+});
+document.addEventListener(
+  "pointerdown",
+  (e) => {
+    if (quickPanel && !quickPanel.contains(e.target)) dismissQuick();
+  },
+  true,
+);
+document.addEventListener(
+  "click",
+  (e) => {
+    const trigger = e.target.closest("[data-peek]");
+    if (trigger) {
+      e.stopPropagation();
+      quickLook(trigger.closest(".card"), true);
+    }
+  },
+  true,
+);
+document.addEventListener(
+  "keydown",
+  (e) => {
+    if (e.key === "Escape" && quickPanel) {
+      e.stopImmediatePropagation();
+      quickPanel.querySelector(".quickClose").click();
+    }
+    if (
+      !modal.open &&
+      e.key.toLowerCase() === "i" &&
+      e.target.matches(".card[data-detail]")
+    )
+      quickLook(e.target, true);
+  },
+  true,
+);
+window.addEventListener(
+  "scroll",
+  () => {
+    if (!quickPanel || quickPanel.dataset.top !== String(scrollY))
+      dismissQuick();
+  },
+  { passive: true },
+);
+window.addEventListener("resize", dismissQuick);
+
+function openings() {
+  try {
+    return JSON.parse(readPref("lastOpened") || "[]")
+      .map(safeTitle)
+      .filter((t) => t && allowed(t));
+  } catch {
+    return [];
+  }
+}
+function rememberOpening(t) {
+  const opened = [
+    safeTitle(t),
+    ...openings().filter((item) => item.id !== t.id),
+  ].slice(0, 12);
+  localWrite("lastOpened", JSON.stringify(opened));
+}
+function progress(t) {
+  try {
+    const v = JSON.parse(readPref("resume:" + t.id) || "null");
+    return v &&
+      Number.isFinite(v.at) &&
+      (!v.episode || /^\d{1,5}:\d{1,5}$/.test(v.episode))
+      ? v
+      : null;
+  } catch {
+    return null;
+  }
+}
+function checkpoint(
+  t,
+  position,
+  duration,
+  episode = "",
+  done = false,
+  local = false,
+) {
+  if (window.weeProtected) return;
+  const valid =
+    Number.isFinite(position) &&
+    Number.isFinite(duration) &&
+    duration > 0 &&
+    position >= 0 &&
+    position <= duration;
+  const old = progress(t);
+  if (!valid && !done && old && !old.done && old.episode === episode) return;
+  const value = {
+    position: valid ? Math.round(position) : 0,
+    duration: valid ? Math.round(duration) : 0,
+    episode,
+    done,
+    local,
+    at: Date.now(),
+  };
+  localWrite("resume:" + t.id, JSON.stringify(value));
+  if (user && !local) sendChanges({ ["resume:" + t.id]: value });
+  refreshAfterPlay = true;
+}
+function resumeCard(t) {
+  const v = progress(t),
+    episode = v?.episode || t.episode;
+  const percent = v?.duration
+    ? Math.min(100, Math.round((100 * v.position) / v.duration))
+    : 0;
+  const info = v?.duration
+    ? Math.ceil((v.duration - v.position) / 60) + " min left"
+    : "Open player";
+  return `<button class="card resumeCard" data-quickplay="${t.id}"><div class="poster">${t.back || t.poster ? `<img loading="lazy" src="${esc(t.back || t.poster)}" alt="">` : ""}<i>${icon("play", 21)}</i>${v?.duration ? `<progress aria-label="Playback progress" value="${percent}" max="100"></progress>` : ""}</div><span>${esc(t.title)}</span><small>${episode ? "S" + esc(episode.replace(":", " E")) + " · " : ""}${info}</small></button>`;
+}
+function quickPlay(t) {
+  if (!t || !allowed(t)) return;
+  const v = progress(t);
+  if (playable(t)) playTitle(t);
+  else if (t.full) trailer(t);
+  else if (series(t))
+    playSelected(t, v?.episode || selectedEpisode(t) || "1:1");
+  else startEmbed(t);
+}
+function cancelCountdown() {
+  const el = $("#upNext");
+  if (el) {
+    clearInterval(el.tick);
+    el.remove();
+  }
+}
+function countdown(next) {
+  if (!next || next.disabled || !next.isConnected || $("#upNext")) return;
+  const box = document.createElement("div");
+  box.id = "upNext";
+  box.innerHTML =
+    '<span role="status"></span><button class="secondary">Cancel</button><button class="primary">Play now</button>';
+  $(".cinema").append(box);
+  let left = 8;
+  const start = () => {
+    cancelCountdown();
+    if (next.isConnected) next.click();
+  };
+  box.querySelector(".secondary").onclick = cancelCountdown;
+  box.querySelector(".primary").onclick = start;
+  const label = box.querySelector("span");
+  const update = () => (label.textContent = "Next episode in " + left + "s");
+  update();
+  box.tick = setInterval(() => {
+    if (!box.isConnected) {
+      clearInterval(box.tick);
+      return;
+    }
+    if (document.hidden) return;
+    if (--left <= 0) start();
+    else update();
+  }, 1000);
+  box.querySelector(".secondary").focus({ preventScroll: true });
+}
+function floatingTools(container, video) {
+  const tools = document.createElement("div");
+  tools.className = "floatingTools";
+  tools.innerHTML =
+    (video
+      ? '<button data-skip="-10" aria-label="Back 10 seconds">−10s</button><button data-skip="10" aria-label="Forward 10 seconds">+10s</button>'
+      : "") +
+    '<button class="fullPlayer" aria-label="Toggle fullscreen">' +
+    icon("expand", 20) +
+    "</button>";
+  container.append(tools);
+  const full = tools.querySelector(".fullPlayer");
+  if (!container.requestFullscreen && !video?.webkitEnterFullscreen)
+    full.hidden = true;
+  full.onclick = async () => {
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen();
+      else if (container.requestFullscreen) await container.requestFullscreen();
+      else video.webkitEnterFullscreen();
+    } catch {
+      modal.querySelector(".theatreToggle")?.click();
+    }
+  };
+  for (const b of tools.querySelectorAll("[data-skip]"))
+    b.onclick = () => {
+      if (video.readyState >= 1)
+        video.currentTime = Math.max(
+          0,
+          Math.min(video.duration, video.currentTime + Number(b.dataset.skip)),
+        );
+    };
+}
+
 function openDialog(html) {
+  dismissQuick();
   stopPlayer();
   modal.innerHTML =
     `<button class="round close" aria-label="Close" data-close>${icon("close")}</button>` +
@@ -1934,6 +2555,7 @@ function titlePanels(t) {
 }
 
 function details(t) {
+  if (!t || !allowed(t)) return;
   openDialog(
     `<div class="art" style="background-image:linear-gradient(transparent 32%,#141416),${t.back || t.poster ? `url('${esc(t.back || t.poster)}')` : "none"}"></div><div class="body titleBody"><h2>${esc(t.title)}</h2>${meta(t)}${actions(t)}<div class="overview"><p>${esc(t.summary)}</p></div></div>`,
   );
@@ -2159,7 +2781,60 @@ function embedPlayer(t) {
     current = "",
     manual = false;
   const clock = viewingClock(t);
+  const code = () => (tv ? current.split("/").slice(2).join(":") : "");
+  let lastPoint = 0,
+    canResume = true;
+  function report(data) {
+    if (!data || typeof data !== "object" || !current) return;
+    const position = Number(data.currentTime ?? data.time),
+      duration = Number(data.duration);
+    if (
+      Number.isFinite(position) &&
+      Number.isFinite(duration) &&
+      duration > 0 &&
+      position <= duration &&
+      position > 0 &&
+      (Date.now() - lastPoint >= 8000 ||
+        data.playing === false ||
+        data.event === "pause")
+    ) {
+      checkpoint(t, position, duration, code());
+      lastPoint = Date.now();
+    }
+  }
+  function finished() {
+    clock.pause();
+    checkpoint(t, 0, 0, code(), true);
+    note.textContent = "Finished";
+    if (!manual) countdown(next);
+  }
   function message(e) {
+    if (
+      frame &&
+      e.source === frame.contentWindow &&
+      e.origin === server.origin &&
+      server === playbackServers[2] &&
+      e.data?.type !== "wee:state"
+    ) {
+      let msg = e.data;
+      if (typeof msg === "string" && msg.length < 4096) {
+        try {
+          msg = JSON.parse(msg);
+        } catch {
+          return;
+        }
+      }
+      if (msg?.type !== "PLAYER_EVENT") return;
+      const evt = msg.data;
+      if (evt?.event === "ended") {
+        finished();
+        return;
+      }
+      if (evt?.event === "play") clock.start();
+      if (evt?.event === "pause") clock.pause();
+      if (["play", "pause", "timeupdate"].includes(evt?.event)) report(evt);
+      return;
+    }
     if (
       frame &&
       (e.origin === "https://vidnest.pro" ||
@@ -2177,6 +2852,29 @@ function embedPlayer(t) {
           i++, source = source.parent
         ) {
           if (source === frame.contentWindow) {
+            if (e.data.ended) {
+              finished();
+              return;
+            }
+            if (canResume && e.data.playing === true && e.data.duration > 60) {
+              canResume = false;
+              const point = progress(t);
+              if (
+                point &&
+                !point.done &&
+                point.episode === code() &&
+                point.position > 3 &&
+                Math.abs(point.duration - e.data.duration) < 3 &&
+                e.data.currentTime < 4
+              ) {
+                e.source.postMessage(
+                  { type: "wee:resume", position: point.position },
+                  e.origin,
+                );
+                lastPoint = Date.now();
+              }
+            }
+            report(e.data);
             if (e.data.playing === true) clock.start();
             else clock.pause();
             note.textContent = e.data.playing === true ? "Playing" : "";
@@ -2193,6 +2891,7 @@ function embedPlayer(t) {
       e.origin !== server.origin
     )
       return;
+    report(e.data);
     switch (e.data?.type) {
       case "vidzee:play":
         clock.start();
@@ -2203,9 +2902,7 @@ function embedPlayer(t) {
         note.textContent = "Paused";
         break;
       case "vidzee:ended":
-        clock.pause();
-        note.textContent = "Finished";
-        if (next && !next.disabled && !manual) next.click();
+        finished();
         break;
     }
   }
@@ -2242,6 +2939,9 @@ function embedPlayer(t) {
     show(current, true);
   };
   function show(path, stopped = false) {
+    cancelCountdown();
+    lastPoint = 0;
+    canResume = true;
     clock.pause();
     current = path;
     if (stopped) {
@@ -2256,6 +2956,27 @@ function embedPlayer(t) {
     $("#shieldState").textContent = shieldLabel();
     retry.hidden = stop.hidden = false;
     const url = playerURL(server, path, t.imdb_id);
+    const savedPoint = progress(t);
+    if (
+      savedPoint &&
+      !savedPoint.done &&
+      savedPoint.episode === code() &&
+      savedPoint.position > 3 &&
+      server === playbackServers[0]
+    )
+      url.searchParams.set("startAt", Math.floor(savedPoint.position));
+    if (
+      savedPoint &&
+      !savedPoint.done &&
+      savedPoint.episode === code() &&
+      savedPoint.position > 3 &&
+      server === playbackServers[2]
+    )
+      url.searchParams.set("progress", Math.floor(savedPoint.position));
+    if (!window.weeProtected && t.genres) {
+      rememberOpening(t);
+      checkpoint(t, 0, 0, code());
+    }
     frame = document.createElement("iframe");
     frame.title = t.title + " · " + server.name;
     frame.allow =
@@ -2279,6 +3000,7 @@ function embedPlayer(t) {
       { once: true },
     );
     screen.replaceChildren(frame);
+    floatingTools(screen);
   }
   $("#retry").onclick = () => (current ? show(current) : embedPlayer(t));
   if (!tv) {
@@ -2407,7 +3129,7 @@ function historyPanel() {
 }
 function profile() {
   openDialog(
-    `<div class="body"><h2>${user ? "Your account" : "Welcome to WeeMovies"}</h2><div id="account"></div>
+    `<div class="body"><h2>${user ? "Your account" : "Welcome to WeeMovies"}</h2><button id="switchViewer">${avatar(viewer)}<span><b>${esc(viewer.name)}</b><small>${viewer.kids ? "Kids · " : ""}Switch or add profiles</small></span>${icon("right", 18)}</button><div id="account"></div>
   <section class="marketSettings">
    <h3>Movies & TV shows</h3>
    <p>Choose where you watch and the original language of the titles you want to see.</p>
@@ -2429,6 +3151,7 @@ function profile() {
   settings.textContent = "App settings · " + shieldLabel();
   settings.onclick = installPanel;
   modal.querySelector(".body").append(settings);
+  $("#switchViewer").onclick = profilePicker;
   accountPanel();
   $("#region").onchange = (e) => {
     writePref("vantaRegion", e.target.value);
@@ -2574,6 +3297,10 @@ document.addEventListener("click", (e) => {
     if (e.detail === 0)
       hero.querySelector(control)?.focus({ preventScroll: true });
   }
+  if (d.quickplay) {
+    quickPlay(titles.get(d.quickplay));
+    return;
+  }
   if (d.detail) {
     if (window.weeProtected) modal.close();
     else details(titles.get(d.detail));
@@ -2610,6 +3337,7 @@ document.addEventListener("click", (e) => {
 window.onscroll = () => $("header").classList.toggle("solid", scrollY > 40);
 let disposePlayer;
 function stopPlayer() {
+  cancelCountdown();
   disposePlayer?.();
   disposePlayer = null;
 }
@@ -2708,11 +3436,20 @@ function playTitle(t, local) {
     video.autoplay = true;
     video.setAttribute("aria-label", t.title + " " + (track.name || ""));
     $("#screen").replaceChildren(video);
+    floatingTools($("#screen"), video);
     msg.textContent = "Loading video…";
     const src = track.file ? URL.createObjectURL(track.file) : track.src;
     let last = 0;
     function save() {
       if (video.readyState >= 1 && video.currentTime > 0) {
+        checkpoint(
+          t,
+          video.currentTime,
+          video.duration,
+          series(t) ? track.season + ":" + track.episode : "",
+          video.ended || video.currentTime > video.duration - 3,
+          !!local,
+        );
         if (video.ended || video.currentTime > video.duration - 3)
           writePref(key, null, !!local);
         else writePref(key, String(video.currentTime), !!local);
@@ -2730,7 +3467,7 @@ function playTitle(t, local) {
       msg.textContent = "";
     };
     video.ontimeupdate = () => {
-      if (Date.now() - last > 4000) {
+      if (Date.now() - last > 12000) {
         save();
         last = Date.now();
       }
@@ -2742,7 +3479,7 @@ function playTitle(t, local) {
     video.onended = () => {
       clock.pause();
       save();
-      if (index + 1 < tracks.length) load(index + 1);
+      if (index + 1 < tracks.length) countdown(next);
     };
     video.onerror = () => {
       clock.pause();
@@ -2815,7 +3552,132 @@ let user = null,
   generation = 0,
   queue = Promise.resolve();
 
-const scope = () => (user ? "vanta:user:" + user.id + ":" : "");
+// Profiles use a separate key prefix within the owning account. The first
+// profile retains all keys from earlier releases, including its device history.
+const accountScope = () => (user ? "vanta:user:" + user.id + ":" : "");
+const faces = [
+  "#be253e",
+  "#2863ae",
+  "#137768",
+  "#9c5826",
+  "#7e48af",
+  "#b53574",
+];
+const mainProfile = { id: "main", name: "Main", avatar: 0, kids: false };
+let profiles = [mainProfile],
+  viewer = mainProfile;
+function loadProfiles() {
+  try {
+    const list = JSON.parse(
+      localStorage.getItem(accountScope() + "profiles") || "[]",
+    );
+    profiles = list
+      .filter(
+        (p) =>
+          p &&
+          typeof p.name === "string" &&
+          p.name.trim() &&
+          Number.isInteger(p.avatar) &&
+          faces[p.avatar] &&
+          /^(main|[a-f0-9-]{36})$/.test(p.id),
+      )
+      .slice(0, 6);
+  } catch {
+    profiles = [];
+  }
+  if (!profiles.some((p) => p.id === "main")) profiles.unshift(mainProfile);
+  viewer =
+    profiles.find(
+      (p) => p.id === localStorage.getItem(accountScope() + "active"),
+    ) || profiles[0];
+  $("#profile").innerHTML = avatar(viewer);
+  $("#profile").title = "Account · " + viewer.name;
+  document.body.classList.toggle("kids", !!viewer.kids);
+}
+const profilePrefix = () =>
+  viewer.id === "main" ? "" : "person:" + viewer.id + ":";
+function avatar(p) {
+  return `<span aria-hidden="true" class="face face${p.avatar}" style="background:${faces[p.avatar]}"><i></i></span>`;
+}
+function profilePicker() {
+  openDialog(
+    `<div class="body picker"><h2>Who’s watching?</h2><div class="viewers">${profiles.map((p, i) => `<div><button data-viewer="${i}" aria-pressed="${p.id === viewer.id}">${avatar(p)}<b>${esc(p.name)}</b><small>${p.kids ? "Kids" : p.id === viewer.id ? "Watching now" : "Switch"}</small></button><button data-edit-viewer="${i}" aria-label="Edit ${esc(p.name)}">Edit</button></div>`).join("")}${profiles.length < 6 ? '<button id="addViewer"><span>+</span>Add profile</button>' : ""}</div><button class="secondary" id="accountBack">Back to account</button></div>`,
+  );
+  $("#accountBack").onclick = profile;
+  $("#addViewer")?.addEventListener("click", () => editViewer());
+  for (const b of modal.querySelectorAll("[data-viewer]"))
+    b.onclick = () => selectViewer(profiles[+b.dataset.viewer]);
+  for (const b of modal.querySelectorAll("[data-edit-viewer]"))
+    b.onclick = () => editViewer(+b.dataset.editViewer);
+}
+async function selectViewer(p) {
+  const owner = accountScope();
+  await queue;
+  if (owner !== accountScope() || !p) return;
+  localStorage.setItem(owner + "active", p.id);
+  modal.close();
+  await switchAccount(user ? { user } : null, true);
+}
+function editViewer(i) {
+  const original = profiles[i],
+    p = original || {
+      id: crypto.randomUUID(),
+      avatar: profiles.length % faces.length,
+      name: "",
+      kids: false,
+    };
+  openDialog(`<form class="body editViewer"><h2>${original ? "Edit profile" : "New profile"}</h2>
+ <label>Profile name<input required maxlength="24" autocomplete="off" name="nickname" value="${esc(p.name)}"></label>
+ <fieldset><legend>Choose an avatar</legend>${faces.map((_, n) => `<label><input type="radio" name="face" value="${n}" aria-label="Avatar ${n + 1}" ${p.avatar === n ? "checked" : ""}>${avatar({ avatar: n })}</label>`).join("")}</fieldset>
+ ${!original ? '<label class="child"><input name="child" type="checkbox"> Kids profile</label>' : ""}
+ <p>${p.kids || !original ? "Kids profiles browse Family and Kids titles. This is a browsing filter, not a parental lock." : "Each profile has its own list, preferences and history."}</p>
+ <div class="buttons"><button class="primary" type="submit">Save profile</button><button class="secondary" type="button" id="cancelViewer">Cancel</button></div></form>`);
+  $("#cancelViewer").onclick = profilePicker;
+  const form = $(".editViewer");
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    const name = form.elements.nickname.value.trim();
+    if (!name) {
+      form.elements.nickname.focus();
+      return;
+    }
+    const updated = {
+      ...p,
+      name,
+      avatar: Number(form.elements.face.value),
+      kids: original ? original.kids : form.elements.child.checked,
+    };
+    if (original) profiles[i] = updated;
+    else profiles.push(updated);
+    localStorage.setItem(accountScope() + "profiles", JSON.stringify(profiles));
+    if (user) sendChanges({ profiles }, true);
+    selectViewer(updated);
+  };
+}
+function familyTitle(t) {
+  return (
+    t.genres.some((g) => g === "Family" || g === "Kids") &&
+    !t.genres.some((g) =>
+      ["Horror", "Crime", "Thriller", "War", "War & Politics"].includes(g),
+    )
+  );
+}
+function allowed(t) {
+  return !viewer.kids || familyTitle(t);
+}
+function initViewer() {
+  loadProfiles();
+  saved = JSON.parse(readPref("vantaList") || "[]")
+    .map(safeTitle)
+    .filter((t) => t && allowed(t));
+  titles.clear();
+  for (const t of [...saved, ...catalog]) titles.set(t.id, t);
+  const r = readPref("vantaRegion");
+  region = regions.includes(r) ? r : defaultRegion;
+  preferredLanguage = languagePreference(readPref("vantaLanguage"));
+}
+
+const scope = () => accountScope() + profilePrefix();
 const readPref = (k) => localStorage.getItem(scope() + k);
 const localWrite = (k, v) =>
   v == null
@@ -2830,10 +3692,14 @@ function statusLine(s) {
   syncStatus = s;
   if ($("#sync")) $("#sync").textContent = s;
 }
-function sendChanges(changes) {
+function sendChanges(changes, shared = false) {
   const id = user.id,
     gen = generation;
-  const dirty = scope() + "pending";
+  const dirty = accountScope() + "pending";
+  if (!shared && profilePrefix())
+    changes = Object.fromEntries(
+      Object.entries(changes).map(([k, v]) => [profilePrefix() + k, v]),
+    );
   const pending = {
     ...JSON.parse(localStorage.getItem(dirty) || "{}"),
     ...changes,
@@ -2899,7 +3765,7 @@ function safeTitle(t) {
 function refreshLibrary() {
   saved = JSON.parse(readPref("vantaList") || "[]")
     .map(safeTitle)
-    .filter(Boolean);
+    .filter((t) => t && allowed(t));
   const savedRegion = readPref("vantaRegion");
   changeMarket(
     regions.includes(savedRegion) ? savedRegion : defaultRegion,
@@ -2930,9 +3796,9 @@ function refreshLibrary() {
     homeRows();
   } else render(page);
 }
-async function switchAccount(session) {
+async function switchAccount(session, changed = false) {
   const incoming = session?.user || null;
-  if (incoming?.id === user?.id) return;
+  if (!changed && incoming?.id === user?.id) return;
   const gen = generation + 1;
   if (modal.open) {
     stopPlayer();
@@ -2941,7 +3807,24 @@ async function switchAccount(session) {
   generation = gen;
   user = incoming;
   $("#profile").classList.toggle("signed", !!user);
-  $("#profile").title = user?.email || "Sign in or create an account";
+  featuredPerson = 0;
+  const priorKids = !!viewer.kids;
+  loadProfiles();
+  if (changed || !!viewer.kids !== priorKids) {
+    if (actorRoute())
+      history.replaceState(null, "", location.pathname + location.search);
+    page = "Home";
+    homeScroll = 0;
+    homeOffsets = [];
+    themeIndex = 0;
+    charts = null;
+    live = [];
+    features = [];
+    slide = 0;
+    pageCache.clear();
+    render("Home");
+    loadCharts();
+  }
   refreshLibrary();
   if (!user) return;
   statusLine("Checking cloud library…");
@@ -2952,11 +3835,38 @@ async function switchAccount(session) {
       .eq("user_id", user.id);
     if (gen !== generation) return;
     if (error) throw error;
-    const pending = JSON.parse(readPref("pending") || "{}");
-    const rows = {
+    const pending = JSON.parse(
+      localStorage.getItem(accountScope() + "pending") || "{}",
+    );
+    const records = {
       ...Object.fromEntries(data.map((r) => [r.item_key, r.value.data])),
       ...pending,
     };
+    if (Array.isArray(records.profiles)) {
+      localStorage.setItem(
+        accountScope() + "profiles",
+        JSON.stringify(records.profiles),
+      );
+      loadProfiles();
+    }
+    const prefix = profilePrefix();
+    const rows = Object.fromEntries(
+      Object.entries(records)
+        .filter(([k]) =>
+          prefix ? k.startsWith(prefix) : !k.startsWith("person:"),
+        )
+        .map(([k, v]) => [k.slice(prefix.length), v]),
+    );
+    if (prefix)
+      localWrite(
+        "weeHistory",
+        JSON.stringify(
+          Object.entries(rows)
+            .filter(([k, v]) => k.startsWith("history:") && safeTitle(v))
+            .map(([, v]) => v)
+            .sort((a, b) => b.at - a.at),
+        ),
+      );
     const list = [];
     for (const [key, value] of Object.entries(rows)) {
       if (key.startsWith("title:") && value) list.push(value);
@@ -2966,6 +3876,10 @@ async function switchAccount(session) {
       )
         localWrite(key, value);
 
+      if (key === "favoritePeople" && Array.isArray(value))
+        localWrite(key, JSON.stringify(value));
+      if (/^resume:t?\d+$/.test(key))
+        localWrite(key, value ? JSON.stringify(value) : null);
       if (/^vanta:(time|last):t?\d+/.test(key)) localWrite(key, value);
     }
     localWrite(
@@ -3206,6 +4120,10 @@ if (location.protocol === "https:" && "serviceWorker" in navigator)
     .catch(() => {});
 function weeBack() {
   if (modal.open) {
+    if ($("#upNext")) {
+      cancelCountdown();
+      return true;
+    }
     if (modal.classList.contains("theatre")) {
       modal.querySelector(".theatreToggle").click();
       return true;
@@ -3237,6 +4155,28 @@ document.addEventListener("keydown", (e) => {
     el.matches("video,iframe,input,select,textarea")
   )
     return;
+  if (
+    television() &&
+    !modal.open &&
+    el.closest(".rail") &&
+    el.matches(".card") &&
+    ["ArrowLeft", "ArrowRight"].includes(e.key)
+  ) {
+    e.preventDefault();
+    const other =
+      e.key === "ArrowRight"
+        ? el.nextElementSibling
+        : el.previousElementSibling;
+    if (other) {
+      other.focus({ preventScroll: true });
+      other.scrollIntoView({
+        block: "nearest",
+        inline: "nearest",
+        behavior: "instant",
+      });
+    }
+    return;
+  }
   const parent = modal.open ? modal : document;
   const targets = [
     ...parent.querySelectorAll(
@@ -3247,7 +4187,8 @@ document.addEventListener("keydown", (e) => {
   const sign = ["ArrowUp", "ArrowLeft"].includes(e.key) ? -1 : 1;
   let best,
     score = Infinity;
-  if (el === document.body) best = targets[0];
+  if (el === document.body)
+    best = television() && !modal.open ? $("nav .active") : targets[0];
   else if (
     horizontal &&
     ((el.matches(".card") && el.closest(".rail")) || el.closest(".categories"))
@@ -3287,6 +4228,7 @@ if (window.weeProtected) {
   embedPlayer(window.weeProtected);
   $(".filmhead button").textContent = "Close player";
 } else {
+  initViewer();
   render(
     actorRoute() ? "Actors" : location.hash === "#recent" ? recentPage : "Home",
   );
