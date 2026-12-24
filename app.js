@@ -50,14 +50,14 @@ const listLabel = (t) =>
   icon(has(t) ? "check" : "bookmark", 18) + (has(t) ? "In My List" : "My List");
 const playable = (t) => t.stream || t.episodes;
 const actions = (t) =>
-  `<div class="actions"><button class="primary" data-${playable(t) ? "play" : t.full ? "trailer" : "embed"}="${t.id}">${icon("play", 19)} ${playable(t) ? (series(t) ? "Play Series" : "Play Movie") : t.full ? "Play film" : series(t) ? "Watch series" : "Watch movie"}</button><button class="secondary" data-save="${t.id}">${listLabel(t)}</button></div>`;
+  `<div class="actions"><button class="primary" data-${series(t) ? "choose" : playable(t) ? "play" : t.full ? "trailer" : "embed"}="${t.id}">${icon(series(t) ? "film" : "play", 19)} ${series(t) ? "Choose episode" : "Watch here"}</button><button class="secondary" data-save="${t.id}">${listLabel(t)}</button></div>`;
 const features = catalog.slice(0, 5);
 function feature() {
   const t = features[slide],
     upcoming = features[(slide + 1) % features.length];
   hero.innerHTML = `<img class="scene" alt="" src="${t.back}"><div class="shade"></div><div class="intro">
 ${slide === 0 ? `<h1 class="dune" aria-label="Dune Part Two"><svg viewBox="0 0 440 74" fill="none" stroke="currentColor" stroke-width="6"><path d="M3 4h31a33 33 0 0 1 0 66H3M126 4v33a33 33 0 0 0 66 0V4M249 70V37a33 33 0 0 1 66 0v33M438 4h-31a33 33 0 0 0 0 66h31"/><circle cx="413" cy="37" r="6" fill="currentColor" stroke="none"/></svg><span>PART TWO</span></h1>` : `<h1>${esc(t.title)}</h1>`}
-${meta(t)}<p>${esc(t.summary)}</p><div class="buttons">${actions(t)}<button class="info round" data-detail="${t.id}" aria-label="More information and where to watch">${icon("info", 23)}</button></div></div>
+${meta(t)}<p>${esc(t.summary)}</p><div class="buttons">${actions(t)}<button class="info round" data-detail="${t.id}" aria-label="Title details">${icon("info", 23)}</button></div></div>
 <div class="pager" aria-label="Featured titles">
  <button class="upcoming" data-slide="${(slide + 1) % features.length}" aria-label="Show next feature, ${esc(upcoming.title)}"><img alt="" src="${upcoming.back}"><span><small>Up next</small>${esc(upcoming.title)}</span>${icon("right", 18)}</button><div class="chapters"><span>0${slide + 1}</span>${features.map((x, i) => `<button class="dot ${slide === i ? "on" : ""}" data-slide="${i}" aria-label="${esc(x.title)}" aria-pressed="${slide === i}" title="${esc(x.title)}"></button>`).join("")}<span>05</span></div>
  <button class="round" aria-label="Previous feature" data-slide="${(slide + 4) % 5}">${icon("left", 18)}</button><button class="round" aria-label="Next feature" data-slide="${(slide + 1) % 5}">${icon("right", 18)}</button></div>`;
@@ -950,8 +950,7 @@ async function showEpisodes(t, panel) {
     : await api(source);
   if (!panel.isConnected) return;
   if (!seasons?.length) {
-    panel.innerHTML =
-      "<p>Episode names are unavailable. Choose a season and episode in the player.</p>";
+    episodeForm(t, panel);
     return;
   }
   const last = selectedEpisode(t);
@@ -982,6 +981,11 @@ async function showEpisodes(t, panel) {
     status.textContent = episodes.length
       ? episodes.length + " episode" + (episodes.length === 1 ? "" : "s")
       : "Choose an episode in the player";
+    if (!episodes.length) {
+      status.textContent = "";
+      episodeForm(t, rows, season);
+      return;
+    }
     let offset = 0;
     function more() {
       rows.querySelector(".moreEpisodes")?.remove();
@@ -1009,12 +1013,7 @@ async function showEpisodes(t, panel) {
   }
   rows.onclick = (event) => {
     const code = event.target.closest("[data-pick]")?.dataset.pick;
-    if (!code) return;
-    if (t.episodes) {
-      const track = t.episodes.find((x) => x.season + ":" + x.episode === code);
-      writePref("vanta:last:" + t.id, track.src);
-    } else writePref(episodeKey(t), code);
-    modal.querySelector(".titleBody .actions .primary").click();
+    if (code) playSelected(t, code);
   };
   select.onchange = update;
   update();
@@ -1081,20 +1080,18 @@ function titlePanels(t) {
 
 function details(t) {
   openDialog(
-    `<div class="art" style="background-image:linear-gradient(transparent 32%,#141416),url('${t.back || t.poster}')"></div><div class="body titleBody"><h2>${esc(t.title)}</h2>${meta(t)}${actions(t)}<div class="overview"><p>${esc(t.summary)}</p><h3>Where to watch · ${esc(region)}</h3><div id="services"></div>${external("https://www.themoviedb.org/" + path(t) + "/watch?locale=" + region, "See watch options")}<small>Availability by JustWatch. A subscription or rental may be required.</small></div></div>`,
+    `<div class="art" style="background-image:linear-gradient(transparent 32%,#141416),url('${t.back || t.poster}')"></div><div class="body titleBody"><h2>${esc(t.title)}</h2>${meta(t)}${actions(t)}<div class="overview"><p>${esc(t.summary)}</p></div></div>`,
   );
   addFilePicker(t);
-  const alternate = document.createElement("button");
-  alternate.className = "files";
-  if (playable(t) || t.full) {
-    alternate.dataset.embed = t.id;
-    alternate.textContent = "Try Vidzee";
-  } else {
+  const local = modal.querySelector(".local");
+  if (!playable(t) && !t.full) {
+    const alternate = document.createElement("button");
+    alternate.className = "files";
     alternate.dataset.trailer = t.id;
-    alternate.textContent = "Watch Trailer";
+    alternate.textContent = "Watch trailer";
+    alternate.insertAdjacentHTML("afterbegin", icon("film", 16));
+    local.prepend(alternate);
   }
-  alternate.insertAdjacentHTML("afterbegin", icon("film", 16));
-  modal.querySelector(".local").prepend(alternate);
   const seenButton = document.createElement("button");
   seenButton.className = "files";
   const refreshSeen = () =>
@@ -1109,38 +1106,53 @@ function details(t) {
     );
     refreshSeen();
   };
-  alternate.after(seenButton);
-  if (series(t) && selectedEpisode(t)) {
-    const [season, episode] = selectedEpisode(t).split(":");
-    modal.querySelector(".actions .primary").innerHTML =
-      icon("play", 18) + " Play S" + season + " E" + episode;
-  }
-  if (playable(t)) {
-    modal.querySelector("h3").textContent = series(t)
-      ? "30 episodes · 2 seasons"
-      : "Full movie";
-    modal.querySelector(".overview > small").textContent =
-      "Public domain selection from Internet Archive.";
-    modal.querySelector("a").remove();
-    titlePanels(t);
-    return;
-  }
-  if (t.full) {
-    modal.querySelector("h3").textContent = "Blender open film";
-    modal.querySelector("a").remove();
-    modal.querySelector(".overview > small").textContent =
-      "Watch the complete short film for free on YouTube.";
-    titlePanels(t);
-    return;
+  local.insertBefore(
+    seenButton,
+    local.querySelector("button:not([data-trailer])"),
+  );
+  if (playable(t) || t.full) {
+    const credit = document.createElement("small");
+    credit.textContent = t.full
+      ? "Blender open film · YouTube"
+      : "Public domain · Internet Archive";
+    local.after(credit);
   }
   titlePanels(t);
-  const services = $("#services");
-  api("providers/" + path(t) + "?region=" + region).then((data) => {
-    if (data)
-      services.innerHTML = data
-        .map(([k, names]) => `<p><b>${k}</b> · ${esc(names)}</p>`)
-        .join("");
-  });
+}
+function startEmbed(target) {
+  if (
+    location.protocol === "http:" &&
+    ["127.0.0.1", "localhost"].includes(location.hostname) &&
+    !window.weeProtected
+  )
+    protectedPlayer(target);
+  else embedPlayer(target);
+}
+function playSelected(t, code) {
+  if (t.episodes) {
+    const track = t.episodes.find((x) => x.season + ":" + x.episode === code);
+    if (!track) return;
+    writePref("vanta:last:" + t.id, track.src);
+    playTitle(t);
+  } else {
+    writePref(episodeKey(t), code);
+    startEmbed(t);
+  }
+}
+function episodeForm(t, panel, season = 1) {
+  const [lastSeason, lastEpisode] = selectedEpisode(t).split(":");
+  panel.innerHTML =
+    '<form class="manualChoice"><label>Season<input type="number" name="s" min="1" max="99999" required></label><label>Episode<input type="number" name="e" min="1" max="99999" required></label><button class="primary" type="submit">Watch here</button></form>';
+  const form = panel.querySelector("form");
+  form.elements.s.value = lastSeason || season;
+  form.elements.e.value = lastEpisode || 1;
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    playSelected(
+      t,
+      Number(form.elements.s.value) + ":" + Number(form.elements.e.value),
+    );
+  };
 }
 function protectedPlayer(t) {
   const session = crypto.randomUUID(),
@@ -1149,7 +1161,7 @@ function protectedPlayer(t) {
     timer,
     stopped = false;
   openDialog(
-    `<div class="body protected"><h2>${esc(t.title)}</h2><p id="shieldStatus" role="status">Opening the filtered player in a separate window…</p><div class="buttons"><button class="primary" id="shieldOpen" disabled>Show player</button><button class="secondary" data-detail="${t.id}">Other options</button></div><small>Only this player uses a temporary Chrome or Edge session. Closing this panel also closes the player.</small></div>`,
+    `<div class="body protected"><h2>${esc(t.title)}</h2><p id="shieldStatus" role="status">Opening the filtered player in a separate window…</p><div class="buttons"><button class="primary" id="shieldOpen" disabled>Show player</button><button class="secondary" data-detail="${t.id}">Back to details</button></div><small>Only this player uses a temporary Chrome or Edge session. Closing this panel also closes the player.</small></div>`,
   );
   const clock = viewingClock(t);
   const status = $("#shieldStatus"),
@@ -1459,7 +1471,7 @@ async function trailer(t) {
   let video = t.full || t.video || (await api("video/" + path(t)))?.video;
   if (current !== modal.lastChild || !modal.open) return;
   openDialog(
-    `<div class="body"><h3>${esc(t.title)}</h3>${video && location.protocol !== "file:" ? `<iframe allowfullscreen allow="autoplay; encrypted-media" title="${t.full ? "Film" : "Trailer"}" src="https://www.youtube-nocookie.com/embed/${video}?autoplay=1"></iframe>` : ""}<div class="buttons">${external(video ? "https://www.youtube.com/watch?v=" + video : link, video ? "Play on YouTube" : "Find trailer on YouTube")}<button class="secondary" data-detail="${t.id}">Where to watch</button></div></div>`,
+    `<div class="body"><h3>${esc(t.title)}</h3>${video && location.protocol !== "file:" ? `<iframe allowfullscreen allow="autoplay; encrypted-media" title="${t.full ? "Film" : "Trailer"}" src="https://www.youtube-nocookie.com/embed/${video}?autoplay=1"></iframe>` : ""}<div class="buttons">${external(video ? "https://www.youtube.com/watch?v=" + video : link, video ? "Play on YouTube" : "Find trailer on YouTube")}<button class="secondary" data-detail="${t.id}">Back to details</button></div></div>`,
   );
 }
 function historyPanel() {
@@ -1620,15 +1632,14 @@ document.addEventListener("click", (e) => {
     else details(titles.get(d.detail));
   }
   if (d.play) playTitle(titles.get(d.play));
-  if (d.embed) {
-    const target = titles.get(d.embed);
-    if (
-      location.protocol === "http:" &&
-      ["127.0.0.1", "localhost"].includes(location.hostname) &&
-      !window.weeProtected
-    )
-      protectedPlayer(target);
-    else embedPlayer(target);
+  if (d.embed) startEmbed(titles.get(d.embed));
+  if (d.choose) {
+    if (!b.closest(".titleBody")) details(titles.get(d.choose));
+    const tab = modal.querySelector(".detailTabs button:nth-child(2)");
+    tab.click();
+    tab.focus({ preventScroll: true });
+    modal.scrollTop +=
+      tab.getBoundingClientRect().top - modal.getBoundingClientRect().top - 64;
   }
   if (d.trailer) trailer(titles.get(d.trailer));
   if (d.save) {

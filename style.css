@@ -2245,17 +2245,33 @@ dialog:has(.titleBody) {
   line-height: 1.65;
   margin: 0;
 }
-.titleBody .overview h3 {
-  font-size: 15px;
-  border-top: 1px solid #ffffff20;
-  padding-top: 18px;
+.manualChoice {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
 }
-.titleBody .overview > a {
-  padding: 0 16px;
-  font-size: 13px;
+.manualChoice label {
+  margin: 0;
+  flex: 1;
+  font-size: 14px;
+}
+.manualChoice input {
+  display: block;
+  background: #28282d;
   border-radius: 5px;
-  background: #ffffff16;
-  color: white;
+  width: 100%;
+  margin-top: 6px;
+  padding: 10px 12px;
+  font-size: 16px;
+}
+.manualChoice input:focus-visible {
+  outline: 2px solid #fff;
+}
+.manualChoice .primary {
+  align-self: flex-end;
+  height: 42px;
+  box-shadow: none;
 }
 .detailTabs,
 .searchModes {
