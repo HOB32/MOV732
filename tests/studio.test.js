@@ -119,6 +119,46 @@ async function open(t) {
   await p.waitForSelector(".intro h1");
   return p;
 }
+test("Mouse menus are suppressed on app content while editing and keyboard menus work", async (t) => {
+  const p = await open(t);
+  const original = p.url();
+  await p.evaluate(() => {
+    document.addEventListener("contextmenu", (event) => {
+      window.menuCancelled = event.defaultPrevented;
+    });
+  });
+  await p.locator(".intro h1").click({ button: "right" });
+  assert.equal(await p.evaluate(() => window.menuCancelled), true);
+  const results = await p.evaluate(() => {
+    openDialog(
+      '<div class="body"><video></video><input><textarea></textarea><select></select><a href="#test">Link</a><div contenteditable><span>Text</span></div></div>',
+    );
+    const menu = (selector, button = 2, pointerType = "mouse") =>
+      document
+        .querySelector("dialog " + selector)
+        .dispatchEvent(
+          new PointerEvent("contextmenu", {
+            bubbles: true,
+            cancelable: true,
+            button,
+            pointerType,
+          }),
+        );
+    return [
+      menu("video"),
+      menu("video", 0, ""),
+      menu("video", 2, "touch"),
+      menu("input"),
+      menu("textarea"),
+      menu("select"),
+      menu("a"),
+      menu("span"),
+    ];
+  });
+  assert.deepEqual(results, [false, true, true, true, true, true, true, true]);
+  assert.equal(p.url(), original);
+  assert.equal(await p.locator("dialog[open]").count(), 1);
+});
 test("Playback timing, resume, remaining time and cancellable next episode use a simulated frame", async (t) => {
   const p = await open(t);
   await p.evaluate(() => {

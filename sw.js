@@ -1,5 +1,5 @@
 const prefix = "weemovies-shell-";
-const cacheName = prefix + "37";
+const cacheName = prefix + "39";
 const shell = [
   "./",
   "index.html",
