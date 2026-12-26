@@ -814,6 +814,7 @@ test("Live guide restricts partner origins, separates native embeds, and exposes
       .slice(0, 16)
       .replace("T", " ");
   const headers = { "Access-Control-Allow-Origin": "*" };
+  await p.route("**/sports-feeds.json", (r) => r.fulfill({ json: [] }));
   const stream = "https://streams.esportex.site/playn#YQ==";
   await p.route("https://api.esportex.site/**", (r) =>
     r.fulfill({
@@ -845,10 +846,9 @@ test("Live guide restricts partner origins, separates native embeds, and exposes
     r.fulfill({ contentType: "text/html", body: "<p>test</p>" }),
   );
   await p.click("nav [data-page=Sports]");
-  await p.waitForSelector("#eventList article");
-  assert.equal(await p.locator("#eventList article").count(), 2);
-  assert.equal(await p.getAttribute("#eventList article a", "href"), stream);
-  assert.equal(await p.locator("#eventList article a").count(), 1);
+  await p.waitForSelector("#liveRefresh:enabled");
+  assert.equal(await p.locator("#eventList article,#sports a").count(), 0);
+  await p.getByRole("button", { name: "Upcoming", exact: true }).click();
   await p.click("#sportPicks button:text('Boxing')");
   assert.match(await p.innerText("#eventList"), /Boxing final/);
   await p.evaluate(
@@ -860,6 +860,7 @@ test("Live guide restricts partner origins, separates native embeds, and exposes
         filtered: true,
       }),
   );
+  await p.getByRole("button", { name: "Watch now", exact: true }).click();
   await p.click("#sportPicks button:text('Formula 1')");
   await p.click("#eventList button");
   assert.equal(await p.getAttribute("#screen iframe", "src"), stream);
@@ -1005,25 +1006,35 @@ async function sportsFixtures(
 }
 test("Live servers merge opposite home orders, align scores and exclude duplicate or dead channels", async (t) => {
   const p = await open(t);
-  const { a, b, c } = await sportsFixtures(p);
-  assert.equal(await p.locator("#eventList article").count(), 2);
+  await sportsFixtures(p);
+  assert.equal(await p.locator("#eventList article,#sports a").count(), 0);
+  await p.getByRole("button", { name: "Live scores", exact: true }).click();
   assert.match(
     await p.innerText("#eventList"),
-    /20 – 13[\s\S]*Beta vs Alpha[\s\S]*4 servers/,
+    /20 – 13[\s\S]*Beta vs Alpha[\s\S]*Score only/,
   );
-  await p.click("#eventList button");
-  assert.deepEqual(
-    await p
-      .locator(".serverBar a")
-      .evaluateAll((links) => links.map((a) => a.href)),
-    [a, b, c + "2", c + "1"],
+  assert.equal(
+    await p.locator("#sports a,#eventList button,iframe").count(),
+    0,
   );
-  assert.equal(await p.locator("iframe").count(), 0);
-  assert.equal(await p.locator(".serverBar a[rel*=noopener]").count(), 4);
-  await p.click("dialog .close");
   await p.getByRole("button", { name: "Upcoming", exact: true }).click();
   assert.equal(await p.locator("#eventList article").count(), 1);
-  assert.equal(await p.locator("#eventList button,#eventList a").count(), 0);
+  await p.getByRole("button", { name: "Watch now", exact: true }).click();
+  await p.evaluate(
+    () =>
+      (window.weeClient = {
+        platform: "tv",
+        sportPlayer: true,
+        sportsChannels: true,
+        framePolicy: 2,
+        filtered: true,
+      }),
+  );
+  await p.click("#sportPicks button:text('American Football')");
+  assert.match(await p.innerText("#eventList"), /4 servers/);
+  await p.click("#eventList button");
+  assert.equal(await p.locator(".serverBar button").count(), 4);
+  assert.equal(await p.locator(".livePlayer a").count(), 0);
 });
 test("Native live playback tries one server at a time, checks the sender and honours manual fallback settings", async (t) => {
   const p = await open(t);
@@ -1070,7 +1081,7 @@ test("Native live playback tries one server at a time, checks the sender and hon
 test("Scheduled sports become playable at kickoff without losing the active search", async (t) => {
   const p = await open(t);
   await p.clock.install();
-  await sportsFixtures(p, { offset: 2 });
+  await sportsFixtures(p, { native: true, offset: 2 });
   await p.fill("#sports input", "Alpha");
   assert.equal(await p.locator("#eventList [data-event]").count(), 0);
   await p.clock.fastForward(135000);
@@ -1096,16 +1107,12 @@ test("Direct sports feed failures try only distinct HTTPS backups and never open
       },
     ],
   });
-  await p
-    .locator("#eventList article")
-    .filter({ hasText: "My race" })
-    .getByRole("button")
-    .click();
-  await p.waitForFunction(() =>
-    document
-      .querySelector("#streamNote")
-      ?.textContent.includes("Server 2 failed"),
+  await p.waitForFunction(
+    () =>
+      !document.querySelector(".streamCheck") &&
+      !document.querySelector("#liveRefresh").disabled,
   );
+  assert.equal(await p.locator("#eventList article, #sports a").count(), 0);
   assert.deepEqual(requests, [base + "a.mp4", base + "b.mp4"]);
   assert.equal(
     await p
@@ -1140,4 +1147,97 @@ test("Shield reports real visible live-player errors, then the replacement frame
   await p.click(".theatreToggle");
   await p.click(".nextLive");
   assert.equal(await p.locator("dialog.theatre #screen iframe").count(), 1);
+});
+
+test("Watch now requires advancing video, excludes unverified links and plays inline", async (t) => {
+  const p = await open(t);
+  let tabs = 0;
+  p.on("popup", () => tabs++);
+  await p.evaluate(() => {
+    Object.defineProperty(HTMLVideoElement.prototype, "src", {
+      set(url) {
+        window.feedRequests ??= [];
+        window.feedRequests.push(url);
+        this.dataset.src = url;
+        if (!this.closest(".streamCheck")) return;
+        for (const [key, value] of Object.entries({
+          readyState: 4,
+          videoWidth: 640,
+          videoHeight: 360,
+          paused: false,
+          currentTime: 0,
+        }))
+          Object.defineProperty(this, key, { value, writable: true });
+        queueMicrotask(() => this.dispatchEvent(new Event("timeupdate")));
+      },
+    });
+  });
+  const urls = [
+    "https://stream.example/still.mp4",
+    "https://stream.example/sport.mp4",
+  ];
+  await sportsFixtures(p, {
+    direct: [
+      { sport: "Boxing", title: "Live ring", url: urls[0], backups: [urls[1]] },
+    ],
+  });
+  await p.waitForSelector(".streamCheck video", { state: "attached" });
+  assert.equal(await p.locator("#eventList button").count(), 0);
+  const probe = p.locator(".streamCheck video");
+  assert.equal(await probe.evaluate((v) => v.muted), true);
+  await probe.evaluate((v) => v.dispatchEvent(new Event("error")));
+  await p.waitForFunction(() =>
+    document
+      .querySelector(".streamCheck video")
+      ?.dataset.src.endsWith("/sport.mp4"),
+  );
+  assert.equal(await p.locator("#eventList button").count(), 0);
+  await probe.evaluate((v) => {
+    v.currentTime = 1;
+    v.dispatchEvent(new Event("timeupdate"));
+  });
+  await p.click("#eventList button");
+  assert.equal(await p.locator(".serverBar button:visible").count(), 1);
+  assert.equal(
+    await p.locator("#screen video").getAttribute("data-src"),
+    urls[1],
+  );
+  assert.equal(
+    await p
+      .locator("#sports a, .livePlayer a, .livePlayer iframe, .streamCheck")
+      .count(),
+    0,
+  );
+  assert.equal(tabs, 0);
+  await p
+    .locator("#screen video")
+    .evaluate((v) => v.dispatchEvent(new Event("error")));
+  await p.click("dialog .close");
+  await p.waitForFunction(() => !document.querySelector("#eventList button"));
+  assert.deepEqual(await p.evaluate(() => window.feedRequests), [
+    ...urls,
+    urls[1],
+  ]);
+});
+test("Changing sport tabs or leaving Sports cancels the muted probe", async (t) => {
+  const p = await open(t);
+  await p.evaluate(() =>
+    Object.defineProperty(HTMLVideoElement.prototype, "src", { set() {} }),
+  );
+  await sportsFixtures(p, {
+    direct: [
+      {
+        sport: "Soccer",
+        title: "Fixture",
+        url: "https://stream.example/test.mp4",
+      },
+    ],
+  });
+  await p.waitForSelector(".streamCheck video", { state: "attached" });
+  await p.getByRole("button", { name: "Live scores", exact: true }).click();
+  assert.equal(await p.locator(".streamCheck").count(), 0);
+  await p.getByRole("button", { name: "Watch now", exact: true }).click();
+  await p.waitForSelector(".streamCheck video", { state: "attached" });
+  await p.click("nav [data-page=Movies]");
+  assert.equal(await p.locator(".streamCheck").count(), 0);
 });

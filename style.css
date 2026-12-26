@@ -4523,22 +4523,6 @@ video[data-cue-style="yellow"]::cue {
   font-size: 20px;
   letter-spacing: 0.01em;
 }
-.eventHeading small {
-  color: #ff606b;
-  font-weight: 750;
-}
-.eventHeading h2 {
-  font-size: clamp(21px, 3vw, 30px);
-  margin-top: 10px;
-  line-height: 1.2;
-}
-.eventHeading p,
-.liveActions small {
-  color: #bcbcc4;
-  font-size: 14px;
-  line-height: 1.5;
-  margin: 12px 0 16px;
-}
 .livePlayer .serverBar {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 9px;
@@ -4546,7 +4530,7 @@ video[data-cue-style="yellow"]::cue {
 .cinema.livePlayer .serverBar {
   grid-template-columns: repeat(auto-fit, minmax(116px, 1fr));
 }
-.livePlayer .serverBar :is(a, button) {
+.livePlayer .serverBar button {
   display: flex;
   height: auto;
   min-height: 62px;
@@ -4575,12 +4559,11 @@ video[data-cue-style="yellow"]::cue {
   color: #bfbfc8;
   font-weight: 500;
 }
-.livePlayer .serverBar [aria-pressed="true"],
-.livePlayer .serverBar [data-last] {
+.livePlayer .serverBar [aria-pressed="true"] {
   background: #3b181e;
   border-color: #ef4052;
 }
-.livePlayer .serverBar :is(a, button):hover {
+.livePlayer .serverBar button:hover {
   background: #36373c;
 }
 .liveActions {
@@ -4606,15 +4589,12 @@ video[data-cue-style="yellow"]::cue {
   outline-offset: 1px;
 }
 @media (max-width: 680px) {
-  .livePlayer.body {
-    padding: 20px 16px;
-  }
   .livePlayer .serverBar,
   .cinema.livePlayer .serverBar {
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 7px;
   }
-  .livePlayer .serverBar :is(a, button) {
+  .livePlayer .serverBar button {
     font-size: 13px;
     padding: 8px;
   }
@@ -4631,8 +4611,28 @@ video[data-cue-style="yellow"]::cue {
   }
 }
 
-.livePlayer .eventHeading > small {
-  display: block;
-  margin: 0 42px 0 0;
-  line-height: 1.4;
+.streamCheck {
+  position: fixed;
+  width: 2px;
+  height: 2px;
+  overflow: hidden;
+  pointer-events: none;
+  opacity: 0;
+  left: 0;
+  bottom: 0;
+}
+.streamCheck video {
+  width: 2px;
+  height: 2px;
+}
+#sports #checkMore[hidden] {
+  display: none;
+}
+#sports #checkMore {
+  display: flex;
+  margin: 22px auto;
+}
+#sports #eventList [data-event] {
+  background: #f4f4f6;
+  color: #17171b;
 }
