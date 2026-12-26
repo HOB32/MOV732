@@ -2,6 +2,21 @@ const $ = (s) => document.querySelector(s);
 const hero = $("#hero"),
   browse = $("#browse"),
   modal = $("dialog");
+
+// Keep keyboard menus, touch gestures, links and editing actions available.
+document.addEventListener("contextmenu", (event) => {
+  const target = event.target;
+  if (
+    event.button !== 2 ||
+    (event.pointerType && event.pointerType !== "mouse") ||
+    !(target instanceof Element) ||
+    target.closest("a[href],input,textarea,select,[contenteditable]") ||
+    !target.closest("main,header,footer,dialog")
+  )
+    return;
+  event.preventDefault();
+});
+
 const paths = {
   sports:
     "M6 3h12v5a6 6 0 0 1-12 0zM6 5H2v2q0 5 6 5M18 5h4v2q0 5-6 5M12 14v6M7 21h10",
