@@ -2323,7 +2323,11 @@ function cleanPlayback(value) {
       : "standard",
     binge: p.binge !== false,
     fallback: p.fallback !== false,
-    server: ["0", "1", "2", "3"].includes(p.server) ? p.server : "",
+    server:
+      typeof p.server === "string" &&
+      playbackServers.some((_, i) => String(i) === p.server)
+        ? p.server
+        : "",
     idle: [0, 30, 60, 90, 120].includes(p.idle) ? p.idle : 90,
   };
 }
@@ -3140,35 +3144,56 @@ function shieldReady() {
 }
 // Keep the saved IDs stable when the order of the server buttons changes.
 const playbackServers = [
-  { origin: "https://player.vidzee.wtf" },
-  { origin: "https://multiembed.mov" },
-  { origin: "https://videasy.xyz" },
+  { origin: "https://player.vidzee.wtf", nested: "https://vaplayer.ru" },
+  { origin: "https://multiembed.mov", nested: "https://streamingnow.mov" },
+  { origin: "https://videasy.xyz", nested: "https://vidnest.pro" },
   { origin: "https://playapi.cyou" },
+  { origin: "https://cinesrc.st" },
+  { origin: "https://embedwave.cc", nested: "https://web.nxsha.app" },
+  { origin: "https://embed.vidsrc.pk" },
 ];
 // Older native installs have a fixed frame allowlist. Do not route
 // them to the new player until their bundled Shield supports it.
 function availableServers() {
   const client = window.weeClient;
-  const olderApp =
-    client &&
-    ["windows", "android", "tv"].includes(client.platform) &&
-    !client.playApi;
-  const order = olderApp
-    ? nativePlayback()
-      ? [0, 1, 2]
-      : [2, 1]
-    : nativePlayback()
-      ? [3, 2, 1, 0]
-      : [3, 2, 1];
+  const native =
+    client && ["windows", "android", "tv"].includes(client.platform);
+  let order;
+  if (native && !client.playApi) order = nativePlayback() ? [0, 1, 2] : [2, 1];
+  else {
+    order = native && !client.backupPlayers ? [3, 2, 1] : [3, 4, 5, 6, 2, 1];
+    if (nativePlayback()) order.push(0);
+  }
   return order.map((id, i) => [id, "Server " + (i + 1)]);
 }
 function playerURL(server, path, imdbId) {
+  const [kind, id, season, episode] = path.split("/");
+  if (server === playbackServers[4]) {
+    const url = new URL("/embed/" + kind + "/" + id, server.origin);
+    if (kind === "tv") {
+      url.searchParams.set("s", season);
+      url.searchParams.set("e", episode);
+    }
+    url.searchParams.set("autoplay", "true");
+    url.searchParams.set("autonext", "false");
+    return url;
+  }
+  if (server === playbackServers[5])
+    return new URL(
+      "/embed/" + path + "?server=nxsha&autoplay=1",
+      server.origin,
+    );
+  if (server === playbackServers[6])
+    return new URL(
+      kind === "movie" ? "/movies/" + id : "/" + path,
+      server.origin,
+    );
+
   if (server !== playbackServers[1]) {
     const url = new URL("/embed/" + path, server.origin);
     url.searchParams.set("autoplay", "true");
     return url;
   }
-  const [kind, id, season, episode] = path.split("/");
   const url = new URL(server.origin);
   if (typeof imdbId === "string" && /^tt\d{7,12}$/.test(imdbId)) {
     url.searchParams.set("video_id", imdbId);
@@ -3350,8 +3375,14 @@ function embedPlayer(t) {
     prefer,
     stop: () => stop.click(),
     restart: () => show(current),
-    canSeek: () => server !== playbackServers[1] && !window.weeProtected,
+    canSeek: () =>
+      server === playbackServers[4] ||
+      (!window.weeProtected &&
+        [playbackServers[0], playbackServers[2], playbackServers[3]].includes(
+          server,
+        )),
     seek(position, duration) {
+      if (server === playbackServers[4]) return cineCommand("seek", [position]);
       checkpoint(t, position, duration, code());
       show(current);
     },
@@ -3387,7 +3418,48 @@ function embedPlayer(t) {
     note.textContent = "Finished";
     if (!manual && next && !next.disabled) countdown(next, upcoming());
   }
+  function cineCommand(command, args = []) {
+    frame?.contentWindow?.postMessage(
+      { type: "cinesrc:command", command, args },
+      server.origin,
+    );
+  }
   function message(e) {
+    if (
+      frame &&
+      e.source === frame.contentWindow &&
+      e.origin === server.origin &&
+      server === playbackServers[4] &&
+      e.data?.type !== "wee:state"
+    ) {
+      switch (e.data?.type) {
+        case "cinesrc:ready":
+          cineCommand("setPlaybackRate", [playbackPrefs().rate]);
+          break;
+        case "cinesrc:play":
+          clearStartup();
+          ended = false;
+          cancelCountdown();
+          clock.start();
+          note.textContent = "Playing";
+          break;
+        case "cinesrc:pause":
+          clock.pause();
+          note.textContent = "Paused";
+          break;
+        case "cinesrc:seeked":
+        case "cinesrc:timeupdate":
+          if (!ended) report(e.data);
+          break;
+        case "cinesrc:ended":
+          finished();
+          break;
+        case "cinesrc:error":
+          failed();
+          break;
+      }
+      return;
+    }
     if (
       frame &&
       e.source === frame.contentWindow &&
@@ -3444,11 +3516,7 @@ function embedPlayer(t) {
     }
     if (
       frame &&
-      (e.origin === "https://vidnest.pro" ||
-        (server === playbackServers[0] && e.origin === "https://vaplayer.ru") ||
-        e.origin === server.origin ||
-        (server === playbackServers[1] &&
-          e.origin === "https://streamingnow.mov")) &&
+      (e.origin === server.origin || e.origin === server.nested) &&
       e.data?.type === "wee:state"
     ) {
       let source = e.source;
@@ -3554,9 +3622,9 @@ function embedPlayer(t) {
     frame = null;
     show(current, true);
   };
-  function show(path, stopped = false, automatic = false) {
+  function show(path, stopped = false, keepAttempts = false) {
     clearStartup();
-    if (!automatic) attempted.clear();
+    if (!keepAttempts) attempted.clear();
     ended = false;
     attempted.add(server);
     markServer();
@@ -3586,18 +3654,17 @@ function embedPlayer(t) {
       savedPoint &&
       !savedPoint.done &&
       savedPoint.episode === code() &&
-      savedPoint.position > 3 &&
-      (server === playbackServers[0] || server === playbackServers[3])
-    )
-      url.searchParams.set("startAt", Math.floor(savedPoint.position));
-    if (
-      savedPoint &&
-      !savedPoint.done &&
-      savedPoint.episode === code() &&
-      savedPoint.position > 3 &&
-      server === playbackServers[2]
-    )
-      url.searchParams.set("progress", Math.floor(savedPoint.position));
+      savedPoint.position > 3
+    ) {
+      const time = Math.floor(savedPoint.position);
+      if (server === playbackServers[4]) {
+        url.searchParams.set("t", time);
+        url.searchParams.set("continueprompt", "false");
+      } else if (server === playbackServers[0] || server === playbackServers[3])
+        url.searchParams.set("startAt", time);
+      else if (server === playbackServers[2])
+        url.searchParams.set("progress", time);
+    }
     if (!window.weeProtected && t.genres) {
       rememberOpening(t);
       checkpoint(t, 0, 0, code());
@@ -3640,7 +3707,9 @@ function embedPlayer(t) {
     screen.replaceChildren(frame);
     floatingTools(screen);
   }
-  $("#retry").onclick = () => (current ? show(current) : embedPlayer(t));
+  // Retrying a backup must not send the next failure back to an already failed server.
+  retry.onclick = () =>
+    current ? show(current, false, !!frame && !!alternate()) : embedPlayer(t);
   if (!tv) {
     show("movie/" + id);
     return;
