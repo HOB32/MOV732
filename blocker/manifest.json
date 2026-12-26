@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "WeeMovies Shield",
-  "version": "1.9.0",
+  "version": "1.9.1",
   "description": "Filters advertising requests and misleading installation prompts in supported WeeMovies player frames.",
   "permissions": [
     "declarativeNetRequest"
@@ -42,7 +42,10 @@
         "https://streams.esportex.site/*",
         "https://streamec.st/*",
         "https://streamer.st/*",
-        "https://embedcenter.st/*"
+        "https://embedcenter.st/*",
+        "https://matchora.pro/*",
+        "https://matchora.st/*",
+        "https://matchora.cyou/*"
       ],
       "js": [
         "guard.js"

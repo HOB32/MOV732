@@ -11,7 +11,7 @@
     return;
   if (
     ![location.origin, ...chain].some((o) =>
-      /^https:\/\/(player\.vidzee\.wtf|vaplayer\.ru|multiembed\.mov|streamingnow\.mov|playapi\.cyou|cinesrc\.st|embedwave\.cc|web\.nxsha\.app|streamec\.st|streamer\.st|embedcenter\.st|streams\.esportex\.site|embed\.vidsrc\.pk|videasy\.xyz|([a-z0-9-]+\.)*vidnest\.pro)$/.test(
+      /^https:\/\/(player\.vidzee\.wtf|vaplayer\.ru|multiembed\.mov|streamingnow\.mov|playapi\.cyou|cinesrc\.st|embedwave\.cc|web\.nxsha\.app|streamec\.st|streamer\.st|embedcenter\.st|matchora\.(pro|st|cyou)|streams\.esportex\.site|embed\.vidsrc\.pk|videasy\.xyz|([a-z0-9-]+\.)*vidnest\.pro)$/.test(
         o,
       ),
     )
@@ -23,19 +23,30 @@
   let active,
     lastReport = 0;
   const appOrigin = chain[chain.length - 1];
-  const supported = [
-    "vidnest.pro",
-    "player.vidzee.wtf",
-    "vaplayer.ru",
-    "multiembed.mov",
-    "streamingnow.mov",
-    "videasy.xyz",
-    "playapi.cyou",
-    "cinesrc.st",
-    "embedwave.cc",
-    "web.nxsha.app",
-    "embed.vidsrc.pk",
+  const sport = [
+    "streamec.st",
+    "streamer.st",
+    "embedcenter.st",
+    "streams.esportex.site",
+    "matchora.pro",
+    "matchora.st",
+    "matchora.cyou",
   ].includes(location.hostname);
+  const supported =
+    sport ||
+    [
+      "vidnest.pro",
+      "player.vidzee.wtf",
+      "vaplayer.ru",
+      "multiembed.mov",
+      "streamingnow.mov",
+      "videasy.xyz",
+      "playapi.cyou",
+      "cinesrc.st",
+      "embedwave.cc",
+      "web.nxsha.app",
+      "embed.vidsrc.pk",
+    ].includes(location.hostname);
   const trackDefaults = new WeakMap();
   function captionPrefs(video, prefs) {
     video.playbackRate = prefs.rate;
@@ -253,8 +264,9 @@
         if (!(video instanceof HTMLVideoElement)) return;
         if (
           type === "playing" &&
-          Number.isFinite(video.duration) &&
-          video.duration > 60 &&
+          (sport
+            ? video.clientWidth >= 200 && video.clientHeight >= 100
+            : Number.isFinite(video.duration) && video.duration > 60) &&
           active !== video
         ) {
           active = video;
@@ -450,8 +462,9 @@
 
   // A document can load normally yet render only a terminal provider error.
   // Report stable, visible errors. Never forward the provider's page text.
-  const unavailable =
-    /this media is unavailable|we couldn[’']t find a playable source|this movie or episode is not available|this player cannot be loaded inside a restricted|sandboxing is not allowed/i;
+  const unavailable = sport
+    ? /channel unavailable|stream (?:is )?(?:unavailable|offline)|failed to load(?: (?:stream|video)|\s*(?:$|silakan coba))|no (?:working|available) (?:channels|streams)|sandbox iframe not allowed/i
+    : /this media is unavailable|we couldn[’']t find a playable source|this movie or episode is not available|this player cannot be loaded inside a restricted|sandboxing is not allowed/i;
   let errorTimer,
     reported = false;
   function checkError(text) {

@@ -21,7 +21,10 @@
         "streams.esportex.site",
         "streamec.st",
         "streamer.st",
-        "embedcenter.st"
+        "embedcenter.st",
+        "matchora.pro",
+        "matchora.st",
+        "matchora.cyou"
       ],
       "requestDomains": [
         "abscloud.org",
@@ -133,7 +136,10 @@
         "streams.esportex.site",
         "streamec.st",
         "streamer.st",
-        "embedcenter.st"
+        "embedcenter.st",
+        "matchora.pro",
+        "matchora.st",
+        "matchora.cyou"
       ],
       "excludedRequestDomains": [
         "player.vidzee.wtf",
@@ -156,7 +162,10 @@
         "streamec.st",
         "streamer.st",
         "embedcenter.st",
-        "code.jquery.com"
+        "code.jquery.com",
+        "matchora.pro",
+        "matchora.st",
+        "matchora.cyou"
       ],
       "resourceTypes": [
         "script"
@@ -184,7 +193,10 @@
         "streams.esportex.site",
         "streamec.st",
         "streamer.st",
-        "embedcenter.st"
+        "embedcenter.st",
+        "matchora.pro",
+        "matchora.st",
+        "matchora.cyou"
       ],
       "excludedRequestDomains": [
         "player.vidzee.wtf",
@@ -202,7 +214,10 @@
         "streams.esportex.site",
         "streamec.st",
         "streamer.st",
-        "embedcenter.st"
+        "embedcenter.st",
+        "matchora.pro",
+        "matchora.st",
+        "matchora.cyou"
       ],
       "resourceTypes": [
         "sub_frame"

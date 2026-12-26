@@ -4514,3 +4514,125 @@ video[data-cue-style="yellow"]::cue {
     grid-column: span 3;
   }
 }
+
+.eventTime .eventScore {
+  display: block;
+  margin-top: 6px;
+  color: #fff;
+  font-variant-numeric: tabular-nums;
+  font-size: 20px;
+  letter-spacing: 0.01em;
+}
+.eventHeading small {
+  color: #ff606b;
+  font-weight: 750;
+}
+.eventHeading h2 {
+  font-size: clamp(21px, 3vw, 30px);
+  margin-top: 10px;
+  line-height: 1.2;
+}
+.eventHeading p,
+.liveActions small {
+  color: #bcbcc4;
+  font-size: 14px;
+  line-height: 1.5;
+  margin: 12px 0 16px;
+}
+.livePlayer .serverBar {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 9px;
+}
+.cinema.livePlayer .serverBar {
+  grid-template-columns: repeat(auto-fit, minmax(116px, 1fr));
+}
+.livePlayer .serverBar :is(a, button) {
+  display: flex;
+  height: auto;
+  min-height: 62px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  padding: 10px 14px;
+  border: 1px solid #ffffff18;
+  border-radius: 10px;
+  background: #25262c;
+  color: white;
+  font-size: 14px;
+}
+.livePlayer .serverBar [hidden],
+#moreServers[hidden],
+.livePlayer #streamNote:empty {
+  display: none;
+}
+.livePlayer .serverBar small {
+  margin: 0;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 12px;
+  color: #bfbfc8;
+  font-weight: 500;
+}
+.livePlayer .serverBar [aria-pressed="true"],
+.livePlayer .serverBar [data-last] {
+  background: #3b181e;
+  border-color: #ef4052;
+}
+.livePlayer .serverBar :is(a, button):hover {
+  background: #36373c;
+}
+.liveActions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.liveActions :is(a, button),
+#moreServers {
+  background: #ffffff10;
+  font-size: 14px;
+  font-weight: 650;
+  border-radius: 9px;
+  min-height: 44px;
+  padding: 0 14px;
+}
+#moreServers {
+  margin: 2px 0 12px;
+}
+.livePlayer .serverBar :focus-visible {
+  outline: 3px solid white;
+  outline-offset: 1px;
+}
+@media (max-width: 680px) {
+  .livePlayer.body {
+    padding: 20px 16px;
+  }
+  .livePlayer .serverBar,
+  .cinema.livePlayer .serverBar {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 7px;
+  }
+  .livePlayer .serverBar :is(a, button) {
+    font-size: 13px;
+    padding: 8px;
+  }
+  .eventTime .eventScore {
+    font-size: 15px;
+    margin: 0 0 0 8px;
+    display: inline-block;
+  }
+}
+@media (max-width: 365px) {
+  .livePlayer .serverBar,
+  .cinema.livePlayer .serverBar {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.livePlayer .eventHeading > small {
+  display: block;
+  margin: 0 42px 0 0;
+  line-height: 1.4;
+}

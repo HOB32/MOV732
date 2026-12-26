@@ -870,6 +870,12 @@ test("Live guide restricts partner origins, separates native embeds, and exposes
   await p.click("#feedForm button");
   assert.match(await p.innerText("#feedForm [role=status]"), /secure/);
   await p.evaluate(() => {
+    // The routing fixture rejects external media. Supply a playing video for this picker test.
+    Object.defineProperty(HTMLMediaElement.prototype, "src", {
+      set() {
+        queueMicrotask(() => this.dispatchEvent(new Event("playing")));
+      },
+    });
     HTMLMediaElement.prototype.webkitShowPlaybackTargetPicker = () =>
       (window.air = true);
     Object.defineProperty(HTMLMediaElement.prototype, "remote", {
@@ -911,4 +917,227 @@ test("Shield offers the device picker inside the playing video frame on a viewer
   assert.equal(await frame.locator("video").getAttribute("data-opened"), null);
   await picker.click();
   assert.equal(await frame.locator("video").getAttribute("data-opened"), "yes");
+});
+
+async function sportsFixtures(
+  p,
+  { native = false, direct = [], offset = -60 } = {},
+) {
+  const now = Date.now() + offset * 60000;
+  const at = (ms) =>
+    new Date(now + ms + 7 * 3600000)
+      .toISOString()
+      .slice(0, 16)
+      .replace("T", " ");
+  const a = "https://streams.esportex.site/playn#YWJj";
+  const b = "https://streams.esportex.site/playn#ZGVm";
+  const c = "https://matchora.pro/embed/channel/";
+  const headers = { "Access-Control-Allow-Origin": "*" };
+  const game = {
+    tag: "Alpha vs Beta",
+    league: "NFL",
+    kickoff: at(0),
+    endTime: at(2 * 3600000),
+    iframes: [
+      { url: a },
+      { url: a },
+      { url: b },
+      { url: "https://other.example/" },
+    ],
+  };
+  const match = {
+    home: "Beta",
+    away: "Alpha",
+    sport: "American Football",
+    league: "NFL",
+    kickoff: now / 1000,
+    score: "20-13",
+    channel_count: 6,
+    embed_url: "https://matchora.pro/embed/match/111",
+    live: offset < 0,
+    channels: [
+      { id: 1, embed_url: c + "1", lang: "Spanish", playing: true },
+      { id: 2, embed_url: c + "2", lang: "English", playing: true },
+      { id: 2, embed_url: c + "2", lang: "English", playing: true },
+      { id: 3, embed_url: c + "3", dead: true },
+      { id: 4, embed_url: c + "4", playing: false },
+      { id: 5, embed_url: c + "5?next=https://bad.test" },
+      { id: 7, embed_url: "https://matchora.pro.evil.example/embed/channel/7" },
+      { id: 8, embed_url: c + "9" },
+    ],
+  };
+  await p.route("https://api.esportex.site/**", (r) =>
+    r.fulfill({
+      headers,
+      json: {
+        amfootball: [
+          game,
+          { ...game, kickoff: at(86400000), endTime: at(93600000) },
+        ],
+      },
+    }),
+  );
+  await p.route("https://matchora.st/api/**", (r) =>
+    r.fulfill({ headers, json: { events: [match] } }),
+  );
+  await p.route("**/sports-feeds.json", (r) => r.fulfill({ json: direct }));
+  for (const pattern of [
+    "https://streams.esportex.site/**",
+    "https://matchora.pro/**",
+  ])
+    await p.route(pattern, (r) =>
+      r.fulfill({ contentType: "text/html", body: "<video></video>" }),
+    );
+  if (native)
+    await p.evaluate(
+      () =>
+        (window.weeClient = {
+          platform: "tv",
+          sportPlayer: true,
+          sportsChannels: true,
+          filtered: true,
+          framePolicy: 2,
+        }),
+    );
+  await p.click("nav [data-page=Sports]");
+  await p.waitForSelector("#liveRefresh:enabled");
+  return { a, b, c };
+}
+test("Live servers merge opposite home orders, align scores and exclude duplicate or dead channels", async (t) => {
+  const p = await open(t);
+  const { a, b, c } = await sportsFixtures(p);
+  assert.equal(await p.locator("#eventList article").count(), 2);
+  assert.match(
+    await p.innerText("#eventList"),
+    /20 – 13[\s\S]*Beta vs Alpha[\s\S]*4 servers/,
+  );
+  await p.click("#eventList button");
+  assert.deepEqual(
+    await p
+      .locator(".serverBar a")
+      .evaluateAll((links) => links.map((a) => a.href)),
+    [a, b, c + "2", c + "1"],
+  );
+  assert.equal(await p.locator("iframe").count(), 0);
+  assert.equal(await p.locator(".serverBar a[rel*=noopener]").count(), 4);
+  await p.click("dialog .close");
+  await p.getByRole("button", { name: "Upcoming", exact: true }).click();
+  assert.equal(await p.locator("#eventList article").count(), 1);
+  assert.equal(await p.locator("#eventList button,#eventList a").count(), 0);
+});
+test("Native live playback tries one server at a time, checks the sender and honours manual fallback settings", async (t) => {
+  const p = await open(t);
+  const { a, b, c } = await sportsFixtures(p, { native: true });
+  await p.click("#eventList button");
+  const frame = p.locator("#screen iframe");
+  assert.equal(await frame.getAttribute("src"), a);
+  await p.evaluate(() =>
+    window.dispatchEvent(
+      new MessageEvent("message", {
+        origin: "https://streams.esportex.site",
+        source: window,
+        data: { type: "wee:state", failed: true },
+      }),
+    ),
+  );
+  assert.equal(await frame.getAttribute("src"), a);
+  const report = () =>
+    p
+      .frameLocator("#screen iframe")
+      .locator("video")
+      .evaluate(() =>
+        top.postMessage(
+          { type: "wee:state", failed: true },
+          "https://hob32.github.io",
+        ),
+      );
+  await report();
+  await p.waitForSelector("#screen iframe[src='" + b + "']");
+  await report();
+  await p.waitForSelector("#screen iframe[src='" + c + "2']");
+  assert.equal(await frame.count(), 1);
+  await p.evaluate(() => savePlayback({ fallback: false }));
+  await report();
+  await p.waitForSelector("#screen iframe", { state: "detached" });
+  assert.match(await p.innerText("#streamNote"), /Server 3 failed/);
+  await p.getByRole("button", { name: /Server 4/ }).click();
+  assert.equal(await frame.getAttribute("src"), c + "1");
+  await p.click(".nextLive");
+  assert.equal(await frame.getAttribute("src"), a);
+  await p.click("dialog .close");
+  await p.waitForSelector("#screen", { state: "detached" });
+});
+test("Scheduled sports become playable at kickoff without losing the active search", async (t) => {
+  const p = await open(t);
+  await p.clock.install();
+  await sportsFixtures(p, { offset: 2 });
+  await p.fill("#sports input", "Alpha");
+  assert.equal(await p.locator("#eventList [data-event]").count(), 0);
+  await p.clock.fastForward(135000);
+  await p.waitForSelector("#eventList [data-event]");
+  assert.equal(await p.inputValue("#sports input"), "Alpha");
+  assert.equal(await p.locator("#eventList [data-event]").count(), 1);
+});
+test("Direct sports feed failures try only distinct HTTPS backups and never open an external link", async (t) => {
+  const p = await open(t);
+  const requests = [];
+  await p.route("https://media.example/**", (r) => {
+    requests.push(r.request().url());
+    return r.abort();
+  });
+  const base = "https://media.example/";
+  await sportsFixtures(p, {
+    direct: [
+      {
+        title: "My race",
+        sport: "Formula 1",
+        url: base + "a.mp4",
+        backups: [base + "a.mp4", "http://insecure.test/v.mp4", base + "b.mp4"],
+      },
+    ],
+  });
+  await p
+    .locator("#eventList article")
+    .filter({ hasText: "My race" })
+    .getByRole("button")
+    .click();
+  await p.waitForFunction(() =>
+    document
+      .querySelector("#streamNote")
+      ?.textContent.includes("Server 2 failed"),
+  );
+  assert.deepEqual(requests, [base + "a.mp4", base + "b.mp4"]);
+  assert.equal(
+    await p
+      .locator(".livePlayer video,.livePlayer iframe,.livePlayer a")
+      .count(),
+    0,
+  );
+});
+
+test("Shield reports real visible live-player errors, then the replacement frame reports live playback", async (t) => {
+  const p = await open(t);
+  const { b } = await sportsFixtures(p, { native: true });
+  await p.click("#eventList button");
+  const video = p.frameLocator("#screen iframe").locator("video");
+  await video.evaluate((v) => {
+    const msg = document.createElement("p");
+    msg.textContent = "Channel unavailable";
+    v.after(msg);
+  });
+  await p.waitForSelector("#screen iframe[src='" + b + "']");
+  await video.evaluate((v) => {
+    v.style.cssText = "width:250px;height:130px";
+    Object.defineProperty(v, "duration", { value: Infinity });
+    v.dispatchEvent(new Event("playing"));
+  });
+  await p.waitForFunction(
+    () =>
+      document.querySelector("#streamNote").textContent ===
+      "Playing on Server 2",
+  );
+  assert.equal(await p.locator("#screen iframe").count(), 1);
+  await p.click(".theatreToggle");
+  await p.click(".nextLive");
+  assert.equal(await p.locator("dialog.theatre #screen iframe").count(), 1);
 });

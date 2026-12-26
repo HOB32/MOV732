@@ -42,7 +42,7 @@ public final class Main extends Activity {
     private static String clientStatus(boolean tv, boolean filtered) {
         // Only the WeeMovies top-level document receives app status.
         return "if (self === top && location.href.startsWith('" + HOME + "')) {"
-            + "window.weeClient={platform:'" + (tv ? "tv" : "android") + "',filtered:" + filtered + ",framePolicy:2,playApi:true,backupPlayers:true,sportPlayer:true,castSettings:true};"
+            + "window.weeClient={platform:'" + (tv ? "tv" : "android") + "',filtered:" + filtered + ",framePolicy:2,playApi:true,backupPlayers:true,sportPlayer:true,sportsChannels:true,castSettings:true};"
             + "window.dispatchEvent(new Event('weeclient'));}";
     }
     private boolean outsidePlayerScript(WebResourceRequest request, String host) {
@@ -170,7 +170,7 @@ public final class Main extends Activity {
                 if (!r.isForMainFrame()) return !matches(allowedFrames, uri.getHost());
                 if (uri.toString().startsWith(HOME)) return false;
                 if (r.hasGesture() && v.getUrl() != null && v.getUrl().startsWith(HOME) &&
-                    uri.toString().matches("https://(matchora[.](pro|st|cyou)/embed/match/[0-9]+|streams[.]esportex[.]site/playn#[a-zA-Z0-9_+=/-]+|www[.]dazn[.]com/en-US/sport/Sport:2x2oqzx60orpoeugkd754ga17|www[.]nfl[.]com/ways-to-watch/|www[.]fifa[.]com/en/dazn|f1tv[.]formula1[.]com/)")) {
+                    uri.toString().matches("https://(matchora[.](pro|st|cyou)/embed/(match|channel)/[1-9][0-9]{0,12}|streams[.]esportex[.]site/playn#[a-zA-Z0-9_+=/-]+|www[.]dazn[.]com/en-US/sport/Sport:2x2oqzx60orpoeugkd754ga17|www[.]nfl[.]com/ways-to-watch/|www[.]fifa[.]com/en/dazn|f1tv[.]formula1[.]com/)")) {
                     try { startActivity(new Intent(Intent.ACTION_VIEW, uri)); }
                     catch (Exception ignored) { Toast.makeText(Main.this, "No browser available", Toast.LENGTH_LONG).show(); }
                     return true;

@@ -34,15 +34,18 @@ function validFeed(src) {
 }
 function directEvents(entries) {
   return entries
-    .filter((x) => x?.title && x.sport && validFeed(x.url))
+    .filter((x) => x?.title && x.sport)
     .map((x) => ({
       sport: String(x.sport),
       title: String(x.title),
       league: "WeeMovies player",
-      start: Date.parse(x.start) || 0,
-      end: Date.parse(x.end) || Infinity,
-      feed: x.url,
-    }));
+      start: x.start ? Date.parse(x.start) : 0,
+      end: x.end ? Date.parse(x.end) : Infinity,
+      servers: [x.url, ...(Array.isArray(x.backups) ? x.backups : [])]
+        .filter((url) => typeof url === "string" && validFeed(url))
+        .map((url) => ({ url, kind: "direct" })),
+    }))
+    .filter((x) => x.servers.length && x.end > x.start);
 }
 const providerURL =
   /^https:\/\/streams\.esportex\.site\/playn#[a-zA-Z0-9_+=\/-]{1,256}$/;
@@ -52,18 +55,13 @@ function listings(data) {
   for (const [label, events] of Object.entries(data)) {
     if (!Array.isArray(events)) continue;
     for (const x of events) {
-      if (!x?.tag || !Array.isArray(x.iframes)) continue;
-      const frames = [
-        ...new Set(
-          x.iframes
-            .map((f) => f?.url)
-            .filter((url) => typeof url === "string" && providerURL.test(url)),
-        ),
-      ];
+      if (typeof x?.tag !== "string" || !Array.isArray(x.iframes)) continue;
+      const servers = x.iframes
+        .filter((f) => typeof f?.url === "string" && providerURL.test(f.url))
+        .map(({ url }) => ({ kind: "frame", url }));
       const start = time(x.kickoff),
         end = time(x.endTime);
-      if (!frames.length || !Number.isFinite(start) || !Number.isFinite(end))
-        continue;
+      if (!servers.length || !(end > start)) continue;
       items.push({
         title: x.tag,
         league: x.league,
@@ -73,27 +71,65 @@ function listings(data) {
         ),
         start,
         end,
-        frames,
+        servers,
       });
     }
   }
   return items;
 }
+const matchURL =
+  /^https:\/\/matchora\.(pro|st|cyou)\/embed\/match\/([1-9]\d{0,12})$/;
+const channelURL =
+  /^https:\/\/matchora\.(pro|st|cyou)\/embed\/channel\/([1-9]\d{0,12})$/;
 function extraListings(data) {
   const items = [];
   for (const x of data.events) {
     if (
       !x?.home ||
-      !x.sport ||
+      typeof x.sport !== "string" ||
       x.finished ||
       !x.channel_count ||
       !Number.isFinite(x.kickoff) ||
-      !/^https:\/\/matchora\.(pro|st|cyou)\/embed\/match\/[1-9]\d{0,12}$/.test(
-        x.embed_url,
-      )
+      typeof x.embed_url !== "string" ||
+      !matchURL.test(x.embed_url)
     )
       continue;
     const title = [x.home, x.away].filter(Boolean).join(" vs ");
+    const channels = [];
+    if (x.live && Array.isArray(x.channels)) {
+      for (const c of x.channels) {
+        const id =
+          typeof c?.embed_url === "string" &&
+          c.embed_url.match(channelURL)?.[2];
+        if (
+          !id ||
+          c.dead ||
+          c.playing === false ||
+          (c.id != null && String(c.id) !== id)
+        )
+          continue;
+        const language =
+          typeof c.lang === "string" &&
+          /^[\p{L} -]{2,24}$/u.test(c.lang) &&
+          c.lang !== "Other"
+            ? c.lang
+            : "";
+        channels.push({
+          kind: "channel",
+          url: c.embed_url,
+          language,
+          playing: !!c.playing,
+        });
+      }
+      channels.sort(
+        (a, b) =>
+          Number(b.playing) - Number(a.playing) ||
+          Number(b.language === "English") - Number(a.language === "English"),
+      );
+    }
+    // Older WebViews only recognise the provider's automatic match link.
+    const oldClient =
+      window.weeClient?.sportPlayer && !window.weeClient.sportsChannels;
     items.push({
       title,
       sport: category(x.sport, title + " " + x.league),
@@ -101,13 +137,95 @@ function extraListings(data) {
       start: x.kickoff * 1000,
       end: Infinity,
       live: !!x.live,
-      link: x.embed_url,
+      score:
+        x.live &&
+        typeof x.score === "string" &&
+        /^\d{1,3}\s*[-:]\s*\d{1,3}$/.test(x.score)
+          ? x.score.replace(/\s*[-:]\s*/, " – ")
+          : "",
+      servers:
+        channels.length && !oldClient
+          ? channels
+          : [{ kind: "channel", url: x.embed_url }],
     });
   }
   return items;
 }
+// Only join the same sport and participants around the same kickoff.
+// Preserve age groups, gender, round and session names to avoid unrelated backups.
+function identity(x) {
+  const normal = (s) =>
+    s
+      .normalize("NFKD")
+      .toLowerCase()
+      .replace(/\p{M}/gu, "")
+      .replace(/[^\p{L}\p{N}]/gu, "");
+  const teams = x.title
+    .split(/\s+(?:v(?:s)?\.?|@|at)\s+/i)
+    .map(normal)
+    .sort();
+  return [normal(x.sport), ...teams].join("|");
+}
+function combine(entries) {
+  const buckets = new Map(),
+    result = [];
+  const now = Date.now();
+  for (const item of entries) {
+    if (item.end <= now) continue;
+    const key = identity(item);
+    if (!buckets.has(key)) buckets.set(key, []);
+    const group = buckets.get(key);
+    let row = group.find(
+      (other) => Math.abs(other.start - item.start) <= 15 * 60000,
+    );
+    if (!row) {
+      row = {
+        ...item,
+        key: key + "|" + item.start,
+        servers: [],
+        live: mode(item),
+      };
+      group.push(row);
+      result.push(row);
+    }
+    if (item.score) {
+      row.title = item.title;
+      row.score = item.score;
+    }
+    if (row.league === "WeeMovies player" && item.league)
+      row.league = item.league;
+    row.live ||= mode(item);
+    row.end = Math.max(row.end, item.end);
+    // A scheduled feed should never open early because another source is live.
+    if (mode(item))
+      for (const server of item.servers) {
+        if (!row.servers.some((s) => s.url === server.url))
+          row.servers.push(server);
+      }
+  }
+  return result;
+}
+function internal(server) {
+  return (
+    server.kind === "direct" ||
+    !!(
+      protectedNative() &&
+      (server.kind === "frame" || window.weeClient.sportsChannels)
+    )
+  );
+}
+function starts(x) {
+  const mins = Math.ceil((x.start - Date.now()) / 60000);
+  return mins <= 0
+    ? "Awaiting live signal"
+    : mins < 60
+      ? `Starts in ${mins} min`
+      : mins < 1440
+        ? `Starts in ${Math.floor(mins / 60)}h ${mins % 60}m`
+        : "Upcoming";
+}
 const requests = new Map();
-function schedule(url, convert) {
+function schedule(url, convert, ttl = 60000) {
   const cached = requests.get(url);
   if (cached?.expires > Date.now()) return cached.promise;
   const abort = new AbortController(),
@@ -128,7 +246,7 @@ function schedule(url, convert) {
       throw err;
     })
     .finally(() => clearTimeout(timeout));
-  requests.set(url, { expires: Date.now() + 60000, promise });
+  requests.set(url, { expires: Date.now() + ttl, promise });
   return promise;
 }
 const mode = (x) => x.live ?? x.start <= Date.now();
@@ -197,8 +315,12 @@ export function guide(root) {
   function draw(reset = true) {
     if (!root.isConnected) return;
     if (reset) limit = 24;
+    lastDraw = Date.now();
     const term = input.value.trim().toLowerCase();
-    const visible = events
+    const focused = list.contains(document.activeElement)
+      ? document.activeElement.closest("article")?.dataset.key
+      : null;
+    const visible = combine(events)
       .filter(
         (x) =>
           x.end > Date.now() &&
@@ -209,8 +331,7 @@ export function guide(root) {
       .sort(
         (a, b) =>
           Number(mode(b)) - Number(mode(a)) ||
-          Number(!!b.feed) - Number(!!a.feed) ||
-          Number(!!b.frames) - Number(!!a.frames) ||
+          Number(b.servers.some(internal)) - Number(a.servers.some(internal)) ||
           a.start - b.start,
       );
     status.textContent =
@@ -224,13 +345,15 @@ export function guide(root) {
         .slice(0, limit)
         .map((x, i) => {
           const live = mode(x);
-          const action =
-            x.feed || (x.frames && protectedNative())
-              ? `<button data-event="${i}">${icon("play", 14)} ${x.feed ? "Watch here" : "Watch · Ads"}</button>`
-              : link(x.link || x.frames[0], "Watch outside · Ads");
-          return `<article><div class="eventTime">${live ? "<b>LIVE</b>" : esc(when.format(x.start))}</div>
-    <div><small>${esc(x.sport)}${x.league ? " · " + esc(x.league) : ""}</small><h3>${esc(x.title)}</h3></div>
-    ${live ? action : "<small>Upcoming</small>"}</article>`;
+          const count = x.servers.length;
+          const action = !count
+            ? ""
+            : count === 1 && !internal(x.servers[0])
+              ? link(x.servers[0].url, "Server 1 · Ads")
+              : `<button data-event="${i}">${icon("play", 14)} ${count > 1 ? count + " servers" : x.servers[0].kind === "direct" ? "Watch here" : "Server 1 · Ads"}</button>`;
+          return `<article><div class="eventTime">${live ? "<b>LIVE</b>" + (x.score ? '<span class="eventScore">' + esc(x.score) + "</span>" : "") : esc(when.format(x.start))}</div>
+<div><small>${esc(x.sport)}${x.league ? " · " + esc(x.league) : ""}</small><h3>${esc(x.title)}</h3></div>
+${live ? action : "<small>" + starts(x) + "</small>"}</article>`;
         })
         .join("") ||
       `<p>${busy ? "Checking listings…" : failed === 3 ? "Guide unavailable. Check your connection." : "No matching events. Try another sport or time."}</p>`;
@@ -247,39 +370,53 @@ export function guide(root) {
         draw();
         return;
       }
-      if (x.feed) directPlayer(x);
-      else if (protectedNative()) partnerPlayer(x);
+      sportsPlayer(x);
     };
     more.hidden = visible.length <= limit;
+    list.querySelectorAll("article").forEach((article, index) => {
+      article.dataset.key = visible[index].key;
+      if (focused === article.dataset.key)
+        article.querySelector("a,button")?.focus({ preventScroll: true });
+    });
   }
-  function update() {
-    if (busy) return;
-    busy = 3;
-    failed = 0;
-    const next = [];
+  let lastUpdate = 0,
+    lastDraw = 0;
+  async function update() {
+    if (busy || !root.isConnected) return;
+    busy = 1;
+    lastUpdate = Date.now();
     refresh.disabled = true;
     if (!events.length) {
       options();
       draw();
     }
-    for (const [url, convert] of [
-      ["./assets/sports-feeds.json", directEvents],
-      ["https://api.esportex.site/api/streams", listings],
-      ["https://matchora.st/api/v1/schedule", extraListings],
-    ]) {
-      schedule(url, convert)
-        .then((data) => next.push(...data))
-        .catch(() => failed++)
-        .finally(() => {
-          busy--;
-          if (!root.isConnected) return;
-          refresh.disabled = !!busy;
-          if (busy && events.length) return;
-          events = next;
-          options();
-          draw(false);
-        });
-    }
+    const [direct, frames, fixtures, live] = await Promise.allSettled([
+      schedule("./assets/sports-feeds.json", directEvents),
+      schedule("https://api.esportex.site/api/streams", listings),
+      schedule("https://matchora.st/api/v1/schedule", extraListings, 300000),
+      schedule("https://matchora.st/api/v1/live", extraListings),
+    ]);
+    if (!root.isConnected) return;
+    // Keep the order independent of provider response time. Replace stale live
+    // rows with the smaller live list, even when it is empty.
+    const liveNow = live.value ?? fixtures.value?.filter((x) => x.live) ?? [];
+    const fixturesAhead = (fixtures.value || []).filter(
+      (x) => !x.live && x.start > Date.now() - 15 * 60000,
+    );
+    events = [
+      ...(direct.value || []),
+      ...(frames.value || []),
+      ...liveNow,
+      ...fixturesAhead,
+    ];
+    failed = [direct, frames, fixtures].filter(
+      (r) => r.status === "rejected",
+    ).length;
+    if (live.status === "rejected" && !failed) failed = 1;
+    busy = 0;
+    refresh.disabled = false;
+    options();
+    draw(false);
   }
   refresh.onclick = update;
   more.onclick = () => {
@@ -318,7 +455,10 @@ export function guide(root) {
           "Enter a secure HLS or MP4 video URL.";
         return;
       }
-      directPlayer({ title: "Live stream", feed });
+      sportsPlayer({
+        title: "Live stream",
+        servers: [{ kind: "direct", url: feed }],
+      });
     };
   };
   const timer = setInterval(() => {
@@ -326,93 +466,252 @@ export function guide(root) {
       clearInterval(timer);
       return;
     }
-    if (
-      !modal.open &&
-      !document.hidden &&
-      !root.contains(document.activeElement)
+    if (modal.open || document.hidden || busy) return;
+    if (Date.now() - lastUpdate >= 60000) update();
+    else if (
+      events.some(
+        (x) =>
+          (x.start > lastDraw && x.start <= Date.now()) ||
+          (x.end > lastDraw && x.end <= Date.now()),
+      )
     )
-      update();
-  }, 90000);
+      draw(false);
+  }, 15000);
   update();
 }
-function sportsShell(title) {
-  openDialog(
-    `<article class="cinema embed"><div class="filmhead"><button data-close>${icon("left", 16)} Sports</button><h2>${esc(title)}</h2></div><div id="screen"></div><p id="streamNote" role="status"></p><div class="serverBar"></div></article>`,
-  );
-  installCast(null);
-  return $("#screen");
-}
-function partnerPlayer(x) {
-  const screen = sportsShell(x.title);
-  const controls = modal.querySelector(".serverBar");
-  controls.innerHTML = x.frames
-    .map((_, i) => `<button>Server ${i + 1}</button>`)
-    .join("");
-  function change(src) {
-    const frame = document.createElement("iframe");
-    frame.title = x.title;
-    frame.allow =
-      "autoplay; fullscreen; picture-in-picture; camera 'none'; microphone 'none'; geolocation 'none'; payment 'none'";
-    frame.referrerPolicy = "strict-origin";
-    frame.allowFullscreen = true;
-    frame.src = src;
-    screen.replaceChildren(frame);
-    floatingTools(screen);
-    for (const [i, b] of [...controls.children].entries()) {
-      b.setAttribute("aria-pressed", String(x.frames[i] === src));
-      b.onclick = () => change(x.frames[i]);
-    }
-    $("#streamNote").innerHTML =
-      "Ad-supported · If the stream is unavailable, try another server. " +
-      link(src, "Watch outside");
-  }
-  change(x.frames[0]);
-  disposePlayer = () => screen.replaceChildren();
-}
-let hlsLibrary;
-async function directPlayer(x) {
-  const screen = sportsShell(x.title),
+
+const sportOrigins = new Set(
+  [
+    "streams.esportex.site",
+    "streamec.st",
+    "streamer.st",
+    "embedcenter.st",
+    "matchora.pro",
+    "matchora.st",
+    "matchora.cyou",
+  ].map((host) => "https://" + host),
+);
+function sportsPlayer(x) {
+  const servers = x.servers;
+  const first = servers.findIndex(internal);
+  const externalOnly = first < 0;
+  const name = (i) => "Server " + (i + 1);
+  const meta = [x.sport, x.league, x.score]
+    .filter(Boolean)
+    .map(esc)
+    .join(" · ");
+  const heading = externalOnly
+    ? `<div class="eventHeading"><small>LIVE · ${meta}</small><h2>${esc(x.title)}</h2><p>Choose a server. These ad-supported players open outside WeeMovies. Return here to switch.</p></div>`
+    : `<div class="filmhead"><button data-close>${icon("left", 16)} Sports</button><h2>${esc(x.title)}</h2></div><div id="screen"></div>`;
+  openDialog(`<article class="${externalOnly ? "body" : "cinema embed"} livePlayer">${heading}
+ <p id="streamNote" role="status"></p>
+ <div class="serverBar" role="group" aria-label="Live servers"></div>
+ <button id="moreServers" hidden></button>
+ <div class="liveActions"></div></article>`);
+  const bar = modal.querySelector(".serverBar"),
     note = $("#streamNote"),
-    video = document.createElement("video");
-  let engine;
+    actions = modal.querySelector(".liveActions"),
+    more = $("#moreServers");
+  const buttons = servers.map((s, i) => {
+    const outside = !internal(s);
+    const el = document.createElement(outside ? "a" : "button");
+    if (outside) {
+      el.href = s.url;
+      el.rel = "noopener noreferrer";
+      el.target = ["android", "tv"].includes(window.weeClient?.platform)
+        ? "_self"
+        : "_blank";
+      el.onclick = () => {
+        for (const other of buttons) other.removeAttribute("data-last");
+        el.dataset.last = "true";
+        note.textContent =
+          "Last opened " + name(i) + ". Choose another server if needed.";
+      };
+    } else el.onclick = () => switchTo(i);
+    el.dataset.index = String(i);
+    el.innerHTML = `<b>${name(i)}${outside ? " ↗" : ""}</b><small>${esc(s.language || (s.kind === "direct" ? "Direct" : outside ? "External" : "Live"))}</small>`;
+    bar.append(el);
+    return el;
+  });
+  let expanded = false,
+    active = -1;
+  function layout() {
+    for (const [i, b] of buttons.entries()) {
+      b.hidden = i >= 6 && !expanded && i !== active;
+      if (b.tagName === "BUTTON")
+        b.setAttribute("aria-pressed", String(i === active));
+    }
+    more.hidden = servers.length <= 6;
+    more.setAttribute("aria-expanded", String(expanded));
+    more.textContent = expanded
+      ? "Show fewer"
+      : "All " + servers.length + " servers";
+  }
+  more.onclick = () => {
+    expanded = !expanded;
+    layout();
+    if (expanded) buttons[6]?.focus();
+  };
+  layout();
+  if (externalOnly) {
+    buttons[0].focus();
+    return;
+  }
+  const screen = $("#screen");
+  const attempted = new Set();
+  let cleanup = () => {},
+    generation = 0;
+  function stop() {
+    generation++;
+    cleanup();
+    cleanup = () => {};
+    screen.replaceChildren();
+  }
+  disposePlayer = stop;
+  function next() {
+    for (let step = 1; step < servers.length; step++) {
+      const i = (active + step) % servers.length;
+      if (internal(servers[i]) && !attempted.has(i)) return i;
+    }
+    return -1;
+  }
+  function switchTo(i, recovery = false) {
+    const source = servers[i];
+    if (!internal(source) || !screen.isConnected) return;
+    closeCast();
+    stop();
+    if (!recovery) attempted.clear();
+    const previous = active;
+    active = i;
+    attempted.add(i);
+    // An older listener may still have queued a message when its frame was removed.
+    const revision = generation;
+    const current = () =>
+      revision === generation && screen.isConnected && modal.open;
+    layout();
+    note.textContent =
+      (recovery ? name(previous) + " unavailable. " : "") +
+      "Connecting to " +
+      name(i) +
+      "…";
+    actions.innerHTML = `<button class="retryLive">Retry</button>${servers.some((s, j) => j !== i && internal(s)) ? '<button class="nextLive">Next server</button>' : ""}${source.kind === "direct" ? "" : link(source.url, "Watch outside · Ads")}`;
+    actions.querySelector(".retryLive").onclick = () => switchTo(i);
+    const advance = actions.querySelector(".nextLive");
+    if (advance)
+      advance.onclick = () => {
+        attempted.clear();
+        const j = next();
+        if (j !== -1) {
+          switchTo(j);
+          buttons[j].focus({ preventScroll: true });
+        }
+      };
+
+    const timeout = setTimeout(() => {
+      if (current())
+        note.textContent =
+          "Still loading? Press play in the video or try another server.";
+    }, 18000);
+    let detach = () => {};
+    cleanup = () => {
+      clearTimeout(timeout);
+      detach();
+    };
+    let started = false;
+    function playing() {
+      if (!current()) return;
+      clearTimeout(timeout);
+      if (!started) note.textContent = "Playing on " + name(i);
+      started = true;
+    }
+    function failed() {
+      if (!current()) return;
+      const alternate = next();
+      if (playbackPrefs().fallback && alternate >= 0 && attempted.size < 4) {
+        switchTo(alternate, true);
+        return;
+      }
+      stop();
+      screen.innerHTML = "<p>Stream unavailable</p>";
+      note.textContent =
+        name(i) +
+        " failed. Retry" +
+        (servers.length > 1 ? " or select another server." : ".");
+    }
+    if (source.kind === "direct") {
+      detach = directStream(screen, source.url, playing, failed, current);
+    } else {
+      const frame = document.createElement("iframe");
+      frame.title = x.title + " · " + name(i);
+      frame.allow =
+        "autoplay; fullscreen; picture-in-picture; camera 'none'; microphone 'none'; geolocation 'none'; payment 'none'";
+      frame.referrerPolicy = "strict-origin";
+      frame.allowFullscreen = true;
+      frame.onerror = failed;
+      function state(e) {
+        if (
+          !current() ||
+          e.data?.type !== "wee:state" ||
+          !sportOrigins.has(e.origin)
+        )
+          return;
+        let peer = e.source;
+        try {
+          for (
+            let depth = 0;
+            depth < 5 && peer && peer !== window;
+            depth++, peer = peer.parent
+          ) {
+            if (peer !== frame.contentWindow) continue;
+            if (e.data.failed === true) failed();
+            else if (e.data.playing === true) playing();
+            return;
+          }
+        } catch {}
+      }
+      window.addEventListener("message", state);
+      detach = () => {
+        window.removeEventListener("message", state);
+        frame.onerror = null;
+        frame.remove();
+      };
+      frame.src = source.url;
+      screen.append(frame);
+    }
+    floatingTools(screen);
+    installCast(null);
+  }
+  switchTo(first);
+}
+
+let hlsLibrary;
+function directStream(screen, url, playing, failed, current) {
+  const video = document.createElement("video");
   video.controls = true;
   video.playsInline = true;
   video.autoplay = true;
   video.setAttribute("x-webkit-airplay", "allow");
   screen.append(video);
-  floatingTools(screen);
-  note.textContent = "Connecting to stream…";
-  const failed = () => {
-    if (!screen.isConnected) return;
-    note.textContent =
-      "Stream unavailable. Check the link and whether the broadcaster allows playback here. ";
-    const retry = document.createElement("button");
-    retry.textContent = "Retry";
-    retry.onclick = () => directPlayer(x);
-    note.append(retry);
-  };
-  const timeout = setTimeout(failed, 18000);
+  let engine, stall;
   video.onplaying = () => {
-    clearTimeout(timeout);
-    note.textContent = "";
+    clearTimeout(stall);
+    playing();
+  };
+  video.onwaiting = () => {
+    clearTimeout(stall);
+    stall = setTimeout(() => {
+      if (!video.paused && video.readyState < 2 && !video.seeking) failed();
+    }, 20000);
   };
   video.onerror = failed;
-  disposePlayer = () => {
-    clearTimeout(timeout);
-    video.onplaying = video.onerror = null;
-    engine?.destroy();
-    video.pause();
-    video.removeAttribute("src");
-    video.load();
-  };
-  if (
-    video.canPlayType("application/vnd.apple.mpegurl") ||
-    /\.mp4$/i.test(new URL(x.feed).pathname)
-  ) {
-    video.src = x.feed;
-    return;
-  }
-  try {
+  async function connect() {
+    if (
+      video.canPlayType("application/vnd.apple.mpegurl") ||
+      /\.mp4$/i.test(new URL(url).pathname)
+    ) {
+      video.src = url;
+      return;
+    }
     hlsLibrary ??= new Promise((resolve, reject) => {
       const script = document.createElement("script");
       script.src = "assets/hls-light.js";
@@ -424,7 +723,7 @@ async function directPlayer(x) {
       document.head.append(script);
     });
     await hlsLibrary;
-    if (!video.isConnected) return;
+    if (!current()) return;
     if (!window.Hls?.isSupported()) {
       failed();
       return;
@@ -433,9 +732,16 @@ async function directPlayer(x) {
     engine.on(Hls.Events.ERROR, (_, err) => {
       if (err.fatal) failed();
     });
-    engine.loadSource(x.feed);
+    engine.loadSource(url);
     engine.attachMedia(video);
-  } catch {
-    failed();
   }
+  connect().catch(failed);
+  return () => {
+    clearTimeout(stall);
+    video.onplaying = video.onwaiting = video.onerror = null;
+    engine?.destroy();
+    video.pause();
+    video.removeAttribute("src");
+    video.load();
+  };
 }
