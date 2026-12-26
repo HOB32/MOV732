@@ -1975,7 +1975,6 @@ nav .active:after {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 9px;
   min-height: 46px;
   background: #222328;
   color: #e1e1e6;
@@ -1985,11 +1984,6 @@ nav .active:after {
   font-weight: 700;
   padding: 6px 2px;
 }
-.serverBar span {
-  font-size: 11px;
-  font-weight: 600;
-  color: #b6b6be;
-}
 .serverBar button:hover {
   background: #303137;
 }
@@ -1998,17 +1992,12 @@ nav .active:after {
   border-color: #e33847;
   color: white;
 }
-.serverBar [aria-pressed="true"] span {
-  color: #ff9ca4;
-}
 @media (max-width: 620px) {
   .serverBar {
     gap: 6px;
   }
   .serverBar button {
-    flex-direction: column;
-    gap: 2px;
-    font-size: 12px;
+    font-size: 13px;
   }
 }
 .shieldInfo {

@@ -86,7 +86,7 @@ async function open(t) {
           u.pathname.slice(8) || "index.html",
         ),
       });
-    if (u.hostname === "videasy.xyz")
+    if (["playapi.cyou", "videasy.xyz"].includes(u.hostname))
       return r.fulfill({
         contentType: "text/html",
         body: '<video id="v"></video><script>Object.defineProperties(v,{duration:{value:1200},currentTime:{value:0,writable:true}})</script>',
@@ -415,9 +415,9 @@ test("Fallback keeps the episode and preferred server, stops after each source a
   await start();
   await p.waitForSelector('iframe[src*="multiembed.mov"]');
   await fail();
-  await p.waitForSelector('iframe[src*="videasy.xyz/embed/tv/123/1/2"]');
-  await fail();
   await p.waitForSelector('iframe[src*="playapi.cyou/embed/tv/123/1/2"]');
+  await fail();
+  await p.waitForSelector('iframe[src*="videasy.xyz/embed/tv/123/1/2"]');
   await fail();
   assert.match(await p.innerText("#embedNote"), /Playback failed/);
   assert.equal(await p.inputValue("[data-pref=server]"), "1");
@@ -543,7 +543,7 @@ test("Movie startup offers a manual alternative for a silent frame and respects 
   const player = p.frameLocator("#screen iframe").locator("main");
   await player.waitFor();
   await p.clock.fastForward(8000);
-  assert.equal(await p.innerText("#loadHelp button"), "Try Videasy");
+  assert.equal(await p.innerText("#loadHelp button"), "Try Server 2");
   await player.evaluate(() =>
     parent.postMessage(
       {
@@ -582,4 +582,62 @@ test("Shield detects a visible terminal player error even when its document load
   );
   await p.waitForSelector('#screen iframe[src*="videasy.xyz"]');
   assert.equal(await p.locator("#screen iframe").count(), 1);
+});
+
+test("Current apps use the same numbered servers for movies, episodes and profile settings", async (t) => {
+  const p = await open(t);
+  for (const platform of ["web", "android", "tv", "windows"]) {
+    const labels = ["Server 1", "Server 2", "Server 3"];
+    if (platform !== "web") labels.push("Server 4");
+    await p.evaluate((platform) => {
+      localWrite("playback", null);
+      if (platform !== "web")
+        window.weeClient = {
+          platform,
+          playApi: true,
+          filtered: true,
+          framePolicy: 2,
+        };
+      window.dispatchEvent(new Event("weeclient"));
+    }, platform);
+    await p.click("#profile");
+    const options = p.locator('[data-pref="server"] option');
+    assert.deepEqual(await options.allTextContents(), ["Automatic", ...labels]);
+    await p.click("dialog .close");
+    for (const [id, path] of [
+      ["27205", "movie/27205"],
+      ["t123", "tv/123/1/1"],
+    ]) {
+      await p.evaluate(
+        (id) => embedPlayer({ id, title: "Test", genres: [] }),
+        id,
+      );
+      const buttons = p.locator(".serverBar button");
+      const frame = p.locator("#screen iframe");
+      await frame.waitFor();
+      assert.equal(
+        await frame.getAttribute("src"),
+        "https://playapi.cyou/embed/" + path + "?autoplay=true",
+      );
+      assert.equal(await frame.getAttribute("title"), "Test · Server 1");
+      assert.deepEqual(await buttons.allTextContents(), labels);
+      assert.equal(await buttons.first().getAttribute("aria-pressed"), "true");
+      assert.deepEqual(await options.allTextContents(), [
+        "Automatic",
+        ...labels,
+      ]);
+      assert.doesNotMatch(
+        await p.textContent(".cinema"),
+        /vidzee|videasy|multiembed|playapi/i,
+      );
+      await frame.dispatchEvent("error");
+      assert.equal(await frame.getAttribute("title"), "Test · Server 2");
+      assert.equal(await buttons.nth(1).getAttribute("aria-pressed"), "true");
+      assert.doesNotMatch(
+        await p.textContent("#embedNote"),
+        /vidzee|videasy|multiembed|playapi/i,
+      );
+      await p.click("dialog .close");
+    }
+  }
 });

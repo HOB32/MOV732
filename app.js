@@ -2357,9 +2357,7 @@ function playerPreferences(container, embedded = true, onChange) {
     `<label class="toggle"><input type="checkbox" data-pref="${key}" ${prefs[key] ? "checked" : ""}>${label}</label>`;
   const options = document.createElement("details");
   options.className = "playbackSettings";
-  const serverOptions = playbackServers
-    .map((s, i) => [i, s.name])
-    .filter(([i]) => availableServers().includes(i));
+  const serverOptions = availableServers();
   options.innerHTML = `<summary>Playback settings ${icon("down", 16)}</summary>
  <div class="prefGrid">
  ${field("Playback speed", "rate", {})}
@@ -3140,23 +3138,29 @@ function shieldReady() {
     document.documentElement.dataset.weeShield === "extension"
   );
 }
+// Keep the saved IDs stable when the order of the server buttons changes.
 const playbackServers = [
-  { name: "Vidzee", origin: "https://player.vidzee.wtf" },
-  { name: "MultiEmbed", origin: "https://multiembed.mov" },
-  { name: "Videasy", origin: "https://videasy.xyz" },
-  { name: "PlayAPI", origin: "https://playapi.cyou" },
+  { origin: "https://player.vidzee.wtf" },
+  { origin: "https://multiembed.mov" },
+  { origin: "https://videasy.xyz" },
+  { origin: "https://playapi.cyou" },
 ];
 // Older native installs have a fixed frame allowlist. Do not route
 // them to the new player until their bundled Shield supports it.
-function availableServers(tv = false) {
+function availableServers() {
   const client = window.weeClient;
   const olderApp =
     client &&
     ["windows", "android", "tv"].includes(client.platform) &&
     !client.playApi;
-  if (nativePlayback()) return olderApp ? [0, 1, 2] : [0, 3, 2, 1];
-  if (olderApp) return [2, 1];
-  return tv ? [2, 3, 1] : [3, 2, 1];
+  const order = olderApp
+    ? nativePlayback()
+      ? [0, 1, 2]
+      : [2, 1]
+    : nativePlayback()
+      ? [3, 2, 1, 0]
+      : [3, 2, 1];
+  return order.map((id, i) => [id, "Server " + (i + 1)]);
 }
 function playerURL(server, path, imdbId) {
   if (server !== playbackServers[1]) {
@@ -3186,7 +3190,10 @@ function embedPlayer(t) {
   // Only current native builds enforce frame navigation, permissions and popup
   // policy at the WebView boundary. Never infer this capability from a user agent.
   const nativeFrames = nativePlayback();
-  const available = availableServers(tv);
+  const optionsById = new Map(availableServers());
+  const available = Array.from(optionsById.keys());
+  const serverLabel = (source) =>
+    optionsById.get(playbackServers.indexOf(source));
   const selectedServer = (value) =>
     playbackServers[
       value !== "" && available.includes(Number(value))
@@ -3206,7 +3213,7 @@ function embedPlayer(t) {
  <div class="filmhead"><button data-detail="${t.id}">${icon("left", 16)} Details</button><h2>${esc(t.title)}</h2></div>
  <div id="screen"><p>Loading player…</p></div>
  <div id="loadHelp" hidden><span role="status"></span><button type="button"></button></div>
- <div class="serverBar" role="group" aria-label="Playback server">${available.map((i, position) => `<button type="button" aria-pressed="${server === playbackServers[i]}" data-server="${i}"><span>${position ? "Server " + position : "Default"}</span>${playbackServers[i].name}</button>`).join("")}</div>
+ <div class="serverBar" role="group" aria-label="Playback server">${available.map((i) => `<button type="button" aria-pressed="${server === playbackServers[i]}" data-server="${i}">${optionsById.get(i)}</button>`).join("")}</div>
  <div class="shieldInfo"><span id="shieldState">${shieldLabel()}</span><small>Never install software offered inside a video.</small></div>
  ${tv ? '<div class="selectors"><select id="season" aria-label="Season" disabled><option>Loading seasons…</option></select><select id="episode" aria-label="Episode" disabled><option>Loading episodes…</option></select></div>' : ""}
  <div class="transport"><button id="retry" hidden>Reload player</button><button id="shieldStop" hidden>Stop player</button><span id="embedNote" role="status"></span>${tv ? '<button class="primary" id="next" disabled>Next episode ›</button>' : ""}</div>
@@ -3277,7 +3284,9 @@ function embedPlayer(t) {
     if (!frame || ended || !screen.isConnected) return;
     hint.textContent = "Still loading?";
     const other = alternate();
-    switchButton.textContent = other ? "Try " + other.name : "Try again";
+    switchButton.textContent = other
+      ? "Try " + serverLabel(other)
+      : "Try again";
     help.hidden = false;
   }
   function failed() {
@@ -3287,7 +3296,8 @@ function embedPlayer(t) {
     if (playbackPrefs().fallback && alternate()) {
       const previous = server;
       tryAnother();
-      note.textContent = previous.name + " failed. Trying " + server.name + "…";
+      note.textContent =
+        serverLabel(previous) + " failed. Trying " + serverLabel(server) + "…";
       return;
     }
     // A definite failure should never leave an empty cross-origin document.
@@ -3304,7 +3314,7 @@ function embedPlayer(t) {
       '">Back to details</button>';
     const action = failure.querySelector(".primary");
     action.textContent = alternate()
-      ? "Try " + alternate().name
+      ? "Try " + serverLabel(alternate())
       : "Retry playback";
     action.onclick = () => {
       if (alternate()) tryAnother();
@@ -3593,7 +3603,7 @@ function embedPlayer(t) {
       checkpoint(t, 0, 0, code());
     }
     frame = document.createElement("iframe");
-    frame.title = t.title + " · " + server.name;
+    frame.title = t.title + " · " + serverLabel(server);
     frame.allow =
       "autoplay; fullscreen; picture-in-picture; encrypted-media; camera 'none'; microphone 'none'; geolocation 'none'; payment 'none'; clipboard-read 'none'; clipboard-write 'none'";
     frame.allow +=
@@ -3621,7 +3631,7 @@ function embedPlayer(t) {
         clearTimeout(loadTimer);
         if (
           note.textContent === "Starting player…" ||
-          note.textContent.endsWith("Trying " + server.name + "…")
+          note.textContent.endsWith("Trying " + serverLabel(server) + "…")
         )
           note.textContent = "";
       },
