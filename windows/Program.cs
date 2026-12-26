@@ -138,7 +138,7 @@ internal sealed class Desktop : Form {
             bool extension = await InstallShield(core.Profile, Path.GetDirectoryName(profile)!);
             if (!extension) await core.AddScriptToExecuteOnDocumentCreatedAsync(Read("guard.js"));
             await core.AddScriptToExecuteOnDocumentCreatedAsync(
-                "if (self === top && location.href.startsWith('" + Home + "')) window.weeClient = {platform:'windows', filtered:true, framePolicy:2, playApi:true, extension:" +
+                "if (self === top && location.href.startsWith('" + Home + "')) window.weeClient = {platform:'windows', filtered:true, framePolicy:2, playApi:true, backupPlayers:true, extension:" +
                 (extension ? "true" : "false") + "};");
             core.Navigate(Home);
         } catch (Exception ex) {

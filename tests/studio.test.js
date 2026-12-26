@@ -416,6 +416,19 @@ test("Fallback keeps the episode and preferred server, stops after each source a
   await p.waitForSelector('iframe[src*="multiembed.mov"]');
   await fail();
   await p.waitForSelector('iframe[src*="playapi.cyou/embed/tv/123/1/2"]');
+  for (const expected of [
+    "https://cinesrc.st/embed/tv/123?s=1&e=2&autoplay=true&autonext=false",
+    "https://embedwave.cc/embed/tv/123/1/2?server=nxsha&autoplay=1",
+    "https://embed.vidsrc.pk/tv/123/1/2",
+  ]) {
+    await fail();
+    assert.equal(await p.getAttribute("#screen iframe", "src"), expected);
+    assert.equal(await p.locator("#screen iframe").count(), 1);
+    assert.equal(
+      await p.getAttribute("#screen iframe", "sandbox"),
+      "allow-scripts allow-same-origin allow-presentation",
+    );
+  }
   await fail();
   await p.waitForSelector('iframe[src*="videasy.xyz/embed/tv/123/1/2"]');
   await fail();
@@ -566,7 +579,7 @@ test("Movie startup offers a manual alternative for a silent frame and respects 
   await p.waitForSelector('iframe[src*="startAt=44"]');
   await p.clock.fastForward(8000);
   await p.click("#loadHelp button");
-  await p.waitForSelector('#screen iframe[src*="videasy.xyz"]');
+  await p.waitForSelector('#screen iframe[src*="cinesrc.st"]');
   assert.equal(await p.evaluate(() => playbackPrefs().server), "");
 });
 test("Shield detects a visible terminal player error even when its document loaded normally", async (t) => {
@@ -580,21 +593,24 @@ test("Shield detects a visible terminal player error even when its document load
   await p.evaluate(() =>
     embedPlayer({ id: "27205", title: "Test", genres: [] }),
   );
-  await p.waitForSelector('#screen iframe[src*="videasy.xyz"]');
+  await p.waitForSelector('#screen iframe[src*="cinesrc.st"]');
   assert.equal(await p.locator("#screen iframe").count(), 1);
 });
 
 test("Current apps use the same numbered servers for movies, episodes and profile settings", async (t) => {
   const p = await open(t);
   for (const platform of ["web", "android", "tv", "windows"]) {
-    const labels = ["Server 1", "Server 2", "Server 3"];
-    if (platform !== "web") labels.push("Server 4");
+    const labels = Array.from(
+      { length: platform === "web" ? 6 : 7 },
+      (_, i) => "Server " + (i + 1),
+    );
     await p.evaluate((platform) => {
       localWrite("playback", null);
       if (platform !== "web")
         window.weeClient = {
           platform,
           playApi: true,
+          backupPlayers: true,
           filtered: true,
           framePolicy: 2,
         };
@@ -628,16 +644,101 @@ test("Current apps use the same numbered servers for movies, episodes and profil
       ]);
       assert.doesNotMatch(
         await p.textContent(".cinema"),
-        /vidzee|videasy|multiembed|playapi/i,
+        /vidzee|videasy|multiembed|playapi|vidsrc|cinesrc|embedwave/i,
       );
       await frame.dispatchEvent("error");
       assert.equal(await frame.getAttribute("title"), "Test · Server 2");
       assert.equal(await buttons.nth(1).getAttribute("aria-pressed"), "true");
       assert.doesNotMatch(
         await p.textContent("#embedNote"),
-        /vidzee|videasy|multiembed|playapi/i,
+        /vidzee|videasy|multiembed|playapi|vidsrc|cinesrc|embedwave/i,
       );
       await p.click("dialog .close");
     }
   }
+});
+
+test("Numbered backup routes work for both content types and older clients keep their supported sources", async (t) => {
+  const p = await open(t);
+  const result = await p.evaluate(() => {
+    const routes = playbackServers
+      .slice(4)
+      .map((server) => playerURL(server, "movie/27205").href);
+    const ids = () => availableServers().map(([id]) => id);
+    const web = ids();
+    window.weeClient = {
+      platform: "tv",
+      filtered: true,
+      framePolicy: 2,
+      playApi: true,
+    };
+    const older = ids();
+    window.weeClient.backupPlayers = true;
+    return {
+      routes,
+      web,
+      older,
+      current: ids(),
+      saved: cleanPlayback({ server: "6" }).server,
+      bad: cleanPlayback({ server: "7" }).server,
+    };
+  });
+  assert.deepEqual(result, {
+    routes: [
+      "https://cinesrc.st/embed/movie/27205?autoplay=true&autonext=false",
+      "https://embedwave.cc/embed/movie/27205?server=nxsha&autoplay=1",
+      "https://embed.vidsrc.pk/movies/27205",
+    ],
+    web: [3, 4, 5, 6, 2, 1],
+    older: [3, 2, 1, 0],
+    current: [3, 4, 5, 6, 2, 1, 0],
+    saved: "6",
+    bad: "",
+  });
+});
+test("Progress from an active backup resumes at the right time and provider errors advance only once", async (t) => {
+  const p = await open(t);
+  await p.route("https://cinesrc.st/**", (r) =>
+    r.fulfill({ contentType: "text/html", body: "<main>Video</main>" }),
+  );
+  await p.route("https://embedwave.cc/**", (r) =>
+    r.fulfill({
+      contentType: "text/html",
+      body: '<iframe src="https://web.nxsha.app/example"></iframe>',
+    }),
+  );
+  await p.route("https://web.nxsha.app/**", (r) =>
+    r.fulfill({ contentType: "text/html", body: "<main>Backup video</main>" }),
+  );
+  await p.evaluate(() =>
+    embedPlayer({ id: "27205", title: "Test", genres: [] }),
+  );
+  await p.locator("#screen iframe").dispatchEvent("error");
+  const video = p.frameLocator("#screen iframe").locator("main");
+  await video.evaluate(() =>
+    parent.postMessage(
+      { type: "cinesrc:timeupdate", currentTime: 54, duration: 800 },
+      "https://hob32.github.io",
+    ),
+  );
+  await p.waitForFunction(() => progress({ id: "27205" })?.position === 54);
+  await p.click("#retry");
+  await p.waitForSelector('iframe[src*="t=54&continueprompt=false"]');
+  await video.evaluate(() =>
+    parent.postMessage({ type: "cinesrc:error" }, "https://hob32.github.io"),
+  );
+  await p.waitForSelector('iframe[src*="embedwave.cc"]');
+  await p
+    .frameLocator("#screen iframe")
+    .frameLocator("iframe")
+    .locator("main")
+    .evaluate(() =>
+      top.postMessage(
+        { type: "wee:state", playing: true, currentTime: 88, duration: 800 },
+        "https://hob32.github.io",
+      ),
+    );
+  await p.waitForFunction(() => progress({ id: "27205" })?.position === 88);
+  assert.equal(await p.innerText(".serverBar [aria-pressed=true]"), "Server 3");
+  assert.equal(await p.evaluate(() => playbackPrefs().server), "");
 });

@@ -1966,8 +1966,7 @@ nav .active:after {
 
 .serverBar {
   display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: minmax(0, 1fr);
+  grid-template-columns: repeat(auto-fit, minmax(80px, 1fr));
   gap: 8px;
   margin: 12px 0;
 }
@@ -1994,10 +1993,16 @@ nav .active:after {
 }
 @media (max-width: 620px) {
   .serverBar {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 6px;
   }
   .serverBar button {
     font-size: 13px;
+  }
+}
+@media (min-width: 360px) and (max-width: 720px) {
+  .serverBar:has(button:nth-child(7)) {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }
 .shieldInfo {

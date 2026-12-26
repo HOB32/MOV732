@@ -23,6 +23,9 @@ const playerOrigins = new Set([
   "https://streamingnow.mov",
   "https://videasy.xyz",
   "https://playapi.cyou",
+  "https://cinesrc.st",
+  "https://embedwave.cc",
+  "https://embed.vidsrc.pk",
 ]);
 let engine,
   loaded = 0,
@@ -194,6 +197,7 @@ async function launch(origin, title, headless = false) {
         if (
           origin === "https://vidnest.pro" ||
           origin === "https://vaplayer.ru" ||
+          origin === "https://web.nxsha.app" ||
           playerOrigins.has(origin)
         )
           instance.played = playing === true;

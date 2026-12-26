@@ -13,7 +13,11 @@
         "videasy.xyz",
         "playapi.cyou",
         "vaplayer.ru",
-        "www.youtube-nocookie.com"
+        "www.youtube-nocookie.com",
+        "cinesrc.st",
+        "embedwave.cc",
+        "web.nxsha.app",
+        "embed.vidsrc.pk"
       ],
       "requestDomains": [
         "abscloud.org",
@@ -83,7 +87,13 @@
         "pushengage.com",
         "richpush.co",
         "trafficstars.com",
-        "zeropark.com"
+        "zeropark.com",
+        "a.cineflix.st",
+        "a2.cineflix.st",
+        "adexchangerapid.com",
+        "ijarwjciakkmj.space",
+        "ea.scrivantath.com",
+        "aarems.org"
       ],
       "resourceTypes": [
         "script",
@@ -111,7 +121,11 @@
         "streamingnow.mov",
         "videasy.xyz",
         "playapi.cyou",
-        "vaplayer.ru"
+        "vaplayer.ru",
+        "cinesrc.st",
+        "embedwave.cc",
+        "web.nxsha.app",
+        "embed.vidsrc.pk"
       ],
       "excludedRequestDomains": [
         "player.vidzee.wtf",
@@ -124,7 +138,11 @@
         "videasy.xyz",
         "playapi.cyou",
         "challenges.cloudflare.com",
-        "vaplayer.ru"
+        "vaplayer.ru",
+        "cinesrc.st",
+        "embedwave.cc",
+        "web.nxsha.app",
+        "embed.vidsrc.pk"
       ],
       "resourceTypes": [
         "script"
@@ -144,7 +162,11 @@
         "streamingnow.mov",
         "videasy.xyz",
         "playapi.cyou",
-        "vaplayer.ru"
+        "vaplayer.ru",
+        "cinesrc.st",
+        "embedwave.cc",
+        "web.nxsha.app",
+        "embed.vidsrc.pk"
       ],
       "excludedRequestDomains": [
         "player.vidzee.wtf",
@@ -154,7 +176,11 @@
         "videasy.xyz",
         "playapi.cyou",
         "vaplayer.ru",
-        "challenges.cloudflare.com"
+        "challenges.cloudflare.com",
+        "cinesrc.st",
+        "embedwave.cc",
+        "web.nxsha.app",
+        "embed.vidsrc.pk"
       ],
       "resourceTypes": [
         "sub_frame"

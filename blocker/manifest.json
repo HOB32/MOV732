@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "WeeMovies Shield",
-  "version": "1.7.1",
+  "version": "1.8.0",
   "description": "Filters advertising requests and misleading installation prompts in supported WeeMovies player frames.",
   "permissions": [
     "declarativeNetRequest"
@@ -34,6 +34,10 @@
         "https://streamingnow.mov/*",
         "https://videasy.xyz/*",
         "https://playapi.cyou/*",
+        "https://cinesrc.st/*",
+        "https://embedwave.cc/*",
+        "https://web.nxsha.app/*",
+        "https://embed.vidsrc.pk/*",
         "https://vaplayer.ru/*"
       ],
       "js": [

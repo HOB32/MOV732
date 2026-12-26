@@ -11,7 +11,7 @@
     return;
   if (
     ![location.origin, ...chain].some((o) =>
-      /^https:\/\/(player\.vidzee\.wtf|vaplayer\.ru|multiembed\.mov|streamingnow\.mov|playapi\.cyou|videasy\.xyz|([a-z0-9-]+\.)*vidnest\.pro)$/.test(
+      /^https:\/\/(player\.vidzee\.wtf|vaplayer\.ru|multiembed\.mov|streamingnow\.mov|playapi\.cyou|cinesrc\.st|embedwave\.cc|web\.nxsha\.app|embed\.vidsrc\.pk|videasy\.xyz|([a-z0-9-]+\.)*vidnest\.pro)$/.test(
         o,
       ),
     )
@@ -31,6 +31,10 @@
     "streamingnow.mov",
     "videasy.xyz",
     "playapi.cyou",
+    "cinesrc.st",
+    "embedwave.cc",
+    "web.nxsha.app",
+    "embed.vidsrc.pk",
   ].includes(location.hostname);
   const trackDefaults = new WeakMap();
   function captionPrefs(video, prefs) {
