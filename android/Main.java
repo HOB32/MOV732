@@ -42,7 +42,7 @@ public final class Main extends Activity {
     private static String clientStatus(boolean tv, boolean filtered) {
         // Only the WeeMovies top-level document receives app status.
         return "if (self === top && location.href.startsWith('" + HOME + "')) {"
-            + "window.weeClient={platform:'" + (tv ? "tv" : "android") + "',filtered:" + filtered + ",framePolicy:2,playApi:true,backupPlayers:true};"
+            + "window.weeClient={platform:'" + (tv ? "tv" : "android") + "',filtered:" + filtered + ",framePolicy:2,playApi:true,backupPlayers:true,sportPlayer:true,castSettings:true};"
             + "window.dispatchEvent(new Event('weeclient'));}";
     }
     private boolean outsidePlayerScript(WebResourceRequest request, String host) {
@@ -158,9 +158,23 @@ public final class Main extends Activity {
             }
             @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
                 Uri uri = r.getUrl();
+                if ("weemovies://cast".equals(uri.toString()) && r.isForMainFrame()
+                        && r.hasGesture() && v.getUrl() != null && v.getUrl().startsWith(HOME)) {
+                    try { startActivity(new Intent(android.provider.Settings.ACTION_CAST_SETTINGS)); }
+                    catch (android.content.ActivityNotFoundException | SecurityException unavailable) {
+                        Toast.makeText(Main.this, "Use Cast or Smart View in Quick Settings", Toast.LENGTH_LONG).show();
+                    }
+                    return true;
+                }
                 if (!"https".equals(uri.getScheme())) return true;
                 if (!r.isForMainFrame()) return !matches(allowedFrames, uri.getHost());
                 if (uri.toString().startsWith(HOME)) return false;
+                if (r.hasGesture() && v.getUrl() != null && v.getUrl().startsWith(HOME) &&
+                    uri.toString().matches("https://(matchora[.](pro|st|cyou)/embed/match/[0-9]+|streams[.]esportex[.]site/playn#[a-zA-Z0-9_+=/-]+|www[.]dazn[.]com/en-US/sport/Sport:2x2oqzx60orpoeugkd754ga17|www[.]nfl[.]com/ways-to-watch/|www[.]fifa[.]com/en/dazn|f1tv[.]formula1[.]com/)")) {
+                    try { startActivity(new Intent(Intent.ACTION_VIEW, uri)); }
+                    catch (Exception ignored) { Toast.makeText(Main.this, "No browser available", Toast.LENGTH_LONG).show(); }
+                    return true;
+                }
                 if (r.hasGesture() && ("www.themoviedb.org".equals(uri.getHost()) || "www.youtube.com".equals(uri.getHost()))) {
                     try { startActivity(new Intent(Intent.ACTION_VIEW, uri)); } catch (Exception ignored) {}
                 }

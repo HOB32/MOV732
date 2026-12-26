@@ -3,6 +3,8 @@ const hero = $("#hero"),
   browse = $("#browse"),
   modal = $("dialog");
 const paths = {
+  sports:
+    "M6 3h12v5a6 6 0 0 1-12 0zM6 5H2v2q0 5 6 5M18 5h4v2q0 5-6 5M12 14v6M7 21h10",
   expand: "M8 3H3v5M16 3h5v5M3 16v5h5M21 16v5h-5",
   house: "M3 10 12 3l9 7v11h-6v-7H9v7H3Z",
   film: "M3 9h18v11H3ZM3 9l-1-5 18-2 1 5-18 2Zm4-5 3 4m3-5 3 4",
@@ -957,13 +959,31 @@ function homeRows() {
       ?.focus({ preventScroll: true });
 }
 
-const pageIcons = ["house", "film", "monitor", "actors", "recent", "bookmark"];
+const pageIcons = [
+  "house",
+  "film",
+  "monitor",
+  "sports",
+  "actors",
+  "recent",
+  "bookmark",
+];
 let homeScroll = 0,
   homeOffsets = [];
-const pages = ["Home", "Movies", "TV Shows", "Actors", recentPage, "My List"];
+const pages = [
+  "Home",
+  "Movies",
+  "TV Shows",
+  "Sports",
+  "Actors",
+  recentPage,
+  "My List",
+];
 function render(next, restore = false, initial = {}) {
   dismissQuick();
-  if (viewer.kids && next === "Actors") next = "Home";
+  if (viewer.kids && ["Actors", "Sports"].includes(next)) next = "Home";
+  if (location.hash === "#sports" && next !== "Sports")
+    history.replaceState(null, "", location.pathname + location.search);
   if (next !== "Actors" && actorRoute())
     history.replaceState(null, "", location.pathname + location.search);
   shelfObserver?.disconnect();
@@ -979,7 +999,7 @@ function render(next, restore = false, initial = {}) {
   clearTimeout(timer);
   $("nav").innerHTML = pages
     .map((p, i) =>
-      viewer.kids && p === "Actors"
+      viewer.kids && ["Actors", "Sports"].includes(p)
         ? ""
         : `<button data-page="${p}" aria-label="${p}" ${p === page ? 'aria-current="page"' : ""} class="${p === page ? "active" : ""}">${icon(pageIcons[i], 21)}<span>${p === recentPage ? "Recent" : p}</span></button>`,
     )
@@ -996,6 +1016,18 @@ function render(next, restore = false, initial = {}) {
         .forEach((el, i) => (el.scrollLeft = homeOffsets[i] || 0));
       return;
     }
+  } else if (page === "Sports") {
+    browse.innerHTML =
+      '<div id="sports"><p role="status">Loading live guide…</p></div>';
+    const root = $("#sports");
+    import("./assets/sports.js")
+      .then(({ guide }) => {
+        if (root.isConnected) guide(root);
+      })
+      .catch(() => {
+        root.innerHTML =
+          '<p>Couldn’t load the sports guide.</p><button class="secondary" data-page="Sports">Try again</button>';
+      });
   } else if (page === "Actors") {
     actorScreen();
   } else if (
@@ -2604,6 +2636,12 @@ function mountPlayback(t, video, actions) {
       status.textContent = "";
     }
     pip.hidden = !e.data.pip;
+    screen.castPicker = ["AirPlay", "Cast video"].includes(e.data.picker)
+      ? { label: e.data.picker, open: () => post("cast") }
+      : null;
+    if (e.data.castError)
+      status.textContent =
+        "No compatible device found. Try mirroring this screen.";
     if (e.data.playError) status.textContent = "Press play in the video.";
     if (e.data.pipBlocked)
       status.textContent = "Picture-in-picture is unavailable on this device.";
@@ -2616,6 +2654,7 @@ function mountPlayback(t, video, actions) {
     overlay = null;
     peer = null;
     markers = [];
+    screen.castPicker = null;
     currentTime = duration = 0;
     skip?.remove();
     skip = null;
@@ -2802,7 +2841,267 @@ function floatingTools(container, video) {
     };
 }
 
+// Handoff transfers a catalogue ID and episode only. Never accept remote URLs or commands.
+let leaveRoom;
+function stopRoom() {
+  const previous = leaveRoom;
+  leaveRoom = null;
+  previous?.();
+}
+function watchId(t, episode) {
+  return t.id + (series(t) ? "/" + episode.replace(":", "/") : "");
+}
+function receiveTitle(value, checkOnly = false) {
+  if (
+    typeof value !== "string" ||
+    !/^(?:[1-9]\d{0,9}|t[1-9]\d{0,9}\/[1-9]\d{0,4}\/[1-9]\d{0,4})$/.test(value)
+  )
+    return false;
+  const [id, s, e] = value.split("/");
+  const known = titles.get(id);
+  if (viewer.kids && (!known || !allowed(known))) return false;
+  const t =
+    known ||
+    safeTitle({
+      id,
+      title: (s ? "Show " : "Movie ") + id.replace(/^t/, ""),
+      genres: [],
+    });
+  if (
+    !t ||
+    (t.episodes && !t.episodes.some((x) => x.season == s && x.episode == e))
+  )
+    return false;
+  if (checkOnly) return true;
+  openDialog(
+    `<div class="body handoff"><small>Shared with this device</small><h2>${esc(t.title)}</h2><p>${s ? "Season " + s + " · Episode " + e : "Movie"} · TMDB ${id.replace(/^t/, "")}</p><button class="primary" id="acceptTitle">Watch here</button></div>`,
+  );
+  $("#acceptTitle").onclick = () => {
+    remember([t]);
+    if (s) playSelected(t, s + ":" + e);
+    else if (playable(t)) playTitle(t);
+    else startEmbed(t);
+  };
+  $("#acceptTitle").focus();
+  return true;
+}
+function sharedLink() {
+  if (!location.hash.startsWith("#watch/")) return;
+  const value = location.hash.slice(7);
+  history.replaceState(null, "", location.pathname + location.search);
+  if (!receiveTitle(value))
+    openDialog(
+      '<div class="body"><h2>Title unavailable</h2><p>Check the link and the active profile.</p></div>',
+    );
+}
+function connectScreen(code, box, title) {
+  stopRoom();
+  const message = box.querySelector("[role=status]");
+  const send = box.querySelector("[type=submit]");
+  if (!db?.channel) {
+    message.textContent = "Device sharing is offline.";
+    return;
+  }
+  const room = db.channel("screen-" + code, {
+    config: { broadcast: { ack: true, self: false } },
+  });
+  let timer,
+    pending = false;
+  const nonce = crypto.getRandomValues(new Uint32Array(2)).join("-");
+  function finish(text) {
+    if (leaveRoom !== close) return;
+    message.textContent = text;
+    stopRoom();
+  }
+  function close() {
+    clearTimeout(timer);
+    if (send) send.disabled = false;
+    box.querySelector("output")?.replaceChildren("—");
+    db.removeChannel(room);
+  }
+  leaveRoom = close;
+  if (send) send.disabled = true;
+  timer = setTimeout(
+    () =>
+      finish(
+        title
+          ? "No reply. Check the TV code and try again."
+          : "Code expired. Request a new code.",
+      ),
+    title ? 12000 : 300000,
+  );
+  if (title)
+    room.on("broadcast", { event: "received" }, ({ payload }) => {
+      if (payload?.nonce === nonce)
+        finish(
+          payload.accepted
+            ? "Sent. Select Watch here on the other device."
+            : "The other device cannot open this title on its active profile.",
+        );
+    });
+  else
+    room.on("broadcast", { event: "title" }, async ({ payload }) => {
+      if (
+        pending ||
+        leaveRoom !== close ||
+        !box.isConnected ||
+        typeof payload?.nonce !== "string" ||
+        !/^\d{1,10}-\d{1,10}$/.test(payload.nonce) ||
+        typeof payload.value !== "string" ||
+        payload.value.length > 24
+      )
+        return;
+      pending = true;
+      const value = payload.value;
+      const accepted = receiveTitle(value, true);
+      await room
+        .send({
+          type: "broadcast",
+          event: "received",
+          payload: { nonce: payload.nonce, accepted },
+        })
+        .catch(() => {});
+      if (
+        leaveRoom === close &&
+        box.isConnected &&
+        (!accepted || !receiveTitle(value))
+      )
+        finish("This title is unavailable on this profile.");
+    });
+  message.textContent = "Connecting…";
+  room.subscribe((status) => {
+    if (leaveRoom !== close) return;
+    if (status !== "SUBSCRIBED") {
+      finish("Connection lost. Please try again.");
+      return;
+    }
+    if (title) {
+      message.textContent = "Waiting for the other device…";
+      room
+        .send({
+          type: "broadcast",
+          event: "title",
+          payload: { value: title(), nonce },
+        })
+        .catch(() => finish("Couldn’t send. Try again."));
+    } else {
+      box.querySelector("output").textContent =
+        code.slice(0, 4) + " " + code.slice(4);
+      message.textContent = "Waiting for a title · Code expires in 5 minutes";
+    }
+  });
+}
+function receiveScreen() {
+  openDialog(
+    `<div class="body handoff" id="receiveScreen"><h2>Watch on this device</h2><p>Open a movie or episode on the other device. Choose Cast and enter this code.</p><output>—</output><p role="status"></p><button id="newCode">New code</button></div>`,
+  );
+  const fresh = () =>
+    connectScreen(
+      String(
+        10000000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 90000000),
+      ),
+      $("#receiveScreen"),
+    );
+  $("#newCode").onclick = fresh;
+  fresh();
+}
+function closeCast() {
+  const box = $("#castPanel");
+  if (!box) return false;
+  stopRoom();
+  box.remove();
+  const toggle = $("#castToggle");
+  toggle.setAttribute("aria-expanded", "false");
+  toggle.focus({ preventScroll: true });
+  return true;
+}
+function installCast(t, episode) {
+  const button = $("#castToggle");
+  if (!button) return;
+  button.onclick = () => {
+    if (closeCast()) return;
+    const video = $("#screen video");
+    const framePicker = $("#screen").castPicker;
+    const air =
+      !!video?.webkitShowPlaybackTargetPicker && !video.disableRemotePlayback;
+    const remote = !!video?.remote?.prompt && !video.disableRemotePlayback;
+    const android =
+      window.weeClient?.platform === "android" && window.weeClient.castSettings;
+    const share =
+      t && (!series(t) || episode()) ? () => watchId(t, episode()) : null;
+    const box = document.createElement("section");
+    box.id = "castPanel";
+    box.setAttribute("aria-label", "Watch on another screen");
+    box.innerHTML = `<div><b>Watch on another screen</b><button id="doneCast">Done</button></div>
+    ${framePicker ? `<button id="castFrame">${framePicker.label}</button>` : ""}
+    ${air || remote || android ? `<div>${air ? '<button id="airplay">AirPlay</button>' : ""}${remote ? '<button id="remotePlay">Cast video</button>' : ""}${android ? '<a href="weemovies://cast">Open Cast settings</a>' : ""}</div>` : ""}
+    ${
+      share
+        ? `<p>On your TV, open WeeMovies → Account → Receive a title. Enter its code here to open this ${series(t) ? "episode" : "movie"}.</p>
+    <form><input aria-label="TV code" placeholder="8-digit TV code" inputmode="numeric" autocomplete="off" pattern="[1-9][0-9]{7}" maxlength="8" required><button type="submit">Send to TV</button></form>
+    <div>${navigator.share ? '<button id="shareTitle">Share link</button>' : ""}<button id="copyTitle">Copy link</button></div>`
+        : ""
+    }
+    <span role="status"></span><details><summary>Mirror this screen</summary><p>Use the same Wi-Fi network. On iPhone or iPad, open Control Centre → Screen Mirroring. On Android, use Cast or Smart View in Quick Settings. In desktop Chrome, select Cast → Sources → Cast tab. Mirroring shows your whole screen.</p></details>`;
+    button.setAttribute("aria-expanded", "true");
+    modal.querySelector(".filmhead").after(box);
+    const status = box.querySelector("[role=status]");
+    const picker = async (fn) => {
+      try {
+        await fn();
+        closeCast();
+      } catch (e) {
+        if (e.name !== "AbortError")
+          status.textContent =
+            "No compatible device found. Try screen mirroring.";
+      }
+    };
+    if (framePicker)
+      $("#castFrame").onclick = () => {
+        closeCast();
+        framePicker.open();
+      };
+    if (air)
+      $("#airplay").onclick = () =>
+        picker(() => video.webkitShowPlaybackTargetPicker());
+    if (remote)
+      $("#remotePlay").onclick = () => picker(() => video.remote.prompt());
+    if (share) {
+      const url = () => new URL("./#watch/" + share(), location.href).href;
+      box.querySelector("form").onsubmit = (e) => {
+        e.preventDefault();
+        connectScreen(box.querySelector("input").value, box, share);
+      };
+      if (navigator.share)
+        $("#shareTitle").onclick = async () => {
+          try {
+            await navigator.share({ title: t.title, url: url() });
+          } catch (e) {
+            if (e.name !== "AbortError")
+              status.textContent = "Sharing unavailable. Try Copy link.";
+          }
+        };
+      $("#copyTitle").onclick = async () => {
+        const link = url();
+        try {
+          await navigator.clipboard.writeText(link);
+          status.textContent = "Link copied";
+        } catch {
+          const input = document.createElement("input");
+          input.readOnly = true;
+          input.value = link;
+          input.setAttribute("aria-label", "Title link");
+          status.replaceChildren(input);
+          input.select();
+        }
+      };
+    }
+    $("#doneCast").onclick = closeCast;
+    $("#doneCast").focus();
+  };
+}
 function openDialog(html) {
+  stopRoom();
   dismissQuick();
   stopPlayer();
   modal.innerHTML =
@@ -2810,19 +3109,22 @@ function openDialog(html) {
     html;
   modal.classList.remove("theatre");
   if (modal.querySelector(".cinema") && !window.weeProtected) {
-    const expand = document.createElement("button");
-    expand.className = "theatreToggle";
-    expand.setAttribute("aria-label", "Theatre mode");
-    expand.setAttribute("aria-pressed", "false");
-    expand.innerHTML =
-      '<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="5" width="20" height="14" rx="2"/></svg>';
+    const head = modal.querySelector(".filmhead");
+    head.insertAdjacentHTML(
+      "beforeend",
+      '<button class="theatreToggle" aria-label="Cinema mode" aria-pressed="false" title="Cinema mode"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="5" width="20" height="14" rx="2"/></svg><span>Cinema</span></button><button id="castToggle" aria-label="Cast or share" aria-expanded="false" title="Cast or share"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 9V5h20v14h-7M2 12a9 9 0 0 1 9 9M2 16a5 5 0 0 1 5 5M2 20h1v1H2z"/></svg><span>Cast</span></button>',
+    );
+    const expand = head.querySelector(".theatreToggle");
     expand.onclick = () => {
-      expand.setAttribute(
-        "aria-pressed",
-        String(modal.classList.toggle("theatre")),
-      );
+      closeCast();
+      const active = modal.classList.toggle("theatre");
+      expand.setAttribute("aria-pressed", String(active));
+      expand.querySelector("span").textContent = active
+        ? "Exit cinema"
+        : "Cinema";
+      modal.scrollTop = 0;
+      expand.focus({ preventScroll: true });
     };
-    modal.querySelector(".filmhead").append(expand);
   }
   if (!modal.open) modal.showModal();
   modal.scrollTop = 0;
@@ -3254,6 +3556,7 @@ function embedPlayer(t) {
     manual = false;
   const clock = viewingClock(t);
   const code = () => (tv ? current.split("/").slice(2).join(":") : "");
+  installCast(t, code);
   let lastPoint = 0,
     canResume = true;
   const attempted = new Set();
@@ -3623,6 +3926,7 @@ function embedPlayer(t) {
     show(current, true);
   };
   function show(path, stopped = false, keepAttempts = false) {
+    closeCast();
     clearStartup();
     if (!keepAttempts) attempted.clear();
     ended = false;
@@ -3839,7 +4143,7 @@ function historyPanel() {
 }
 function profile() {
   openDialog(
-    `<div class="body"><h2>${user ? "Your account" : "Welcome to WeeMovies"}</h2><button id="switchViewer">${avatar(viewer)}<span><b>${esc(viewer.name)}</b><small>${viewer.kids ? "Kids · " : ""}Switch or add profiles</small></span>${icon("right", 18)}</button><div id="account"></div>
+    `<div class="body"><h2>${user ? "Your account" : "Welcome to WeeMovies"}</h2><button id="switchViewer">${avatar(viewer)}<span><b>${esc(viewer.name)}</b><small>${viewer.kids ? "Kids · " : ""}Switch or add profiles</small></span>${icon("right", 18)}</button><button id="receiveTitle">Receive a title</button><div id="account"></div>
   <section class="marketSettings">
    <h3>Movies & TV shows</h3>
    <p>Choose where you watch and the original language of the titles you want to see.</p>
@@ -3862,6 +4166,7 @@ function profile() {
   settings.onclick = installPanel;
   modal.querySelector(".body").append(settings);
   $("#switchViewer").onclick = profilePicker;
+  $("#receiveTitle").onclick = receiveScreen;
   const prefs = playerPreferences(modal.querySelector(".body"));
   modal.querySelector(".marketSettings").after(prefs);
   accountPanel();
@@ -3924,6 +4229,10 @@ document.addEventListener("keydown", (e) => {
 });
 
 modal.addEventListener("cancel", (e) => {
+  if (closeCast()) {
+    e.preventDefault();
+    return;
+  }
   if (modal.classList.contains("theatre")) {
     e.preventDefault();
     weeBack();
@@ -3932,6 +4241,7 @@ modal.addEventListener("cancel", (e) => {
 modal.onclose = () => {
   // A queued close event may arrive after the next player has opened.
   if (modal.open) return;
+  stopRoom();
   if (window.weeProtected) window.weeClose();
   stopPlayer();
   modal.innerHTML = "";
@@ -4114,6 +4424,9 @@ function playTitle(t, local) {
  <small>${local ? "Local playback · Files stay on this device." : "Internet Archive · Public domain selection"}</small>
  </article>`);
   $("#backTitle").onclick = () => details(t);
+  installCast(local ? null : t, () =>
+    series(t) ? tracks[index].season + ":" + tracks[index].episode : "",
+  );
   const season = $("#season"),
     episode = $("#episode"),
     next = $("#next");
@@ -4125,6 +4438,7 @@ function playTitle(t, local) {
   }
   function load(n) {
     stopPlayer();
+    closeCast();
     index = n;
     const track = tracks[n],
       key = "vanta:time:" + t.id + ":" + trackKey(track);
@@ -4146,6 +4460,7 @@ function playTitle(t, local) {
     video.controls = true;
     video.playsInline = true;
     video.autoplay = true;
+    video.setAttribute("x-webkit-airplay", "allow");
     video.setAttribute("aria-label", t.title + " " + (track.name || ""));
     $("#screen").replaceChildren(video);
     floatingTools($("#screen"), video);
@@ -4843,6 +5158,7 @@ if (location.protocol === "https:" && "serviceWorker" in navigator)
     .catch(() => {});
 function weeBack() {
   if (modal.open) {
+    if (closeCast()) return true;
     if ($("#upNext")) {
       cancelCountdown();
       return true;
@@ -4876,6 +5192,16 @@ document.addEventListener("keydown", (e) => {
   ) {
     e.preventDefault();
     el.click();
+    return;
+  }
+  if (
+    modal.open &&
+    !document.fullscreenElement &&
+    (e.key === "Escape" || e.key === "GoBack") &&
+    ($("#castPanel") || modal.classList.contains("theatre"))
+  ) {
+    e.preventDefault();
+    if (!e.repeat) weeBack();
     return;
   }
   if ((e.key === "Escape" || e.key === "GoBack") && !modal.open) {
@@ -4988,8 +5314,16 @@ if (window.weeProtected) {
 } else {
   initViewer();
   render(
-    actorRoute() ? "Actors" : location.hash === "#recent" ? recentPage : "Home",
+    location.hash === "#sports"
+      ? "Sports"
+      : actorRoute()
+        ? "Actors"
+        : location.hash === "#recent"
+          ? recentPage
+          : "Home",
   );
+  sharedLink();
+  window.addEventListener("hashchange", sharedLink);
   if (location.hash === "#install" && !packaged() && !standalone())
     installPanel();
   loadCharts();

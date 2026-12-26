@@ -91,7 +91,8 @@ internal sealed class Desktop : Form {
             core.NewWindowRequested += (_, e) => {
                 e.Handled = true;
                 if (e.IsUserInitiated && Uri.TryCreate(e.Uri, UriKind.Absolute, out var link)
-                    && link.Scheme == "https" && (link.Host == "www.themoviedb.org" || link.Host == "www.youtube.com")) {
+                    && link.Scheme == "https" && (link.Host == "www.themoviedb.org" || link.Host == "www.youtube.com" ||
+                        System.Text.RegularExpressions.Regex.IsMatch(link.AbsoluteUri, @"^https://(matchora[.](pro|st|cyou)/embed/match/[0-9]+|streams[.]esportex[.]site/playn#[a-zA-Z0-9_+=/-]+|www[.]dazn[.]com/en-US/sport/Sport:2x2oqzx60orpoeugkd754ga17|www[.]nfl[.]com/ways-to-watch/|www[.]fifa[.]com/en/dazn|f1tv[.]formula1[.]com/)$"))) {
                     try { Process.Start(new ProcessStartInfo(link.AbsoluteUri) { UseShellExecute = true }); }
                     catch (System.ComponentModel.Win32Exception) { MessageBox.Show("Please set a default browser to open external links."); }
                 }
@@ -138,7 +139,7 @@ internal sealed class Desktop : Form {
             bool extension = await InstallShield(core.Profile, Path.GetDirectoryName(profile)!);
             if (!extension) await core.AddScriptToExecuteOnDocumentCreatedAsync(Read("guard.js"));
             await core.AddScriptToExecuteOnDocumentCreatedAsync(
-                "if (self === top && location.href.startsWith('" + Home + "')) window.weeClient = {platform:'windows', filtered:true, framePolicy:2, playApi:true, backupPlayers:true, extension:" +
+                "if (self === top && location.href.startsWith('" + Home + "')) window.weeClient = {platform:'windows', filtered:true, framePolicy:2, playApi:true, backupPlayers:true,sportPlayer:true, extension:" +
                 (extension ? "true" : "false") + "};");
             core.Navigate(Home);
         } catch (Exception ex) {

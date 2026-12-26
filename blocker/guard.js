@@ -11,7 +11,7 @@
     return;
   if (
     ![location.origin, ...chain].some((o) =>
-      /^https:\/\/(player\.vidzee\.wtf|vaplayer\.ru|multiembed\.mov|streamingnow\.mov|playapi\.cyou|cinesrc\.st|embedwave\.cc|web\.nxsha\.app|embed\.vidsrc\.pk|videasy\.xyz|([a-z0-9-]+\.)*vidnest\.pro)$/.test(
+      /^https:\/\/(player\.vidzee\.wtf|vaplayer\.ru|multiembed\.mov|streamingnow\.mov|playapi\.cyou|cinesrc\.st|embedwave\.cc|web\.nxsha\.app|streamec\.st|streamer\.st|embedcenter\.st|streams\.esportex\.site|embed\.vidsrc\.pk|videasy\.xyz|([a-z0-9-]+\.)*vidnest\.pro)$/.test(
         o,
       ),
     )
@@ -106,12 +106,17 @@
 
   // Some browsers require a direct gesture in the video frame itself.
   let pipButton;
-  function offerPip(video) {
+  function pickerLabel(video) {
+    if (video.disableRemotePlayback) return "";
+    if (video.webkitShowPlaybackTargetPicker) return "AirPlay";
+    return video.remote?.prompt ? "Cast video" : "";
+  }
+  function offerAction(video, cast = false) {
     pipButton?.remove();
     const button = document.createElement("button");
     pipButton = button;
     button.type = "button";
-    button.textContent = "Picture-in-picture";
+    button.textContent = cast ? pickerLabel(video) : "Picture-in-picture";
     Object.assign(button.style, {
       position: "fixed",
       bottom: "26%",
@@ -127,6 +132,20 @@
     });
     button.onclick = () => {
       button.remove();
+      if (cast && active === video) {
+        try {
+          if (video.webkitShowPlaybackTargetPicker)
+            video.webkitShowPlaybackTargetPicker();
+          else
+            video.remote.prompt().catch((error) => {
+              if (error.name !== "AbortError")
+                sendState(video, !video.paused, false, { castError: true });
+            });
+        } catch {
+          sendState(video, !video.paused, false, { castError: true });
+        }
+        return;
+      }
       if (active === video)
         togglePip(video).catch(() =>
           sendState(video, !video.paused, false, { pipBlocked: true }),
@@ -143,6 +162,7 @@
         type: "wee:state",
         controls: true,
         pip: pipAllowed(video),
+        picker: pickerLabel(video),
         interaction,
         ...extra,
         playing,
@@ -193,11 +213,14 @@
               sendState(video, false, false, { playError: true });
           });
           break;
+        case "cast":
+          if (pickerLabel(video)) offerAction(video, true);
+          break;
         case "pip":
           if (pipAllowed(video))
             togglePip(video).catch(() => {
               if (video === active) {
-                offerPip(video);
+                offerAction(video);
                 sendState(video, !video.paused, false, { pipError: true });
               }
             });

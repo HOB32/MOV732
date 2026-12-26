@@ -742,3 +742,173 @@ test("Progress from an active backup resumes at the right time and provider erro
   assert.equal(await p.innerText(".serverBar [aria-pressed=true]"), "Server 3");
   assert.equal(await p.evaluate(() => playbackPrefs().server), "");
 });
+
+test("Cinema keeps the frame, Cast shares a specific episode and Back unwinds controls", async (t) => {
+  const p = await open(t);
+  await p.evaluate(() => {
+    const title = {
+      id: "t9900099",
+      title: "Series with a long name for mobile",
+      genres: ["Drama"],
+    };
+    remember([title]);
+    playSelected(title, "2:2");
+    Object.defineProperty(navigator, "share", {
+      value: ({ url }) => {
+        window.shared = url;
+        return Promise.resolve();
+      },
+    });
+  });
+  await p.waitForSelector("#episode:enabled");
+  const frame = await p.locator("#screen iframe").elementHandle();
+  for (const [width, height] of [
+    [360, 780],
+    [840, 390],
+    [1920, 1080],
+  ]) {
+    await p.setViewportSize({ width, height });
+    await p.click(".theatreToggle");
+    const box = await p.locator("#screen").boundingBox();
+    assert.ok(
+      box.width > width * 0.65 &&
+        box.width <= width + 1 &&
+        box.height + box.y <= height + 1,
+      JSON.stringify(box),
+    );
+    assert.ok(
+      await frame.evaluate(
+        (f) => f === document.querySelector("#screen iframe"),
+      ),
+    );
+    await p.click("#castToggle");
+    await p.click("#shareTitle");
+    assert.equal(
+      await p.evaluate(() => window.shared),
+      "https://hob32.github.io/MOV732/#watch/t9900099/2/2",
+    );
+    await p.keyboard.press("Escape");
+    await p.waitForSelector("#castPanel", { state: "detached" });
+    assert.equal(await p.locator("dialog.theatre").count(), 1);
+    await p.keyboard.press("Escape");
+    await p.waitForSelector("dialog:not(.theatre)[open]");
+  }
+  await p.click("dialog .close");
+  await p.evaluate(() => (location.hash = "#watch/t9900099/2/2"));
+  await p.waitForSelector("#acceptTitle");
+  assert.equal(await p.locator("#screen iframe").count(), 0);
+  await p.click("#acceptTitle");
+  await p.waitForSelector("#episode:enabled");
+  assert.equal(await p.inputValue("#season"), "2");
+  assert.equal(await p.inputValue("#episode"), "2");
+  assert.equal(
+    await p.evaluate(() => receiveTitle("https://example.org")),
+    false,
+  );
+});
+test("Live guide restricts partner origins, separates native embeds, and exposes device pickers only on supported video", async (t) => {
+  const p = await open(t);
+  const at = (n) =>
+    new Date(Date.now() + n * 3600000)
+      .toISOString()
+      .slice(0, 16)
+      .replace("T", " ");
+  const headers = { "Access-Control-Allow-Origin": "*" };
+  const stream = "https://streams.esportex.site/playn#YQ==";
+  await p.route("https://api.esportex.site/**", (r) =>
+    r.fulfill({
+      headers,
+      json: {
+        race: [
+          {
+            tag: "Formula 1 testing",
+            kickoff: at(6),
+            endTime: at(8),
+            iframes: [{ url: stream }, { url: "https://invalid.test/" }],
+          },
+        ],
+        fight: [
+          {
+            tag: "Boxing final",
+            kickoff: at(8),
+            endTime: at(9),
+            iframes: [{ url: stream }],
+          },
+        ],
+      },
+    }),
+  );
+  await p.route("https://matchora.st/**", (r) =>
+    r.fulfill({ headers, json: { events: [] } }),
+  );
+  await p.route("https://streams.esportex.site/**", (r) =>
+    r.fulfill({ contentType: "text/html", body: "<p>test</p>" }),
+  );
+  await p.click("nav [data-page=Sports]");
+  await p.waitForSelector("#eventList article");
+  assert.equal(await p.locator("#eventList article").count(), 2);
+  assert.equal(await p.getAttribute("#eventList article a", "href"), stream);
+  assert.equal(await p.locator("#eventList article a").count(), 1);
+  await p.click("#sportPicks button:text('Boxing')");
+  assert.match(await p.innerText("#eventList"), /Boxing final/);
+  await p.evaluate(
+    () =>
+      (window.weeClient = {
+        platform: "android",
+        sportPlayer: true,
+        framePolicy: 2,
+        filtered: true,
+      }),
+  );
+  await p.click("#sportPicks button:text('Formula 1')");
+  await p.click("#eventList button");
+  assert.equal(await p.getAttribute("#screen iframe", "src"), stream);
+  assert.equal(await p.locator(".serverBar button").count(), 1);
+  await p.click("dialog .close");
+  await p.click("#openFeed");
+  await p.fill("#feedForm input", "http://example.org/file.m3u8");
+  await p.click("#feedForm button");
+  assert.match(await p.innerText("#feedForm [role=status]"), /secure/);
+  await p.evaluate(() => {
+    HTMLMediaElement.prototype.webkitShowPlaybackTargetPicker = () =>
+      (window.air = true);
+    Object.defineProperty(HTMLMediaElement.prototype, "remote", {
+      value: { prompt: () => (window.cast = true) },
+    });
+  });
+  await p.fill("#feedForm input", "https://example.org/file.mp4");
+  await p.click("#feedForm button");
+  await p.click("#castToggle");
+  assert.equal(await p.locator("#copyTitle").count(), 0);
+  await p.click("#airplay");
+  await p.click("#castToggle");
+  await p.click("#remotePlay");
+  assert.deepEqual(await p.evaluate(() => [window.air, window.cast]), [
+    true,
+    true,
+  ]);
+});
+
+test("Shield offers the device picker inside the playing video frame on a viewer gesture", async (t) => {
+  const p = await open(t);
+  await p.evaluate(() =>
+    embedPlayer({ id: "27205", title: "Test", genres: [] }),
+  );
+  const frame = p.frameLocator("#screen iframe");
+  await frame.locator("video").evaluate((v) => {
+    v.webkitShowPlaybackTargetPicker = () => {
+      v.dataset.opened = "yes";
+    };
+    v.dispatchEvent(new Event("playing"));
+  });
+  await p.waitForFunction(
+    () => document.querySelector("#screen").castPicker?.label === "AirPlay",
+  );
+  await p.click("#castToggle");
+  await p.click("#castFrame");
+  const picker = frame.getByRole("button", { name: "AirPlay" });
+  await picker.waitFor();
+  assert.equal(await frame.locator("video").getAttribute("data-opened"), null);
+  await picker.click();
+  assert.equal(await frame.locator("video").getAttribute("data-opened"), "yes");
+});

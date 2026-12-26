@@ -4,6 +4,24 @@
 
 Install from your browser on Windows and Android phones. The web app runs in its own window and uses browser protections. This route requires no standalone executable. The optional Android and TV APK is distributed outside Google Play. The optional Windows EXE is unsigned. If a protection warning appears, cancel the download or launch and use browser installation. Never turn off device protections to install WeeMovies.
 
+## Cinema and device sharing
+
+Choose Cinema in the player to enlarge the existing video. Cast shows available device pickers. Shield may ask for a second click inside the video. On Android the native app can open system Cast settings. Embedded players, local files and some HLS sources can limit remote playback. Use screen mirroring to show the current screen, including notifications.
+
+To open the same movie or episode on another WeeMovies device, choose Account → Receive a title on the receiving device. Enter its eight-digit code under Cast on the sender. The receiver confirms with Watch here. This opens the title using the receiving profile’s playback settings and progress. It does not synchronise two players. Share links contain only a catalogue ID and season and episode numbers.
+
+A temporary Supabase Realtime broadcast channel carries the same identifiers, a request nonce and a receipt. Anyone who knows the code can join while it is open. Use it only with someone you trust. The receiver disconnects after one request, after five minutes, or when the panel closes. Local files and direct stream URLs cannot be sent with this feature.
+
+## [Live sports](https://hob32.github.io/MOV732/#sports)
+
+The adult profile guide requests [EmbedSportex](https://api.esportex.site/api) and [Matchora](https://matchora.st/developers) schedules when opened. Providers receive ordinary network requests, including IP addresses. Times are local and may change. Coverage, commercial breaks, blackouts and subscription requirements depend on the broadcaster. No licensed private sports feed is included.
+
+The browser keeps its frame sandbox. Use Watch outside for providers requiring a separate page. External pages may contain advertising and are outside app protection. Updated native apps can also open selected ad-supported sports frames inside the restricted WebView. If a feed fails, try the next numbered server. The Sports page is excluded from kids profiles.
+
+For an authorised direct stream choose Open stream link and enter an HTTPS .m3u8 or .mp4 URL. The player adds no advertising. No stream link is saved to viewing history. Your media host must support the viewing browser, including CORS for HLS.js. The lightweight [HLS.js 1.7.5](https://github.com/video-dev/hls.js) build and [licence](assets/hls-license.txt) are bundled. The script loads only when needed.
+
+Public channels can be added as entries in [assets/sports-feeds.json](assets/sports-feeds.json). Each entry needs a title, sport and public HTTPS media URL under the field url. Optional start and end fields use ISO 8601 timestamps with a timezone. Omit both for continuous channels. Never commit private access tokens or signing keys.
+
 ## [Browse actors](https://hob32.github.io/MOV732/#actors)
 
 Select a name or portrait to see acting credits. Search by actor name from the directory or switch to Actors in search. Each profile has its own link, such as [Tom Hanks](https://hob32.github.io/MOV732/#actors/31). Filter by format or release year, search for a title or character, and select a poster to open its details. The 600-person directory includes a small set of saved credits. Live name search and additional credits use the catalog function.

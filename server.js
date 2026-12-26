@@ -36,7 +36,7 @@ const server = http.createServer(async (req, res) => {
     }
     const file = url.pathname === "/" ? "index.html" : url.pathname.slice(1);
     if (
-      !/^(assets\/supabase\.js|manifest\.webmanifest|sw\.js|discover\.json|index\.html|style\.css|app\.js|catalog\.js|assets\/[\w-]+\.(jpg|svg|woff2|txt|png))$/.test(
+      !/^(assets\/sports-feeds\.json|assets\/(supabase|hls-light|sports)\.js|manifest\.webmanifest|sw\.js|discover\.json|index\.html|style\.css|app\.js|catalog\.js|assets\/[\w-]+\.(jpg|svg|woff2|txt|png))$/.test(
         file,
       )
     ) {

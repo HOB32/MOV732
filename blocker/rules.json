@@ -17,7 +17,11 @@
         "cinesrc.st",
         "embedwave.cc",
         "web.nxsha.app",
-        "embed.vidsrc.pk"
+        "embed.vidsrc.pk",
+        "streams.esportex.site",
+        "streamec.st",
+        "streamer.st",
+        "embedcenter.st"
       ],
       "requestDomains": [
         "abscloud.org",
@@ -125,7 +129,11 @@
         "cinesrc.st",
         "embedwave.cc",
         "web.nxsha.app",
-        "embed.vidsrc.pk"
+        "embed.vidsrc.pk",
+        "streams.esportex.site",
+        "streamec.st",
+        "streamer.st",
+        "embedcenter.st"
       ],
       "excludedRequestDomains": [
         "player.vidzee.wtf",
@@ -142,7 +150,13 @@
         "cinesrc.st",
         "embedwave.cc",
         "web.nxsha.app",
-        "embed.vidsrc.pk"
+        "embed.vidsrc.pk",
+        "streams.esportex.site",
+        "vjs.zencdn.net",
+        "streamec.st",
+        "streamer.st",
+        "embedcenter.st",
+        "code.jquery.com"
       ],
       "resourceTypes": [
         "script"
@@ -166,7 +180,11 @@
         "cinesrc.st",
         "embedwave.cc",
         "web.nxsha.app",
-        "embed.vidsrc.pk"
+        "embed.vidsrc.pk",
+        "streams.esportex.site",
+        "streamec.st",
+        "streamer.st",
+        "embedcenter.st"
       ],
       "excludedRequestDomains": [
         "player.vidzee.wtf",
@@ -180,7 +198,11 @@
         "cinesrc.st",
         "embedwave.cc",
         "web.nxsha.app",
-        "embed.vidsrc.pk"
+        "embed.vidsrc.pk",
+        "streams.esportex.site",
+        "streamec.st",
+        "streamer.st",
+        "embedcenter.st"
       ],
       "resourceTypes": [
         "sub_frame"
