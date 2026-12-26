@@ -7,12 +7,66 @@ const names = {
   hockey: "Ice Hockey",
 };
 const featured = ["Formula 1", "Boxing", "Soccer", "American Football"];
-const sources = {
-  "Formula 1": "https://f1tv.formula1.com/",
-  Boxing: "https://www.dazn.com/en-US/sport/Sport:2x2oqzx60orpoeugkd754ga17",
-  "American Football": "https://www.nfl.com/ways-to-watch/",
-  Soccer: "https://www.fifa.com/en/dazn",
-};
+// A provider's "live" status and a successful manifest request say nothing
+// about decoding on this device. Probe direct video serially, without sound.
+const checks = new Map();
+function rememberHealth(url, ok) {
+  if (checks.size >= 100) checks.delete(checks.keys().next().value);
+  checks.set(url, { ok, until: Date.now() + (ok ? 600000 : 120000) });
+}
+function health(url) {
+  const entry = checks.get(url);
+  if (entry?.until > Date.now()) return entry.ok;
+}
+function probe(url, root, done) {
+  const host = document.createElement("div");
+  host.className = "streamCheck";
+  host.inert = true;
+  host.setAttribute("aria-hidden", "true");
+  root.append(host);
+  let alive = true,
+    first,
+    detach = () => {};
+  const timer = setTimeout(() => finish(false), 12000);
+  function finish(ok) {
+    if (!alive) return;
+    alive = false;
+    clearTimeout(timer);
+    detach();
+    host.remove();
+    if (
+      ok !== undefined &&
+      root.isConnected &&
+      !document.hidden &&
+      !modal.open
+    ) {
+      rememberHealth(url, ok);
+      done();
+    }
+  }
+  detach = directStream(
+    host,
+    url,
+    () => {},
+    () => finish(false),
+    () => alive && host.isConnected,
+    true,
+  );
+  const video = host.querySelector("video");
+  video.ontimeupdate = () => {
+    if (
+      !video.videoWidth ||
+      !video.videoHeight ||
+      video.readyState < 2 ||
+      video.paused ||
+      video.seeking
+    )
+      return;
+    first ??= video.currentTime;
+    if (video.currentTime - first >= 0.55) finish(true);
+  };
+  return () => finish();
+}
 function category(label, title) {
   if (/\b(f1|formula (1|one))\b/i.test(title)) return "Formula 1";
   if (/\bboxing\b/i.test(title)) return "Boxing";
@@ -38,7 +92,7 @@ function directEvents(entries) {
     .map((x) => ({
       sport: String(x.sport),
       title: String(x.title),
-      league: "WeeMovies player",
+      league: x.channel ? "Sports channel" : "WeeMovies player",
       start: x.start ? Date.parse(x.start) : 0,
       end: x.end ? Date.parse(x.end) : Infinity,
       servers: [x.url, ...(Array.isArray(x.backups) ? x.backups : [])]
@@ -160,6 +214,7 @@ function identity(x) {
       .toLowerCase()
       .replace(/\p{M}/gu, "")
       .replace(/[^\p{L}\p{N}]/gu, "");
+  if (x.league === "Sports channel") return "channel|" + normal(x.title);
   const teams = x.title
     .split(/\s+(?:v(?:s)?\.?|@|at)\s+/i)
     .map(normal)
@@ -257,22 +312,19 @@ const when = new Intl.DateTimeFormat(undefined, {
   hour: "numeric",
   minute: "2-digit",
 });
-function link(url, text) {
-  return `<a href="${esc(url)}" target="${window.weeClient?.platform === "android" || window.weeClient?.platform === "tv" ? "_self" : "_blank"}" rel="noopener noreferrer">${text} ↗</a>`;
-}
 export function guide(root) {
   if (viewer.kids) return;
   root.innerHTML = `<div class="sportsTop"><h1>Live sports</h1><button id="liveRefresh">Refresh</button></div>
  <div class="sportsFilters"><div role="group" aria-label="Schedule">
- <button aria-pressed="true">All events</button><button aria-pressed="false">Live now</button><button aria-pressed="false">Upcoming</button></div>
+ <button aria-pressed="true">Watch now</button><button aria-pressed="false">Live scores</button><button aria-pressed="false">Upcoming</button></div>
  <input type="search" aria-label="Search sports" placeholder="Team, league or event"><select aria-label="Sport"></select></div>
  <div id="sportPicks"></div>
  <div class="sportsInfo"><span role="status"></span><button id="openFeed">Open stream link</button></div>
  <section id="eventList" aria-label="Sports events"></section>
- <button id="moreEvents" hidden>Show more</button>
- <p class="sportsNote">Start times are local. Live status and channel availability can change. External players may show ads and open outside WeeMovies protections.</p>`;
+ <button id="checkMore" hidden>Check more channels</button><button id="moreEvents" hidden>Show more</button>
+ <p class="sportsNote">Channels play here and may include commercials or replays. Live scores and upcoming fixtures are separate from video coverage. All times are local.</p>`;
   let events = [],
-    filter = "All events",
+    filter = "Watch now",
     sport = "All sports",
     limit = 24,
     busy = 0,
@@ -285,11 +337,22 @@ export function guide(root) {
     picks = $("#sportPicks"),
     refresh = $("#liveRefresh");
   const options = () => {
+    const highlights =
+      filter === "Watch now" && !protectedNative()
+        ? [
+            ...new Set(
+              events
+                .filter((x) => x.servers.some(internal))
+                .map((x) => x.sport),
+            ),
+          ].slice(0, 4)
+        : [];
+    const shortlist = highlights.length ? highlights : featured;
     const sports = [
       "All sports",
-      ...featured,
+      ...shortlist,
       ...[...new Set(events.map((x) => x.sport))]
-        .filter((x) => !featured.includes(x))
+        .filter((x) => !shortlist.includes(x))
         .sort(),
     ];
     if (!sports.includes(sport) && !busy) sport = "All sports";
@@ -312,6 +375,30 @@ export function guide(root) {
         .find((b) => b.textContent === focusName)
         ?.focus({ preventScroll: true });
   };
+  const checkMore = $("#checkMore");
+  let checking = null,
+    waiting = false,
+    budget = 3;
+  function cancelProbe() {
+    checking?.stop();
+    checking = null;
+  }
+  const observer = new MutationObserver(() => {
+    if (root.isConnected) return;
+    cancelProbe();
+    observer.disconnect();
+    clearInterval(timer);
+    document.removeEventListener("visibilitychange", resume);
+    modal.removeEventListener("close", resume);
+  });
+  observer.observe(root.parentElement, { childList: true });
+  function resume() {
+    if (!root.isConnected) return;
+    if (document.hidden || modal.open) cancelProbe();
+    else draw(false);
+  }
+  document.addEventListener("visibilitychange", resume);
+  modal.addEventListener("close", resume);
   function draw(reset = true) {
     if (!root.isConnected) return;
     if (reset) limit = 24;
@@ -320,26 +407,64 @@ export function guide(root) {
     const focused = list.contains(document.activeElement)
       ? document.activeElement.closest("article")?.dataset.key
       : null;
-    const visible = combine(events)
-      .filter(
-        (x) =>
-          x.end > Date.now() &&
-          (sport === "All sports" || x.sport === sport) &&
-          (filter === "All events" || mode(x) === (filter === "Live now")) &&
-          [x.sport, x.title, x.league].join(" ").toLowerCase().includes(term),
-      )
-      .sort(
-        (a, b) =>
-          Number(mode(b)) - Number(mode(a)) ||
-          Number(b.servers.some(internal)) - Number(a.servers.some(internal)) ||
-          a.start - b.start,
+    const watch = filter === "Watch now";
+    const matching = combine(events).filter(
+      (x) =>
+        x.end > Date.now() &&
+        (sport === "All sports" || x.sport === sport) &&
+        (filter === "Upcoming" ? !mode(x) : mode(x)) &&
+        (watch || x.league !== "Sports channel") &&
+        [x.sport, x.title, x.league].join(" ").toLowerCase().includes(term),
+    );
+    const visible = [];
+    const queue = new Set();
+    for (const x of matching) {
+      if (!watch) {
+        x.servers = [];
+        visible.push(x);
+        continue;
+      }
+      const valid = [];
+      for (const s of x.servers) {
+        if (!internal(s)) continue;
+        if (s.kind !== "direct" || health(s.url)) valid.push(s);
+        else if (health(s.url) === undefined) queue.add(s.url);
+      }
+      if (valid.length) visible.push({ ...x, servers: valid });
+    }
+    visible.sort(
+      (a, b) =>
+        Number(b.servers[0]?.kind === "direct") -
+          Number(a.servers[0]?.kind === "direct") || a.start - b.start,
+    );
+    if (reset)
+      budget = Math.max(
+        3,
+        visible.filter((x) => x.servers[0]?.kind === "direct").length,
       );
-    status.textContent =
-      visible.filter(mode).length +
-      " live · " +
-      visible.length +
-      " events" +
-      (busy ? " · Updating…" : failed ? " · Some schedules unavailable" : "");
+    if (checking && !queue.has(checking.url)) cancelProbe();
+    // Load only a few checks per visit. Don't compete with the main player.
+    waiting =
+      watch &&
+      queue.size > 0 &&
+      visible.filter((x) => x.servers[0]?.kind === "direct").length < budget;
+    const pending = waiting || !!checking;
+    checkMore.hidden = !watch || !queue.size || waiting;
+    if (waiting && !checking && !modal.open && !document.hidden) {
+      const url = queue.values().next().value;
+      checking = {
+        url,
+        stop: probe(url, root, () => {
+          checking = null;
+          draw(false);
+        }),
+      };
+    }
+    status.textContent = watch
+      ? visible.length + " available" + (pending ? " · Checking playback…" : "")
+      : visible.length +
+        (filter === "Upcoming" ? " upcoming" : " live") +
+        (busy ? " · Updating…" : failed ? " · Some schedules unavailable" : "");
     list.innerHTML =
       visible
         .slice(0, limit)
@@ -347,21 +472,14 @@ export function guide(root) {
           const live = mode(x);
           const count = x.servers.length;
           const action = !count
-            ? ""
-            : count === 1 && !internal(x.servers[0])
-              ? link(x.servers[0].url, "Server 1 · Ads")
-              : `<button data-event="${i}">${icon("play", 14)} ${count > 1 ? count + " servers" : x.servers[0].kind === "direct" ? "Watch here" : "Server 1 · Ads"}</button>`;
+            ? "<small>Score only</small>"
+            : `<button data-event="${i}">${icon("play", 14)} ${count > 1 ? count + " servers" : x.servers[0].kind === "direct" ? "Watch here" : "Watch · Ads"}</button>`;
           return `<article><div class="eventTime">${live ? "<b>LIVE</b>" + (x.score ? '<span class="eventScore">' + esc(x.score) + "</span>" : "") : esc(when.format(x.start))}</div>
 <div><small>${esc(x.sport)}${x.league ? " · " + esc(x.league) : ""}</small><h3>${esc(x.title)}</h3></div>
 ${live ? action : "<small>" + starts(x) + "</small>"}</article>`;
         })
         .join("") ||
-      `<p>${busy ? "Checking listings…" : failed === 3 ? "Guide unavailable. Check your connection." : "No matching events. Try another sport or time."}</p>`;
-    if (Object.hasOwn(sources, sport))
-      list.insertAdjacentHTML(
-        "afterbegin",
-        link(sources[sport], "Browse " + esc(sport) + " coverage"),
-      );
+      `<p>${busy || pending ? "Checking available video…" : failed === 3 ? "Guide unavailable. Check your connection." : watch ? "No streams passed the playback check for this selection. Try another sport or refresh." : "No matching events. Try another sport or time."}</p>`;
     list.onclick = (e) => {
       const button = e.target.closest("[data-event]");
       if (!button) return;
@@ -370,6 +488,7 @@ ${live ? action : "<small>" + starts(x) + "</small>"}</article>`;
         draw();
         return;
       }
+      cancelProbe();
       sportsPlayer(x);
     };
     more.hidden = visible.length <= limit;
@@ -390,8 +509,20 @@ ${live ? action : "<small>" + starts(x) + "</small>"}</article>`;
       options();
       draw();
     }
+    const directRequest = schedule("./assets/sports-feeds.json", directEvents);
+    if (!events.length)
+      directRequest.then(
+        (rows) => {
+          if (root.isConnected && busy && rows.length) {
+            events = rows;
+            options();
+            draw(false);
+          }
+        },
+        () => {},
+      );
     const [direct, frames, fixtures, live] = await Promise.allSettled([
-      schedule("./assets/sports-feeds.json", directEvents),
+      directRequest,
       schedule("https://api.esportex.site/api/streams", listings),
       schedule("https://matchora.st/api/v1/schedule", extraListings, 300000),
       schedule("https://matchora.st/api/v1/live", extraListings),
@@ -418,7 +549,16 @@ ${live ? action : "<small>" + starts(x) + "</small>"}</article>`;
     options();
     draw(false);
   }
-  refresh.onclick = update;
+  refresh.onclick = () => {
+    cancelProbe();
+    checks.clear();
+    budget = 3;
+    update();
+  };
+  checkMore.onclick = () => {
+    budget += 3;
+    draw(false);
+  };
   more.onclick = () => {
     limit += 24;
     draw(false);
@@ -439,11 +579,13 @@ ${live ? action : "<small>" + starts(x) + "</small>"}</article>`;
   for (const button of root.querySelectorAll("[role=group] button"))
     button.onclick = () => {
       filter = button.textContent;
+      options();
       for (const other of button.parentElement.children)
         other.setAttribute("aria-pressed", String(button === other));
       draw();
     };
   $("#openFeed").onclick = () => {
+    cancelProbe();
     openDialog(
       `<form class="body handoff" id="feedForm"><h2>Open a live stream</h2><p>Use an authorised HTTPS video link ending in .m3u8 or .mp4. WeeMovies adds no advertising. The broadcast may include commercials.</p><input type="url" placeholder="https://…" aria-label="Stream link" required autocomplete="off"><span role="status"></span><button type="submit" class="primary">Watch here</button></form>`,
     );
@@ -466,8 +608,12 @@ ${live ? action : "<small>" + starts(x) + "</small>"}</article>`;
       clearInterval(timer);
       return;
     }
-    if (modal.open || document.hidden || busy) return;
+    if (modal.open || document.hidden) {
+      cancelProbe();
+      return;
+    }
     if (Date.now() - lastUpdate >= 60000) update();
+    else if (filter === "Watch now" && !checking && waiting) draw(false);
     else if (
       events.some(
         (x) =>
@@ -492,44 +638,24 @@ const sportOrigins = new Set(
   ].map((host) => "https://" + host),
 );
 function sportsPlayer(x) {
-  const servers = x.servers;
-  const first = servers.findIndex(internal);
-  const externalOnly = first < 0;
+  const servers = x.servers.filter(internal);
+  if (!servers.length) return;
   const name = (i) => "Server " + (i + 1);
-  const meta = [x.sport, x.league, x.score]
-    .filter(Boolean)
-    .map(esc)
-    .join(" · ");
-  const heading = externalOnly
-    ? `<div class="eventHeading"><small>LIVE · ${meta}</small><h2>${esc(x.title)}</h2><p>Choose a server. These ad-supported players open outside WeeMovies. Return here to switch.</p></div>`
-    : `<div class="filmhead"><button data-close>${icon("left", 16)} Sports</button><h2>${esc(x.title)}</h2></div><div id="screen"></div>`;
-  openDialog(`<article class="${externalOnly ? "body" : "cinema embed"} livePlayer">${heading}
- <p id="streamNote" role="status"></p>
- <div class="serverBar" role="group" aria-label="Live servers"></div>
- <button id="moreServers" hidden></button>
- <div class="liveActions"></div></article>`);
+  openDialog(`<article class="cinema embed livePlayer">
+    <div class="filmhead"><button data-close>${icon("left", 16)} Sports</button><h2>${esc(x.title)}</h2></div><div id="screen"></div>
+    <p id="streamNote" role="status"></p>
+    <div class="serverBar" role="group" aria-label="Live servers"></div>
+    <button id="moreServers" hidden></button>
+    <div class="liveActions"></div></article>`);
   const bar = modal.querySelector(".serverBar"),
     note = $("#streamNote"),
     actions = modal.querySelector(".liveActions"),
     more = $("#moreServers");
   const buttons = servers.map((s, i) => {
-    const outside = !internal(s);
-    const el = document.createElement(outside ? "a" : "button");
-    if (outside) {
-      el.href = s.url;
-      el.rel = "noopener noreferrer";
-      el.target = ["android", "tv"].includes(window.weeClient?.platform)
-        ? "_self"
-        : "_blank";
-      el.onclick = () => {
-        for (const other of buttons) other.removeAttribute("data-last");
-        el.dataset.last = "true";
-        note.textContent =
-          "Last opened " + name(i) + ". Choose another server if needed.";
-      };
-    } else el.onclick = () => switchTo(i);
+    const el = document.createElement("button");
+    el.onclick = () => switchTo(i);
     el.dataset.index = String(i);
-    el.innerHTML = `<b>${name(i)}${outside ? " ↗" : ""}</b><small>${esc(s.language || (s.kind === "direct" ? "Direct" : outside ? "External" : "Live"))}</small>`;
+    el.innerHTML = `<b>${name(i)}</b><small>${esc(s.language || (s.kind === "direct" ? "Direct" : "Live"))}</small>`;
     bar.append(el);
     return el;
   });
@@ -537,9 +663,10 @@ function sportsPlayer(x) {
     active = -1;
   function layout() {
     for (const [i, b] of buttons.entries()) {
-      b.hidden = i >= 6 && !expanded && i !== active;
-      if (b.tagName === "BUTTON")
-        b.setAttribute("aria-pressed", String(i === active));
+      b.hidden =
+        (servers[i].kind === "direct" && health(servers[i].url) === false) ||
+        (i >= 6 && !expanded && i !== active);
+      b.setAttribute("aria-pressed", String(i === active));
     }
     more.hidden = servers.length <= 6;
     more.setAttribute("aria-expanded", String(expanded));
@@ -553,10 +680,6 @@ function sportsPlayer(x) {
     if (expanded) buttons[6]?.focus();
   };
   layout();
-  if (externalOnly) {
-    buttons[0].focus();
-    return;
-  }
   const screen = $("#screen");
   const attempted = new Set();
   let cleanup = () => {},
@@ -571,7 +694,12 @@ function sportsPlayer(x) {
   function next() {
     for (let step = 1; step < servers.length; step++) {
       const i = (active + step) % servers.length;
-      if (internal(servers[i]) && !attempted.has(i)) return i;
+      if (
+        internal(servers[i]) &&
+        !attempted.has(i) &&
+        health(servers[i].url) !== false
+      )
+        return i;
     }
     return -1;
   }
@@ -594,7 +722,7 @@ function sportsPlayer(x) {
       "Connecting to " +
       name(i) +
       "…";
-    actions.innerHTML = `<button class="retryLive">Retry</button>${servers.some((s, j) => j !== i && internal(s)) ? '<button class="nextLive">Next server</button>' : ""}${source.kind === "direct" ? "" : link(source.url, "Watch outside · Ads")}`;
+    actions.innerHTML = `<button class="retryLive">Retry</button>${servers.some((s, j) => j !== i && internal(s)) ? '<button class="nextLive">Next server</button>' : ""}`;
     actions.querySelector(".retryLive").onclick = () => switchTo(i);
     const advance = actions.querySelector(".nextLive");
     if (advance)
@@ -608,9 +736,13 @@ function sportsPlayer(x) {
       };
 
     const timeout = setTimeout(() => {
-      if (current())
-        note.textContent =
-          "Still loading? Press play in the video or try another server.";
+      if (!current()) return;
+      const video = screen.querySelector("video");
+      if (video && video.readyState < 2) {
+        failed();
+        return;
+      }
+      note.textContent = "Still loading? Press play in the video or retry.";
     }, 18000);
     let detach = () => {};
     cleanup = () => {
@@ -621,11 +753,34 @@ function sportsPlayer(x) {
     function playing() {
       if (!current()) return;
       clearTimeout(timeout);
+      if (
+        !started &&
+        source.kind === "direct" &&
+        health(source.url) === false
+      ) {
+        const video = screen.querySelector("video");
+        const start = video.currentTime;
+        video.ontimeupdate = () => {
+          if (
+            current() &&
+            video.videoWidth &&
+            video.currentTime - start >= 0.55
+          ) {
+            rememberHealth(source.url, true);
+            video.ontimeupdate = null;
+            layout();
+          }
+        };
+      }
       if (!started) note.textContent = "Playing on " + name(i);
       started = true;
     }
     function failed() {
       if (!current()) return;
+      if (source.kind === "direct") {
+        rememberHealth(source.url, false);
+        buttons[i].hidden = true;
+      }
       const alternate = next();
       if (playbackPrefs().fallback && alternate >= 0 && attempted.size < 4) {
         switchTo(alternate, true);
@@ -681,13 +836,25 @@ function sportsPlayer(x) {
     floatingTools(screen);
     installCast(null);
   }
-  switchTo(first);
+  switchTo(0);
 }
 
 let hlsLibrary;
-function directStream(screen, url, playing, failed, current) {
+function directStream(screen, url, playing, failed, current, checking = false) {
   const video = document.createElement("video");
-  video.controls = true;
+  video.controls = !checking;
+  video.muted = checking;
+  if (checking) {
+    video.defaultMuted = true;
+    video.tabIndex = -1;
+    video.addEventListener(
+      "canplay",
+      () => {
+        if (current()) video.play().catch(failed);
+      },
+      { once: true },
+    );
+  }
   video.playsInline = true;
   video.autoplay = true;
   video.setAttribute("x-webkit-airplay", "allow");
@@ -728,7 +895,11 @@ function directStream(screen, url, playing, failed, current) {
       failed();
       return;
     }
-    engine = new Hls({ maxBufferLength: 20, capLevelToPlayerSize: true });
+    engine = new Hls({
+      maxBufferLength: checking ? 3 : 20,
+      capLevelToPlayerSize: true,
+      ...(checking ? { startLevel: 0, maxMaxBufferLength: 6 } : {}),
+    });
     engine.on(Hls.Events.ERROR, (_, err) => {
       if (err.fatal) failed();
     });
@@ -738,7 +909,11 @@ function directStream(screen, url, playing, failed, current) {
   connect().catch(failed);
   return () => {
     clearTimeout(stall);
-    video.onplaying = video.onwaiting = video.onerror = null;
+    video.onplaying =
+      video.onwaiting =
+      video.ontimeupdate =
+      video.onerror =
+        null;
     engine?.destroy();
     video.pause();
     video.removeAttribute("src");
