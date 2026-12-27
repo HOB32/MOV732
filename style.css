@@ -2023,6 +2023,15 @@ nav .active:after {
   margin: 0;
   font-size: 12px;
 }
+#enableTVShield {
+  color: #fff;
+  background: #292a30;
+  padding: 9px 12px;
+  border-radius: 8px;
+  min-height: 40px;
+  font-size: 14px;
+  font-weight: 700;
+}
 .appSettings {
   display: flex;
   font-size: 13px;

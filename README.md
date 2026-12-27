@@ -6,6 +6,10 @@
 
 **TV navigation** • Click a poster to open it or drag the row sideways to browse. From the top menu press Up, then OK to search. Press Down or OK in the search box to move to results. Press Up from the first row to edit the search.
 
+**TV Shield** • Detected smart-TV browsers use a filtered Server 1 for movies and episodes. If your browser identifies itself as a desktop, choose **Use TV Shield** below the video. The setting is saved per device in **Profile → Playback settings**. Other servers are excluded while it is enabled, even if your profile prefers one of them. Turn it off there to use the regular servers, which can display ads.
+
+The TV frame requests the provider’s browser-readable player layout without credentials, removes embedded scripts and frames, and loads only the player modules and HLS dependency. Keep the frame sandboxed with scripts only. The frame needs an opaque origin and must never have access to app storage. If the provider stops supporting these requests, offer a retry and keep the other servers blocked. Ads that are part of the video itself cannot be filtered this way.
+
 Install from your browser on Windows and Android phones. The web app runs in its own window and uses browser protections. This route requires no standalone executable. The optional Android and TV APK is distributed outside Google Play. The optional Windows EXE is unsigned. If a protection warning appears, cancel the download or launch and use browser installation. Never turn off device protections to install WeeMovies.
 
 ## Cinema and device sharing
@@ -122,7 +126,7 @@ Only users who watch directly in an external desktop browser need a separate ext
 
 The extension filters network requests initiated by CineSrc, EmbedWave, its nested Multi HD player, VidSrc.pk, PlayAPI, Vidzee, VAPlayer, MultiEmbed, StreamingNow, Videasy and Vidnest, including when embedded elsewhere. The prompt filter runs in those frames under the WeeMovies host. No browsing data is sent to a filtering service. To build the extension zip, include guard.js, manifest.json, rules.json and status.js at its root.
 
-Watch opens the selected player directly. The browser and home-screen shortcuts restrict new windows and top-level navigation, but cannot filter inside an external player by themselves. Profile → App settings shows the current protection level. Stop player unloads the entire frame. Shield cannot guarantee removal of all ads, particularly those encoded in video. Host changes may require an update.
+Regular browser players restrict new windows and top-level navigation. TV Shield uses the separate filtered player described above. Profile → App settings shows the current protection level. Stop player unloads the entire frame. Shield cannot guarantee removal of all ads, particularly those encoded in video. Host changes may require an update.
 
 ## Profiles and playback
 

@@ -2429,6 +2429,30 @@ function playerPreferences(container, embedded = true, onChange) {
  <div class="prefToggles">${toggle("Binge mode · Play next episode", "binge")}${embedded ? toggle("Switch servers on failure", "fallback") : ""}</div>
  <small class="prefHint">${embedded ? "Speed, subtitles, skipping and picture-in-picture depend on player support." : "Choose an available caption track or load a WebVTT file."} Skip timings by IntroDB.</small>`;
   const speed = options.querySelector('[data-pref="rate"]');
+  if (embedded && tvShield()) {
+    for (const key of ["server", "fallback"])
+      options.querySelector('[data-pref="' + key + '"]').closest("label").remove();
+  }
+  if (embedded && !onChange && canFilterTV()) {
+    const choice = document.createElement("label");
+    choice.className = "toggle";
+    choice.innerHTML = '<input type="checkbox" id="tvShield">TV Shield · Filter player ads on this device';
+    const input = choice.querySelector("input");
+    input.checked = tvShield();
+    const hint = document.createElement("small");
+    hint.className = "prefHint";
+    hint.textContent = "Uses only Server 1. Other servers can show ads or fake prompts.";
+    options.querySelector(".prefToggles").append(choice);
+    options.append(hint);
+    input.onchange = () => {
+      setTVShield(input.checked);
+      container.querySelector(".appSettings").textContent = "App settings · " + shieldLabel();
+      const next = playerPreferences(container);
+      next.open = true;
+      options.replaceWith(next);
+      next.querySelector("#tvShield").focus({ preventScroll: true });
+    };
+  }
   speed.innerHTML = rates
     .map(
       (n) =>
@@ -3467,6 +3491,35 @@ function shieldReady() {
     document.documentElement.dataset.weeShield === "extension"
   );
 }
+function canFilterTV() {
+  return !window.weeClient && !window.weeProtected && !shieldReady() &&
+    ["https://weemovies.online", "https://www.weemovies.online", "https://hob32.github.io"].includes(location.origin);
+}
+let tvShieldChoice;
+function tvShield() {
+  if (!canFilterTV()) return false;
+  if (tvShieldChoice === undefined) {
+    try { tvShieldChoice = localStorage.getItem("weeTVShield"); }
+    catch { tvShieldChoice = null; }
+  }
+  return tvShieldChoice === "on" || (tvShieldChoice !== "off" && television());
+}
+function setTVShield(on) {
+  tvShieldChoice = on ? "on" : "off";
+  try { localStorage.setItem("weeTVShield", tvShieldChoice); } catch {}
+}
+function tvPlayerURL(path) {
+  const [type, id, season, episode] = path.split("/");
+  const url = new URL("assets/tv-player.html", document.baseURI);
+  url.searchParams.set("type", type);
+  url.searchParams.set("id", id);
+  if (type === "tv") {
+    url.searchParams.set("s", season);
+    url.searchParams.set("e", episode);
+  }
+  url.searchParams.set("autoplay", "true");
+  return url;
+}
 // Keep the saved IDs stable when the order of the server buttons changes.
 const playbackServers = [
   { origin: "https://player.vidzee.wtf", nested: "https://vaplayer.ru" },
@@ -3480,6 +3533,8 @@ const playbackServers = [
 // Older native installs have a fixed frame allowlist. Do not route
 // them to the new player until their bundled Shield supports it.
 function availableServers() {
+  // Never fall back to a third-party document while TV Shield is active.
+  if (tvShield()) return [[3, "Server 1"]];
   const client = window.weeClient;
   const native =
     client && ["windows", "android", "tv"].includes(client.platform);
@@ -3540,6 +3595,7 @@ function embedPlayer(t) {
   // Only current native builds enforce frame navigation, permissions and popup
   // policy at the WebView boundary. Never infer this capability from a user agent.
   const nativeFrames = nativePlayback();
+  const filteredTV = tvShield();
   const optionsById = new Map(availableServers());
   const available = Array.from(optionsById.keys());
   const serverLabel = (source) =>
@@ -3564,7 +3620,7 @@ function embedPlayer(t) {
  <div id="screen"><p>Loading player…</p></div>
  <div id="loadHelp" hidden><span role="status"></span><button type="button"></button></div>
  <div class="serverBar" role="group" aria-label="Playback server">${available.map((i) => `<button type="button" aria-pressed="${server === playbackServers[i]}" data-server="${i}">${optionsById.get(i)}</button>`).join("")}</div>
- <div class="shieldInfo"><span id="shieldState">${shieldLabel()}</span><small>Never install software offered inside a video.</small></div>
+ <div class="shieldInfo"><span id="shieldState">${shieldLabel()}</span>${canFilterTV() && !filteredTV ? '<button type="button" id="enableTVShield">Use TV Shield</button>' : ""}<small>Never install software offered inside a video.</small></div>
  ${tv ? '<div class="selectors"><select id="season" aria-label="Season" disabled><option>Loading seasons…</option></select><select id="episode" aria-label="Episode" disabled><option>Loading episodes…</option></select></div>' : ""}
  <div class="transport"><button id="retry" hidden>Reload player</button><button id="shieldStop" hidden>Stop player</button><span id="embedNote" role="status"></span>${tv ? '<button class="primary" id="next" disabled>Next episode ›</button>' : ""}</div>
  </article>`);
@@ -3652,7 +3708,9 @@ function embedPlayer(t) {
       return;
     }
     // A definite failure should never leave an empty cross-origin document.
-    note.textContent = "Playback failed. Reload or choose a server.";
+    note.textContent = filteredTV
+      ? "TV Shield kept other servers blocked. Retry or choose another title."
+      : "Playback failed. Reload or choose a server.";
     frame.remove();
     frame = null;
     cancelCountdown();
@@ -3751,6 +3809,16 @@ function embedPlayer(t) {
     );
   }
   function message(e) {
+    if (filteredTV) {
+      if (!frame || e.source !== frame.contentWindow || e.origin !== "null") return;
+      if (e.data?.type === "wee:tv-error") return failed();
+      if (e.data?.type === "wee:tv-ready") {
+        clearStartup();
+        note.textContent = "";
+        return;
+      }
+      if (e.data?.type !== "wee:state" || typeof e.data.playing !== "boolean") return;
+    }
     if (
       frame &&
       e.source === frame.contentWindow &&
@@ -3842,7 +3910,7 @@ function embedPlayer(t) {
     }
     if (
       frame &&
-      (e.origin === server.origin || e.origin === server.nested) &&
+      (filteredTV || e.origin === server.origin || e.origin === server.nested) &&
       e.data?.type === "wee:state"
     ) {
       let source = e.source;
@@ -3854,7 +3922,10 @@ function embedPlayer(t) {
         ) {
           if (source === frame.contentWindow) {
             if (e.data.failed === true) return failed();
-            tools.attach(e);
+            // Opaque frames have no addressable target origin. Only send media
+            // commands to this specific frame, never credentials or user data.
+            const peer = filteredTV ? {data:e.data, source:e.source, origin:"*"} : e;
+            tools.attach(peer);
             if (e.data.ended) {
               finished();
               return;
@@ -3876,7 +3947,7 @@ function embedPlayer(t) {
               ) {
                 e.source.postMessage(
                   { type: "wee:resume", position: point.position },
-                  e.origin,
+                  peer.origin,
                 );
                 lastPoint = Date.now();
               }
@@ -3933,6 +4004,13 @@ function embedPlayer(t) {
 
   const stop = $("#shieldStop"),
     retry = $("#retry");
+  if (filteredTV) screen.parentElement.querySelector(".serverBar").remove();
+  const protect = $("#enableTVShield");
+  if (protect) protect.onclick = () => {
+    setTVShield(true);
+    if (tv && code()) writePref(pref, code());
+    embedPlayer(t);
+  };
   const choices = screen.parentElement.querySelectorAll("[data-server]");
   for (const button of choices) {
     button.onclick = () => {
@@ -3972,7 +4050,7 @@ function embedPlayer(t) {
     // Vidzee requires a standard iframe in a locked-down native WebView.
     $("#shieldState").textContent = shieldLabel();
     retry.hidden = stop.hidden = false;
-    const url = playerURL(server, path, t.imdb_id);
+    const url = filteredTV ? tvPlayerURL(path) : playerURL(server, path, t.imdb_id);
     const language = playbackPrefs().language;
     if (server === playbackServers[0] && /^[a-z]{2}$/.test(language))
       url.searchParams.set("lang", language);
@@ -4004,7 +4082,11 @@ function embedPlayer(t) {
       "; display-capture 'none'; usb 'none'; serial 'none'; hid 'none'; accelerometer 'none'; gyroscope 'none'; publickey-credentials-get 'none'; browsing-topics 'none'";
     frame.allowFullscreen = true;
     frame.referrerPolicy = "strict-origin";
-    if (!nativeFrames || server !== playbackServers[0])
+    if (filteredTV) {
+      frame.setAttribute("sandbox", "allow-scripts");
+      frame.referrerPolicy = "no-referrer";
+      frame.allow = "autoplay *; fullscreen *; picture-in-picture *; camera 'none'; microphone 'none'; geolocation 'none'; payment 'none'; clipboard-read 'none'; clipboard-write 'none'; display-capture 'none'";
+    } else if (!nativeFrames || server !== playbackServers[0])
       frame.setAttribute(
         "sandbox",
         "allow-scripts allow-same-origin allow-presentation",
@@ -4022,6 +4104,7 @@ function embedPlayer(t) {
       "load",
       () => {
         if (frame !== loading) return;
+        if (filteredTV) return; // Wait for readiness, not just the HTML shell.
         clearTimeout(loadTimer);
         if (
           note.textContent === "Starting player…" ||
@@ -5078,7 +5161,7 @@ const standalone = () =>
   ).matches;
 const television = () =>
   window.weeClient?.platform === "tv" ||
-  /WeeMoviesTV|Smart[ -]?TV|Android[ -]?TV|GoogleTV|Tizen|Web[0O]S|HbbTV/i.test(navigator.userAgent);
+  /WeeMoviesTV|Smart[ -]?TV|Android[ -]?TV|Google[ -]?TV|TV[ -]?Bro|Tizen|Web[0O]S|HbbTV|NetCast|Viera|BRAVIA|\bAFT[A-Z0-9]+\b|Silk\/.*\bTV\b/i.test(navigator.userAgent);
 const liteMode = () =>
   matchMedia("(prefers-reduced-motion: reduce)").matches ||
   navigator.connection?.saveData ||
@@ -5149,6 +5232,7 @@ async function installWebApp() {
   }
 }
 function shieldLabel() {
+  if (tvShield()) return "TV Shield · Server 1";
   if (shieldReady()) return "Shield on";
   return window.weeClient
     ? "Network filtering only"
