@@ -2,6 +2,10 @@
 
 [Open WeeMovies](https://hob32.github.io/MOV732/) · [Install the web app](https://hob32.github.io/MOV732/#install)
 
+**Android mini player** • Install the [latest APK](https://github.com/HOB32/MOV732/releases/latest/download/WeeMovies.apk) over the previous version. On supported Android 8+ phones and tablets, play a video and go Home. Use **Auto on Home** below the video to change this behaviour on your device. For players that do not report playback, choose **Mini player** before leaving the app.
+
+**TV navigation** • Click a poster to open it or drag the row sideways to browse. From the top menu press Up, then OK to search. Press Down or OK in the search box to move to results. Press Up from the first row to edit the search.
+
 Install from your browser on Windows and Android phones. The web app runs in its own window and uses browser protections. This route requires no standalone executable. The optional Android and TV APK is distributed outside Google Play. The optional Windows EXE is unsigned. If a protection warning appears, cancel the download or launch and use browser installation. Never turn off device protections to install WeeMovies.
 
 ## Cinema and device sharing

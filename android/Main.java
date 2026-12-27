@@ -1,6 +1,11 @@
 package io.github.hob32.weemovies;
 
 import android.app.Activity;
+import android.app.PictureInPictureParams;
+import android.content.pm.PackageManager;
+import android.graphics.Rect;
+import android.os.Build;
+import android.util.Rational;
 import androidx.webkit.WebViewCompat;
 import androidx.webkit.WebViewFeature;
 import java.util.Collections;
@@ -107,12 +112,109 @@ public final class Main extends Activity {
     private FrameLayout root;
     private View video;
     private WebChromeClient.CustomViewCallback callback;
+    private boolean miniSupported, miniActive, autoMini, stopped;
+    private Rect playerBounds;
+
+    private boolean installMiniPlayer(boolean tv) {
+        if (tv || Build.VERSION.SDK_INT < 26 ||
+                !getPackageManager().hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE))
+            return false;
+        try {
+            if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER) ||
+                    !WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return false;
+            java.util.Set<String> origin = Collections.singleton("https://hob32.github.io");
+            String script = "(" + asset("pip.js") + ")(" + new org.json.JSONArray(players) + ");";
+            WebViewCompat.addWebMessageListener(web, "WeeMini", origin, (view, message, source, main, reply) -> {
+                if (!main || !miniSupported || stopped || isFinishing() || isDestroyed() ||
+                        view.getUrl() == null || !view.getUrl().startsWith(HOME) ||
+                        message.getType() != androidx.webkit.WebMessageCompat.TYPE_STRING) return;
+                String command = message.getData();
+                if (command == null || command.length() > 100) return;
+                if ("open".equals(command)) {
+                    if (hasWindowFocus()) enterMini(true);
+                } else if ("off".equals(command)) {
+                    armMini(false, null);
+                } else if (command.startsWith("on:")) {
+                    armMini(true, playerRect(command.substring(3)));
+                }
+            });
+            WebViewCompat.addDocumentStartJavaScript(web, script, origin);
+            return true;
+        } catch (Exception | LinkageError unsupported) {
+            return false;
+        }
+    }
+    // Bounds are fractions of the WebView viewport in ten-thousandths.
+    private Rect playerRect(String data) {
+        String[] values = data.split(",");
+        if (values.length != 4) return null;
+        int[] xy = new int[2];
+        web.getLocationInWindow(xy);
+        int[] sides = new int[4];
+        for (int i = 0; i < 4; i++) {
+            int n;
+            try { n = Integer.parseInt(values[i]); } catch (NumberFormatException ex) { return null; }
+            if (n < 0 || n > 10000) return null;
+            sides[i] = xy[i % 2] + Math.round(n * (i % 2 == 0 ? web.getWidth() : web.getHeight()) / 10000f);
+        }
+        Rect rect = new Rect(sides[0], sides[1], sides[2], sides[3]);
+        return rect.isEmpty() ? null : rect;
+    }
+    private PictureInPictureParams miniParams() {
+        PictureInPictureParams.Builder params = new PictureInPictureParams.Builder()
+                .setAspectRatio(new Rational(16, 9));
+        if (Build.VERSION.SDK_INT >= 31) params.setAutoEnterEnabled(autoMini);
+        Rect bounds = new Rect();
+        if (video != null && video.getGlobalVisibleRect(bounds)) params.setSourceRectHint(bounds);
+        else if (playerBounds != null) params.setSourceRectHint(playerBounds);
+        return params.build();
+    }
+    private void armMini(boolean enabled, Rect bounds) {
+        if (!miniSupported) return;
+        autoMini = enabled;
+        if (!miniActive) playerBounds = bounds;
+        updateMini();
+    }
+    private void updateMini() {
+        if (!miniSupported || miniActive || isFinishing() || isDestroyed()) return;
+        try { setPictureInPictureParams(miniParams()); }
+        catch (IllegalStateException | IllegalArgumentException | SecurityException ignored) {}
+    }
+    private void enterMini(boolean manual) {
+        if (!miniSupported || stopped || miniActive || isFinishing() || isDestroyed()) return;
+        try {
+            if (enterPictureInPictureMode(miniParams())) return;
+        } catch (IllegalStateException | IllegalArgumentException | SecurityException ignored) {}
+        if (manual) Toast.makeText(this,
+                "Allow Picture-in-picture for WeeMovies in Android settings.", Toast.LENGTH_LONG).show();
+    }
+    @Override protected void onUserLeaveHint() {
+        super.onUserLeaveHint();
+        // Android 12+ handles the Home gesture using the preconfigured auto-enter flag.
+        if (autoMini && Build.VERSION.SDK_INT < 31) enterMini(false);
+    }
+    private void miniEvent(String name) {
+        if (miniSupported && !isDestroyed())
+            web.evaluateJavascript("window.dispatchEvent(new Event('wee:mini-" + name + "'))", null);
+    }
+    @Override public void onPictureInPictureModeChanged(boolean active, Configuration config) {
+        super.onPictureInPictureModeChanged(active, config);
+        if (!miniSupported) return;
+        miniActive = active;
+        root.requestApplyInsets();
+        miniEvent(active ? "enter" : "exit");
+        if (!active) updateMini();
+    }
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         root = new FrameLayout(this);
         root.setBackgroundColor(0xff09090b);
         root.setOnApplyWindowInsetsListener((v, insets) -> {
+            if (miniActive) {
+                v.setPadding(0, 0, 0, 0);
+                return insets;
+            }
             v.setPadding(insets.getSystemWindowInsetLeft(), insets.getSystemWindowInsetTop(),
                     insets.getSystemWindowInsetRight(), insets.getSystemWindowInsetBottom());
             return insets;
@@ -133,8 +235,12 @@ public final class Main extends Activity {
         s.setMediaPlaybackRequiresUserGesture(false);
         boolean tv = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_TYPE_MASK) == Configuration.UI_MODE_TYPE_TELEVISION;
         final boolean filtered = installShield(web, tv);
+        miniSupported = installMiniPlayer(tv);
         web.setDownloadListener((url, agent, disposition, type, length) -> {});
         web.setWebViewClient(new WebViewClient() {
+            @Override public void onPageStarted(WebView v, String url, android.graphics.Bitmap icon) {
+                armMini(false, null);
+            }
             @Override public void onPageFinished(WebView v, String url) {
                 if (url.startsWith(HOME)) {
                     String notify = filtered ? "if (self === top && location.href.startsWith('" + HOME + "')) {" + readyScript + "}" : "";
@@ -204,6 +310,7 @@ public final class Main extends Activity {
                 root.addView(video, -1,-1);
                 video.requestFocus();
                 video.setSystemUiVisibility(5894);
+                video.post(Main.this::updateMini);
             }
             @Override public void onHideCustomView() { exitVideo(); }
         });
@@ -217,6 +324,16 @@ public final class Main extends Activity {
         web.setVisibility(View.VISIBLE);
         web.requestFocus();
         callback.onCustomViewHidden();
+        updateMini();
+    }
+    @Override public boolean onSearchRequested() {
+        if (video == null && web != null && web.getUrl() != null && web.getUrl().startsWith(HOME)
+                && (getResources().getConfiguration().uiMode & Configuration.UI_MODE_TYPE_MASK)
+                        == Configuration.UI_MODE_TYPE_TELEVISION) {
+            web.evaluateJavascript("window.dispatchEvent(new Event('wee:search'))", null);
+            return true;
+        }
+        return super.onSearchRequested();
     }
     @Override public void onBackPressed() {
         if (video != null) { exitVideo(); return; }
@@ -224,7 +341,29 @@ public final class Main extends Activity {
             if (!"true".equals(result)) finish();
         });
     }
-    @Override protected void onPause() { web.onPause(); super.onPause(); }
-    @Override protected void onResume() { super.onResume(); web.onResume(); }
+    // A visible PiP activity is paused. Suspend its WebView only when it actually disappears.
+    @Override protected void onPause() {
+        if (!miniSupported) web.onPause();
+        super.onPause();
+    }
+    @Override protected void onStop() {
+        if (miniSupported) {
+            stopped = true;
+            armMini(false, null);
+            miniEvent("stop");
+            web.onPause();
+        }
+        super.onStop();
+    }
+    @Override protected void onStart() {
+        super.onStart();
+        stopped = false;
+        if (miniSupported) web.onResume();
+    }
+    @Override protected void onResume() {
+        super.onResume();
+        if (!miniSupported) web.onResume();
+        else if (!isInPictureInPictureMode()) miniEvent("exit");
+    }
     @Override protected void onDestroy() { root.removeView(web); web.destroy(); super.onDestroy(); }
 }

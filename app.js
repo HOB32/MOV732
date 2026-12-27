@@ -1534,7 +1534,7 @@ function discover(name, initial = {}) {
       };
     if (move) {
       results.scrollIntoView({ block: "start", behavior: "instant" });
-      results.querySelector(".card")?.focus({ preventScroll: true });
+      results.querySelector(".card, [data-clear]")?.focus({ preventScroll: true });
     }
   }
   function load(delay = 0, move = false) {
@@ -1634,9 +1634,17 @@ function discover(name, initial = {}) {
       load(300);
     };
     input.onkeydown = (e) => {
-      if (e.key === "Enter") {
+      if (e.isComposing) return;
+      if (television() && e.key === "ArrowDown" && !results.hasAttribute("aria-busy")) {
+        e.preventDefault();
+        results.querySelector(".card, [data-clear]")?.focus();
+      } else if (e.key === "Enter" || (television() && e.key === "ArrowDown")) {
+        e.preventDefault();
         state.page = 1;
-        load();
+        load(0, television());
+      } else if (television() && e.key === "ArrowUp") {
+        e.preventDefault();
+        $("#search").focus();
       }
     };
     input.focus();
@@ -4198,7 +4206,62 @@ function profile() {
 
 $("#profile").onclick = profile;
 $("#search").innerHTML = icon("search", 21) + "<span>Search</span><kbd>/</kbd>";
-$("#search").onclick = () => (page === "Search" ? weeBack() : render("Search"));
+function openSearch() {
+  if (page !== "Search") render("Search");
+  else if (television()) {
+    window.scrollTo(0, 0);
+    $(".query input")?.focus();
+  } else weeBack();
+}
+$("#search").onclick = openSearch;
+window.addEventListener("wee:search", () => {
+  if (television() && !modal.open && !window.weeProtected) openSearch();
+});
+
+// TV air mice send mouse events. Leave touch scrolling and remote clicks native.
+let shelfDrag = null;
+document.addEventListener("pointerdown", (e) => {
+  if (!television() || e.pointerType !== "mouse" || e.button !== 0 || modal.open) return;
+  const row = e.target.closest(".rail, .categories");
+  if (!row || row.scrollWidth <= row.clientWidth) return;
+  shelfDrag = {row, id:e.pointerId, x:e.clientX, y:e.clientY, left:row.scrollLeft};
+});
+document.addEventListener("dragstart", (e) => {
+  if (shelfDrag?.row.contains(e.target)) e.preventDefault();
+});
+document.addEventListener("pointermove", (e) => {
+  const drag = shelfDrag;
+  if (!drag || drag.id !== e.pointerId) return;
+  if (!(e.buttons & 1) || !drag.row.isConnected) return endShelfDrag();
+  const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+  if (!drag.moving) {
+    if (Math.max(Math.abs(dx), Math.abs(dy)) < 9) return;
+    drag.moving = Math.abs(dx) > Math.abs(dy) ? "row" : "page";
+    drag.top = window.scrollY;
+    drag.row.setPointerCapture(e.pointerId);
+    drag.row.classList.add("dragging");
+  }
+  if (drag.moving === "row") drag.row.scrollLeft = drag.left - dx;
+  else window.scrollTo(0, drag.top - dy);
+});
+function endShelfDrag(e) {
+  const drag = shelfDrag;
+  if (!drag || (e?.pointerId != null && e.pointerId !== drag.id)) return;
+  shelfDrag = null;
+  drag.row.classList.remove("dragging");
+  if (!drag.moving || e?.type !== "pointerup") return;
+  // Some TV browsers synthesize a click on the button even after capture.
+  const suppress = click => {
+    if (!click.detail || !drag.row.contains(click.target)) return;
+    click.preventDefault();
+    click.stopImmediatePropagation();
+  };
+  window.addEventListener("click", suppress, true);
+  setTimeout(() => window.removeEventListener("click", suppress, true), 0);
+}
+window.addEventListener("pointerup", endShelfDrag, true);
+window.addEventListener("pointercancel", endShelfDrag, true);
+window.addEventListener("blur", endShelfDrag);
 let swipe;
 hero.addEventListener(
   "touchstart",
@@ -4298,7 +4361,7 @@ document.addEventListener("click", (e) => {
           : dir > 0 && rail.scrollLeft >= end - 2
             ? 0
             : rail.scrollLeft + dir * rail.clientWidth,
-      behavior: "smooth",
+      behavior: television() ? "instant" : "smooth",
     });
   }
   if ("random" in d) {
@@ -5015,7 +5078,7 @@ const standalone = () =>
   ).matches;
 const television = () =>
   window.weeClient?.platform === "tv" ||
-  /WeeMoviesTV|SmartTV|Android TV|Tizen|Web0S/i.test(navigator.userAgent);
+  /WeeMoviesTV|Smart[ -]?TV|Android[ -]?TV|GoogleTV|Tizen|Web[0O]S|HbbTV/i.test(navigator.userAgent);
 const liteMode = () =>
   matchMedia("(prefers-reduced-motion: reduce)").matches ||
   navigator.connection?.saveData ||
@@ -5121,6 +5184,7 @@ function installPanel() {
   const apk = `<details class="deviceOptions" ${tv ? "open" : ""}>
     <summary>Android &amp; Android TV · APK with Shield</summary>
     <div class="installGrid"><div class="nativeOption">
+      <p>${tv ? "Use the remote or drag a row with a mouse. Press Up from the main menu to reach Search." : "Keep watching in a floating mini player on supported Android 8+ phones and tablets."}</p>
       <p>Signed APK for Android 7+ with an updated WebView. This download is outside Google Play. Android may show a security warning.</p>
       <a class="primary" href="${releaseBase}WeeMovies.apk">${icon("down", 17)} Download APK</a>
     </div><figure><img width="114" height="114" src="assets/install.png" alt="Open WeeMovies on your phone"><figcaption>Scan on your phone</figcaption></figure></div>
@@ -5198,8 +5262,29 @@ function weeBack() {
 }
 // Use the remote's D-pad without taking arrow keys away from the player or form controls.
 document.addEventListener("keydown", (e) => {
-  if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+  if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
   const el = document.activeElement;
+  if (television() && !modal.open && !window.weeProtected) {
+    if (e.key === "BrowserSearch" || e.key === "Search") {
+      e.preventDefault();
+      openSearch();
+      return;
+    }
+    if (e.key === "ArrowUp" && (el === document.body || el.closest("header"))) {
+      e.preventDefault();
+      $("#search").focus({preventScroll:true});
+      return;
+    }
+    const firstResultRow = e.key === "ArrowUp" && el.matches("#results .card") &&
+      el.offsetTop === $("#results .card")?.offsetTop;
+    if (page === "Search" && (firstResultRow ||
+        (el.id === "search" && e.key === "ArrowDown") ||
+        (el.matches("#results [data-clear]") && e.key === "ArrowUp"))) {
+      e.preventDefault();
+      openSearch();
+      return;
+    }
+  }
   if (
     television() &&
     e.key === "Enter" &&

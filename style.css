@@ -3892,6 +3892,67 @@ dialog [data-peek],
 .tv .rail {
   scroll-snap-type: none;
 }
+.tv :is(.rail, .categories) {
+  user-select: none;
+  -webkit-user-select: none;
+}
+.tv .rail img {
+  -webkit-user-drag: none;
+}
+.tv .dragging, .tv .dragging * {
+  cursor: grabbing;
+}
+.tv .rowTools [data-step] {
+  width: 44px;
+  height: 44px;
+  background: #ffffff10;
+  border-radius: 50%;
+}
+.tv .rowTools [data-step]:hover,
+.tv #search:hover, .tv #search:focus-visible {
+  background: white;
+  color: #101014;
+}
+.tv #search {
+  order: -1;
+  min-height: 44px;
+  gap: 8px;
+  padding: 0 14px;
+  border-radius: 24px;
+  background: #18181ceb;
+  border: 1px solid #ffffff57;
+  font-size: clamp(16px, 1.2vw, 22px);
+  font-weight: 700;
+}
+.tv #search span {
+  display: inline;
+  margin: 0;
+}
+.tv #search kbd {
+  display: none;
+}
+.tv .categories button, .tv .grid .card {
+  scroll-margin-block: 100px;
+}
+@media (min-width: 821px) and (max-width: 1250px) {
+  .tv header {
+    padding-inline: 2.5vw;
+    gap: 2vw;
+  }
+  .tv nav {
+    gap: 1.4vw;
+  }
+  .tv nav button {
+    font-size: clamp(13px, 1.4vw, 16px);
+  }
+  .tv .tools {
+    gap: 10px;
+  }
+  .tv .brand {
+    font-size: 21px;
+    gap: 6px;
+  }
+}
 .tv .portraitGrid {
   grid-template-columns: repeat(5, minmax(0, 1fr));
 }

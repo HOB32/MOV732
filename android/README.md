@@ -2,13 +2,15 @@
 
 The small Android WebView client opens https://hob32.github.io/MOV732/ and needs internet access and a current Android System WebView. It has a standard launcher and a Leanback launcher. It requests only Internet access. It does not bundle a browser, title database, video files or API keys.
 
+On supported Android 8+ phones and tablets, start playback and go Home or switch apps. **Auto on Home** is on by default and saved on this device. **Mini player** opens the floating window manually, including for players that do not report playback. Tap the Android window to expand it or drag it to another corner. If needed, allow picture-in-picture in Android app settings. The TV client keeps full-screen playback and its existing lifecycle.
+
 Use Android SDK platform 35 and build tools 35 or compatible tools with JDK 17. Run the following from this directory in a POSIX shell with ANDROID_HOME set and build-tools on PATH. For updates increase versionCode and sign with the original release key. Do not commit signing credentials.
 
 ```sh
 mkdir -p build/classes build/dex build/assets
 curl -fLo build/webkit.aar https://dl.google.com/dl/android/maven2/androidx/webkit/webkit/1.12.1/webkit-1.12.1.aar
 unzip -p build/webkit.aar classes.jar > build/webkit.jar
-cp ../blocker/manifest.json ../blocker/status.js ../blocker/guard.js ../blocker/rules.json AndroidX-LICENSE.txt build/assets/
+cp ../blocker/manifest.json ../blocker/status.js ../blocker/guard.js ../blocker/rules.json AndroidX-LICENSE.txt pip.js build/assets/
 aapt2 compile --dir res -o build/res.zip
 aapt2 link -I "$ANDROID_HOME/platforms/android-35/android.jar" --manifest AndroidManifest.xml -o build/base.apk build/res.zip
 javac --release 8 -cp "$ANDROID_HOME/platforms/android-35/android.jar:build/webkit.jar" -d build/classes Main.java
