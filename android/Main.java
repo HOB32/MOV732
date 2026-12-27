@@ -47,7 +47,7 @@ public final class Main extends Activity {
     private static String clientStatus(boolean tv, boolean filtered) {
         // Only the WeeMovies top-level document receives app status.
         return "if (self === top && location.href.startsWith('" + HOME + "')) {"
-            + "window.weeClient={platform:'" + (tv ? "tv" : "android") + "',filtered:" + filtered + ",framePolicy:2,playApi:true,backupPlayers:true,sportPlayer:true,sportsChannels:true,castSettings:true};"
+            + "window.weeClient={platform:'" + (tv ? "tv" : "android") + "',filtered:" + filtered + ",frameCheck:" + filtered + ",framePolicy:2,playApi:true,backupPlayers:true,sportPlayer:true,sportsChannels:true,castSettings:true};"
             + "window.dispatchEvent(new Event('weeclient'));}";
     }
     private boolean outsidePlayerScript(WebResourceRequest request, String host) {
@@ -97,7 +97,12 @@ public final class Main extends Activity {
                 org.json.JSONObject script = scripts.getJSONObject(i);
                 String file = script.getJSONArray("js").getString(0);
                 if ("guard.js".equals(file) && "document_start".equals(script.getString("run_at"))) {
-                    WebViewCompat.addDocumentStartJavaScript(view, asset(file), Collections.singleton("*"));
+                    // Android's built-in error document can still fire iframe
+                    // load. A live HTTPS player can answer this probe.
+                    String probe = "if (self !== top && parent === top && location.protocol === 'https:') " +
+                        "addEventListener('message',e=>{if(e.source===top && e.origin==='https://hob32.github.io' " +
+                        "&& e.data==='wee:frame-check') top.postMessage('wee:frame-ready',e.origin);});\n";
+                    WebViewCompat.addDocumentStartJavaScript(view, probe + asset(file), Collections.singleton("*"));
                     registered = true;
                 } else if ("status.js".equals(file)) readyScript = asset(file);
             }
@@ -115,21 +120,32 @@ public final class Main extends Activity {
     private boolean miniSupported, miniActive, autoMini, stopped;
     private Rect playerBounds;
 
-    private boolean installMiniPlayer(boolean tv) {
-        if (tv || Build.VERSION.SDK_INT < 26 ||
-                !getPackageManager().hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE))
-            return false;
+    private boolean resumed, inlinePlaying;
+    private void updateDisplay() {
+        // The WebView is invisible while Android owns the fullscreen view.
+        // Keep the visible root awake across those transitions, never in PiP.
+        root.setKeepScreenOn(resumed && !miniActive && (video != null || inlinePlaying));
+    }
+    private boolean installPlayerBridge(boolean tv) {
+        boolean mini = !tv && Build.VERSION.SDK_INT >= 26 &&
+                getPackageManager().hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE);
         try {
             if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER) ||
                     !WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return false;
             java.util.Set<String> origin = Collections.singleton("https://hob32.github.io");
-            String script = "(" + asset("pip.js") + ")(" + new org.json.JSONArray(players) + ");";
+            String script = "(" + asset("pip.js") + ")(" + new org.json.JSONArray(players) + "," + mini + ");";
             WebViewCompat.addWebMessageListener(web, "WeeMini", origin, (view, message, source, main, reply) -> {
-                if (!main || !miniSupported || stopped || isFinishing() || isDestroyed() ||
+                if (!main || isFinishing() || isDestroyed() ||
                         view.getUrl() == null || !view.getUrl().startsWith(HOME) ||
                         message.getType() != androidx.webkit.WebMessageCompat.TYPE_STRING) return;
                 String command = message.getData();
                 if (command == null || command.length() > 100) return;
+                if ("screen:on".equals(command) || "screen:off".equals(command)) {
+                    inlinePlaying = "screen:on".equals(command);
+                    updateDisplay();
+                    return;
+                }
+                if (!miniSupported || stopped) return;
                 if ("open".equals(command)) {
                     if (hasWindowFocus()) enterMini(true);
                 } else if ("off".equals(command)) {
@@ -139,7 +155,7 @@ public final class Main extends Activity {
                 }
             });
             WebViewCompat.addDocumentStartJavaScript(web, script, origin);
-            return true;
+            return mini;
         } catch (Exception | LinkageError unsupported) {
             return false;
         }
@@ -201,6 +217,7 @@ public final class Main extends Activity {
         super.onPictureInPictureModeChanged(active, config);
         if (!miniSupported) return;
         miniActive = active;
+        updateDisplay();
         root.requestApplyInsets();
         miniEvent(active ? "enter" : "exit");
         if (!active) updateMini();
@@ -235,10 +252,12 @@ public final class Main extends Activity {
         s.setMediaPlaybackRequiresUserGesture(false);
         boolean tv = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_TYPE_MASK) == Configuration.UI_MODE_TYPE_TELEVISION;
         final boolean filtered = installShield(web, tv);
-        miniSupported = installMiniPlayer(tv);
+        miniSupported = installPlayerBridge(tv);
         web.setDownloadListener((url, agent, disposition, type, length) -> {});
         web.setWebViewClient(new WebViewClient() {
             @Override public void onPageStarted(WebView v, String url, android.graphics.Bitmap icon) {
+                inlinePlaying = false;
+                updateDisplay();
                 armMini(false, null);
             }
             @Override public void onPageFinished(WebView v, String url) {
@@ -286,11 +305,33 @@ public final class Main extends Activity {
                 }
                 return true;
             }
+            private void frameFailure(WebView v, WebResourceRequest r) {
+                Uri uri = r.getUrl();
+                if (r.isForMainFrame() || !"https".equals(uri.getScheme()) ||
+                        !matches(allowedFrames, uri.getHost()) || v.getUrl() == null ||
+                        !v.getUrl().startsWith(HOME) || isFinishing() || isDestroyed()) return;
+                // Some WebViews omit Sec-Fetch-Dest. Only an exact match to
+                // the mounted URL is accepted in that case.
+                String dest = r.getRequestHeaders().get("Sec-Fetch-Dest");
+                boolean frame = "iframe".equals(dest) || "frame".equals(dest);
+                if (!frame && dest != null && !dest.isEmpty()) return;
+                String url = uri.toString();
+                if (url.length() > 4096) return;
+                v.evaluateJavascript("if (location.href.startsWith('" + HOME + "') && typeof weeFrameError==='function') " +
+                    "weeFrameError(" + org.json.JSONObject.quote(url) + "," + frame + ")", null);
+            }
+            @Override public void onReceivedHttpError(WebView v, WebResourceRequest r, WebResourceResponse response) {
+                if (response.getStatusCode() >= 400) frameFailure(v, r);
+            }
             @Override public void onReceivedError(WebView v, WebResourceRequest r, WebResourceError e) {
-                if (!r.isForMainFrame()) return;
+                if (!r.isForMainFrame()) {
+                    frameFailure(v, r);
+                    return;
+                }
+                v.setVisibility(View.INVISIBLE);
                 Button retry = new Button(Main.this);
                 retry.setText("Connection lost. Retry WeeMovies");
-                retry.setOnClickListener(btn -> { root.removeView(btn); web.loadUrl(HOME); });
+                retry.setOnClickListener(btn -> { root.removeView(btn); web.setVisibility(View.VISIBLE); web.loadUrl(HOME); });
                 root.addView(retry, new FrameLayout.LayoutParams(-2,-2,Gravity.CENTER));
                 retry.requestFocus();
             }
@@ -306,6 +347,7 @@ public final class Main extends Activity {
                 if (video != null) { cb.onCustomViewHidden(); return; }
                 callback = cb;
                 video = view;
+                updateDisplay();
                 web.setVisibility(View.INVISIBLE);
                 root.addView(video, -1,-1);
                 video.requestFocus();
@@ -321,6 +363,7 @@ public final class Main extends Activity {
         if (video == null) return;
         root.removeView(video);
         video = null;
+        updateDisplay();
         web.setVisibility(View.VISIBLE);
         web.requestFocus();
         callback.onCustomViewHidden();
@@ -343,6 +386,8 @@ public final class Main extends Activity {
     }
     // A visible PiP activity is paused. Suspend its WebView only when it actually disappears.
     @Override protected void onPause() {
+        resumed = false;
+        updateDisplay();
         if (!miniSupported) web.onPause();
         super.onPause();
     }
@@ -362,6 +407,8 @@ public final class Main extends Activity {
     }
     @Override protected void onResume() {
         super.onResume();
+        resumed = true;
+        updateDisplay();
         if (!miniSupported) web.onResume();
         else if (!isInPictureInPictureMode()) miniEvent("exit");
     }

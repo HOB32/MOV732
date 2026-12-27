@@ -16,93 +16,219 @@
   if (!number(id) || (series && (!number(season) || !number(episode)))) return;
   const path = series ? "tv/" + [id, season, episode].join("/") : "movie/" + id;
   const notify = (payload) => parent.postMessage(payload, location.origin);
+  let stopped = false;
   function failed() {
+    if (stopped) return;
+    stopped = true;
     document.body.textContent = "This player is unavailable.";
     notify({ type: "wee:tv-error" });
   }
-  // Reject links, extra frames and advertising layers, including delayed prompts.
-  // Keep the player itself and genuine playback errors intact.
-  const unwanted =
-    "iframe,object,embed,form,meta,base,link,[data-ad-slot],[data-ad-unit],[data-ad-banner],[data-advertisement],[data-popunder],[data-popunder-url],.ad-overlay,.ad-container,.ad-banner";
-  const pitch =
-    /ad\s*blocker\s*(unlimited|pro)|(?:install|download|update|add to (?:chrome|edge))\b.{0,100}\b(?:unlock|continue|watch|vpn|extension|player|codec|ad\s*blocker)\b|(?:allow|enable)\s+(?:push\s+)?notifications?|(?:press|click|tap)\s+["'“]?(?:allow|ok)["'”]? to (?:continue|verify|watch|unlock)/i;
-  function clean(node) {
-    const el = node.nodeType === 1 ? node : node.parentElement;
-    if (
-      !el ||
-      el === document.body ||
-      el.matches("video,audio,source,track,script,style")
-    )
-      return;
-    if (el.matches(unwanted) && !el.querySelector("video")) {
-      el.remove();
-      return;
-    }
-    if (node.nodeType === 1) {
-      for (const item of el.querySelectorAll(unwanted))
-        if (!item.querySelector("video")) item.remove();
-    }
-    const dialog = el.closest("dialog,[role=dialog],[role=alertdialog]");
-    if (
-      !pitch.test(
-        ((dialog || node).textContent || "")
-          .slice(0, 800)
-          .replace(/[\u200b-\u200f\ufeff]/g, "")
-          .replace(/\s+/g, " "),
-      )
-    )
-      return;
-    let layer;
-    for (
-      let p = el;
-      p && p !== document.body && !p.querySelector("video");
-      p = p.parentElement
-    ) {
+  // Only the original media element gets a display slot. The provider's
+  // DOM stays available for its controls, but isn't rendered or focusable.
+  // No text matching, screen polling, or stacking-order races.
+  function projectVideo(video) {
+    const body = document.body;
+    const view = body.attachShadow({ mode: "closed" });
+    const slot = document.createElement("slot");
+    slot.name = "screen";
+    const status = document.createElement("p");
+    status.textContent = "Starting player…";
+    slot.append(status);
+    view.append(slot);
+    body.append(video);
+    video.controls = true;
+    video.playsInline = true;
+    video.tabIndex = 0;
+    const html = document.documentElement;
+    const head = document.head;
+    const keepMedia = () => {
+      if (document.body !== body || video.parentNode !== body) return failed();
+      for (const node of Array.from(html.children))
+        if (node !== body && node !== head) node.remove();
+      for (const child of body.children)
+        if (child !== video && child.hasAttribute("slot"))
+          child.removeAttribute("slot");
+      if (!video.controls) video.controls = true;
+      if (video.hasAttribute("poster")) video.removeAttribute("poster");
+    };
+    keepMedia();
+    const observer = new MutationObserver((records) => {
       if (
-        p.matches("dialog,[role=dialog],[role=alertdialog]") ||
-        ["fixed", "absolute"].includes(getComputedStyle(p).position)
+        records.some(
+          ({ target }) =>
+            target === html || target === body || target.parentNode === body,
+        )
       )
-        layer = p;
-    }
-    if (layer) {
-      layer.remove();
-      for (let p = document.querySelector("video"); p; p = p.parentElement)
-        if (getComputedStyle(p).filter.includes("blur("))
-          p.style.setProperty("filter", "none", "important");
-    }
-  }
-  function protect() {
+        keepMedia();
+    });
+    observer.observe(html, { childList: true });
+    observer.observe(body, {
+      childList: true,
+      attributes: true,
+      subtree: true,
+      attributeFilter: ["slot"],
+    });
+    observer.observe(video, {
+      attributes: true,
+      attributeFilter: ["poster", "controls", "slot"],
+    });
+    // Disallow top-layer surfaces and self-navigation by provider links.
     document.addEventListener(
       "click",
-      (e) => {
-        if (e.target.closest?.("a[href],area[href]")) {
-          e.preventDefault();
-          e.stopImmediatePropagation();
+      (event) => {
+        if (event.target.closest?.("a,area")) {
+          event.preventDefault();
+          event.stopImmediatePropagation();
         }
       },
       true,
     );
-    const observer = new MutationObserver((records) => {
-      for (const record of records) {
-        if (record.type === "characterData") clean(record.target);
-        else for (const node of record.addedNodes) clean(node);
+    document.addEventListener(
+      "beforetoggle",
+      (event) => {
+        if (event.newState === "open") event.preventDefault();
+      },
+      true,
+    );
+    return (visible) => {
+      const name = visible ? slot.name : "";
+      if (video.slot !== name) video.slot = name;
+    };
+  }
+
+  // These are menu choices in one supported player, not more iframe origins.
+  // Never pass markup, provider names or stream URLs over the message channel.
+  const families = ["Crown", "Express", "Swift"];
+  function sourceMenu(menu) {
+    const sources = new Map();
+    let selected;
+    for (const button of menu.querySelectorAll(
+      ":scope > button.ap-menu-option",
+    )) {
+      if (button.disabled || button.getAttribute("aria-disabled") === "true")
+        continue;
+      const label = button.textContent.trim().replace(/\s+/g, " ");
+      const match =
+        /^(?:👑 |🌟 |✨ )?(Crown|Express|Swift) (Original Audio|English|Hindi|Tamil|Telugu|Malayalam|Kannada) (Auto|\d{3,4}p?)$/.exec(
+          label,
+        );
+      if (!match || (series && match[1] === "Express")) continue;
+      const id = families.indexOf(match[1]);
+      const audio = match[2] === "Original Audio" ? "Original" : match[2];
+      const item = { id, audio, button, quality: parseInt(match[3], 10) || 0 };
+      let family = sources.get(id);
+      if (!family) sources.set(id, (family = new Map()));
+      const previous = family.get(audio);
+      // Prefer a TV-friendly rendition. Multiple resolutions aren't backups.
+      if (
+        !previous ||
+        (item.quality <= 1080 &&
+          (previous.quality > 1080 || item.quality > previous.quality))
+      )
+        family.set(audio, item);
+      if (button.classList.contains("active")) selected = item;
+    }
+    return { sources, selected };
+  }
+  function installSources(video, menu, display) {
+    let previous = "",
+      started = false,
+      switching = null,
+      restore = 0;
+    function choose(id, audio) {
+      const { sources, selected } = sourceMenu(menu);
+      const family = sources.get(id);
+      const item =
+        family &&
+        (family.get(audio) ||
+          family.get("English") ||
+          family.get("Original") ||
+          family.values().next().value);
+      if (!item) return notify({ type: "wee:tv-unavailable" });
+      if (selected?.id === id && selected.audio === item.audio) return;
+      if (!switching && !restore) restore = video.currentTime || 0;
+      switching = item;
+      display(false);
+      item.button.click();
+    }
+    function update() {
+      const { sources, selected } = sourceMenu(menu);
+      if (!selected) {
+        display(false);
+        if (menu.querySelector(".active") && !switching) failed();
+        return;
       }
-    });
-    observer.observe(document.body, {
-      childList: true,
+      if (
+        switching &&
+        (selected.id !== switching.id || selected.audio !== switching.audio)
+      )
+        return;
+      const list = families.flatMap((_, id) =>
+        sources.has(id) ? [{ id, audio: [...sources.get(id).keys()] }] : [],
+      );
+      const state = {
+        type: "wee:tv-sources",
+        list,
+        active: selected.id,
+        audio: selected.audio,
+      };
+      const key = JSON.stringify(state);
+      if (key !== previous) {
+        previous = key;
+        notify(state);
+      }
+      if (!started) {
+        started = true;
+        const family = sources.get(selected.id);
+        if (
+          !["English", "Original"].includes(selected.audio) &&
+          (family.has("English") || family.has("Original"))
+        )
+          return choose(selected.id);
+      }
+      if (!switching && video.readyState >= 2) display(true);
+    }
+    const observer = new MutationObserver(update);
+    observer.observe(menu, {
       subtree: true,
+      childList: true,
       characterData: true,
+      attributes: true,
+      attributeFilter: ["class", "disabled", "aria-disabled"],
     });
-    for (const el of document.querySelectorAll(
-      "dialog,[role=dialog],[role=alertdialog],body > div",
-    ))
-      clean(el);
+    video.addEventListener("loadedmetadata", () => {
+      switching = null;
+      update();
+    });
+    video.addEventListener("playing", () => {
+      // Some sources reset their playhead after metadata has loaded.
+      if (switching || !restore) return;
+      const position = restore;
+      restore = 0;
+      if (
+        position < video.duration &&
+        Math.abs(video.currentTime - position) > 0.75
+      )
+        video.currentTime = position;
+    });
+    video.addEventListener("canplay", update);
+    window.addEventListener("message", (event) => {
+      if (
+        event.source !== parent ||
+        event.origin !== location.origin ||
+        event.data?.type !== "wee:tv-select"
+      )
+        return;
+      choose(event.data.id, event.data.audio);
+    });
+    update();
   }
   function trackVideo(video) {
     let last = 0,
       interacted = false,
       tried = false;
     const report = (extra = {}) => {
+      if (!video.slot) return;
       notify({
         type: "wee:state",
         controls: true,
@@ -130,7 +256,24 @@
       last = performance.now();
       report();
     });
+    let stalled;
+    const unavailable = () => {
+      clearTimeout(stalled);
+      notify({ type: "wee:tv-unavailable" });
+    };
+    video.addEventListener("error", unavailable);
+    video.addEventListener("waiting", () => {
+      clearTimeout(stalled);
+      if (!video.paused && !video.ended && video.slot)
+        stalled = setTimeout(() => {
+          if (!video.paused && !video.ended && video.readyState < 3)
+            unavailable();
+        }, 15000);
+    });
+    for (const event of ["playing", "pause", "ended", "emptied", "canplay"])
+      video.addEventListener(event, () => clearTimeout(stalled));
     video.addEventListener("canplay", () => {
+      if (!video.slot) return;
       notify({ type: "wee:tv-ready" });
       if (!tried && video.paused)
         video.play().catch(() => report({ playError: true }));
@@ -210,20 +353,21 @@
     const tree = template.content;
     if (
       !tree.querySelector('script[src="/js/main.js"]') ||
-      !tree.querySelector("video")
+      tree.querySelectorAll("video").length !== 1 ||
+      !tree.querySelector("#ap-server-options")
     )
       throw Error();
     // Nothing from the remote page runs during parsing. Attach only inert
     // controls and explicitly load the two player dependencies below.
     tree
       .querySelectorAll(
-        "script,link,meta,base,title,iframe,object,embed,form,template,noscript",
+        "script,link,meta,base,title,iframe,object,embed,form,template,noscript,style,dialog,audio,source,track",
       )
       .forEach((el) => el.remove());
     for (const element of tree.querySelectorAll("*")) {
       for (const attr of element.getAttributeNames())
         if (
-          /^on|^(?:href|xlink:href|target|ping|srcdoc|autofocus|contenteditable)$/i.test(
+          /^on|^(?:href|xlink:href|target|ping|slot|popover|style|src|srcset|poster|srcdoc|autofocus|contenteditable)$/i.test(
             attr,
           )
         )
@@ -232,13 +376,15 @@
     const base = document.createElement("base");
     base.href = host + "/";
     document.head.append(base);
-    const css = document.createElement("link");
-    css.rel = "stylesheet";
-    css.href = host + "/style.css";
-    document.head.append(css);
     document.body.replaceChildren(tree);
-    protect();
-    trackVideo(document.querySelector("video"));
+    const video = document.querySelector("video");
+    const display = projectVideo(video);
+    installSources(
+      video,
+      document.querySelector("#ap-server-options"),
+      display,
+    );
+    trackVideo(video);
     await script("https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.min.js");
     await script(host + "/js/main.js", true);
   } catch {

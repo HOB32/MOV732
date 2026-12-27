@@ -24,10 +24,10 @@ async function open(t, tv) {
     window.messages = [];
     window.WeeMini = {postMessage: message => messages.push(message)};
   }, tv);
-  if (!tv) {
+  {
     const script = fs.readFileSync(path.resolve(__dirname, "../android/pip.js"), "utf8");
     const hosts = require("../blocker/rules.json")[1].condition.initiatorDomains;
-    await page.addInitScript({content:"(" + script + ")(" + JSON.stringify(hosts) + ");"});
+    await page.addInitScript({content:"(" + script + ")(" + JSON.stringify(hosts) + "," + !tv + ");"});
     await page.addInitScript({path:path.resolve(__dirname, "../blocker/guard.js")});
   }
   await page.route("**/*", r => {
@@ -48,6 +48,61 @@ async function open(t, tv) {
   await page.waitForSelector(".rail.ranked .card");
   return page;
 }
+
+test("Android document errors switch only the affected player and respect disabled fallback", async t => {
+  const p = await open(t, false);
+  await p.evaluate(() => embedPlayer({id:"522931",title:"Test film"}));
+  const frame = p.locator("#screen iframe");
+  const original = await frame.getAttribute("src");
+  const fail = (url, document = false) => p.evaluate(([url,document]) => weeFrameError(url,document),[url,document]);
+  await fail("https://playapi.cyou/js/config.js");
+  await fail("https://vidnest.pro/unrelated",true);
+  assert.equal(await frame.getAttribute("src"),original);
+  await fail(original);
+  const replacement = await frame.getAttribute("src");
+  assert.match(replacement,/^https:\/\/cinesrc\.st\//);
+  await fail(original,true);
+  assert.equal(await frame.getAttribute("src"),replacement);
+  await p.click('[data-server="5"]');
+  await p.evaluate(() => savePlayback({...playbackPrefs(),fallback:false}));
+  await fail("https://web.nxsha.app/icon.png");
+  assert.equal(await frame.count(),1);
+  await fail("https://web.nxsha.app/embed/522931",true);
+  await p.waitForSelector(".loadFailure");
+  assert.equal(await frame.count(),0);
+  await p.click(".loadFailure .primary");
+  assert.equal(await frame.count(),1);
+});
+
+test("Android detects an error document even when WebView reports a successful iframe load", async t => {
+  const p = await open(t, false);
+  await p.route("https://cinesrc.st/**", r=>r.fulfill({contentType:"text/html",
+    body:"<script>addEventListener('message',e=>{if(e.data==='wee:frame-check')parent.postMessage('wee:frame-ready',e.origin)})</script>"}));
+  await p.evaluate(() => {
+    weeClient.frameCheck = true;
+    embedPlayer({id:"522931",title:"Test film"});
+  });
+  await p.waitForSelector('#screen iframe[src*="cinesrc.st"]');
+  await p.waitForTimeout(3800);
+  assert.equal(await p.locator('#screen iframe[src*="cinesrc.st"]').count(),1);
+});
+
+for (const tv of [false,true]) test("Screen wake follows playback without auto PiP on " + (tv?"Android TV":"Android phones"), async t => {
+  const p = await open(t,tv);
+  await p.evaluate(()=>embedPlayer({id:"522931",title:"Test film"}));
+  if (tv) assert.equal(await p.locator(".miniTools").count(),0);
+  else await p.getByLabel("Auto on Home").uncheck();
+  const media = p.frameLocator("#screen iframe").locator("video");
+  const waitState = state => p.waitForFunction(s=>messages.filter(m=>m.startsWith("screen:")).at(-1)===s,state);
+  await media.dispatchEvent("playing");
+  await waitState("screen:on");
+  await media.dispatchEvent("pause");
+  await waitState("screen:off");
+  await media.dispatchEvent("playing");
+  await waitState("screen:on");
+  await p.click("dialog .close");
+  await waitState("screen:off");
+});
 
 test("TV mouse drag scrolls a row without opening a poster, click and remote still work", async t => {
   const p = await open(t, true);

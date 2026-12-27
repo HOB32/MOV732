@@ -2430,8 +2430,9 @@ function playerPreferences(container, embedded = true, onChange) {
  <small class="prefHint">${embedded ? "Speed, subtitles, skipping and picture-in-picture depend on player support." : "Choose an available caption track or load a WebVTT file."} Skip timings by IntroDB.</small>`;
   const speed = options.querySelector('[data-pref="rate"]');
   if (embedded && tvShield()) {
-    for (const key of ["server", "fallback"])
-      options.querySelector('[data-pref="' + key + '"]').closest("label").remove();
+    options.querySelector('[data-pref="server"]').closest("label").remove();
+    options.querySelector('[data-pref="fallback"]').nextSibling.textContent =
+      "Try a protected backup on failure";
   }
   if (embedded && !onChange && canFilterTV()) {
     const choice = document.createElement("label");
@@ -2441,7 +2442,7 @@ function playerPreferences(container, embedded = true, onChange) {
     input.checked = tvShield();
     const hint = document.createElement("small");
     hint.className = "prefHint";
-    hint.textContent = "Uses only Server 1. Other servers can show ads or fake prompts.";
+    hint.textContent = "Starts on Server 1. Protected backups and audio options vary by title.";
     options.querySelector(".prefToggles").append(choice);
     options.append(hint);
     input.onchange = () => {
@@ -3530,6 +3531,24 @@ const playbackServers = [
   { origin: "https://embedwave.cc", nested: "https://web.nxsha.app" },
   { origin: "https://embed.vidsrc.pk" },
 ];
+// Called by the Android WebView client for network and HTTP errors. A
+// document error inside an iframe doesn't reliably fire iframe.onerror.
+function weeFrameError(url, isFrame) {
+  if (!["tv", "android"].includes(window.weeClient?.platform) || !modal.open)
+    return;
+  const player = modal.querySelector(".cinema #screen iframe");
+  if (!player || typeof url !== "string") return;
+  let failed;
+  try { failed = new URL(url); } catch { return; }
+  const active = new URL(player.src);
+  if (failed.protocol !== "https:" || failed.username || failed.password) return;
+  failed.hash = active.hash = "";
+  if (failed.href !== active.href) {
+    const source = playbackServers.find((item) => item.origin === active.origin);
+    if (isFrame !== true || failed.origin !== source?.nested) return;
+  }
+  player.dispatchEvent(new Event("error"));
+}
 // Older native installs have a fixed frame allowlist. Do not route
 // them to the new player until their bundled Shield supports it.
 function availableServers() {
@@ -3696,10 +3715,16 @@ function embedPlayer(t) {
       : "Try again";
     help.hidden = false;
   }
-  function failed() {
+  function failed(allowBackup = false) {
     if (!frame || ended || !screen.isConnected) return;
     clearStartup();
     clock.pause();
+    if (filteredTV && allowBackup && playbackPrefs().fallback) {
+      const start = tvSources.findIndex((item) => item.id === (tvPending ?? tvActive)) + 1;
+      const backup = tvSources.slice(start).concat(tvSources.slice(0,start))
+        .find((item) => !triedTV.has(item.id));
+      if (backup) return switchTV(backup.id, tvAudio, true);
+    }
     if (playbackPrefs().fallback && alternate()) {
       const previous = server;
       tryAnother();
@@ -3709,10 +3734,11 @@ function embedPlayer(t) {
     }
     // A definite failure should never leave an empty cross-origin document.
     note.textContent = filteredTV
-      ? "TV Shield kept other servers blocked. Retry or choose another title."
+      ? "TV Shield is still on. Retry or choose another title."
       : "Playback failed. Reload or choose a server.";
     frame.remove();
     frame = null;
+    resetTV();
     cancelCountdown();
     tools.start("");
     const failure = document.createElement("div");
@@ -3809,14 +3835,25 @@ function embedPlayer(t) {
     );
   }
   function message(e) {
+    if (e.data === "wee:frame-ready" && window.weeClient?.frameCheck &&
+        frame && e.source === frame.contentWindow &&
+        (e.origin === server.origin || e.origin === server.nested)) {
+      clearTimeout(loadTimer);
+      return;
+    }
     if (filteredTV) {
       if (!frame || e.source !== frame.contentWindow || e.origin !== "null") return;
+      if (e.data?.type === "wee:tv-sources") return showTVSources(e.data);
+      if (e.data?.type === "wee:tv-unavailable") return failed(true);
       if (e.data?.type === "wee:tv-error") return failed();
       if (e.data?.type === "wee:tv-ready") {
+        if (tvPending !== undefined && tvActive !== tvPending) return;
+        tvPending = undefined;
         clearStartup();
         note.textContent = "";
         return;
       }
+      if (tvPending !== undefined) return;
       if (e.data?.type !== "wee:state" || typeof e.data.playing !== "boolean") return;
     }
     if (
@@ -4004,7 +4041,74 @@ function embedPlayer(t) {
 
   const stop = $("#shieldStop"),
     retry = $("#retry");
-  if (filteredTV) screen.parentElement.querySelector(".serverBar").remove();
+  const sourceBar = screen.parentElement.querySelector(".serverBar");
+  const triedTV = new Set();
+  let tvSources = [], tvActive, tvAudio, tvPending;
+  function resetTV() {
+    if (!filteredTV) return;
+    tvSources = [];
+    tvActive = tvAudio = tvPending = undefined;
+    triedTV.clear();
+    sourceBar.replaceChildren();
+    sourceBar.hidden = true;
+    $("#shieldState").textContent = shieldLabel();
+  }
+  resetTV();
+  function switchTV(id, audio, automatic = false) {
+    if (!frame || !tvSources.some((item) => item.id === id)) return;
+    if (!automatic) triedTV.clear();
+    triedTV.add(id);
+    tvPending = id;
+    clearStartup();
+    clock.pause();
+    note.textContent = "Switching source…";
+    const loading = frame;
+    loadTimer = setTimeout(() => {
+      if (frame === loading) failed(true);
+    }, 18000);
+    loading.contentWindow.postMessage({ type: "wee:tv-select", id, audio }, "*");
+  }
+  function showTVSources({ list, active, audio }) {
+    // Only numeric choices and known audio labels cross the sandbox boundary.
+    if (!Array.isArray(list) || !list.length || list.length > 3 ||
+        list.some((item, i) => ![0, 1, 2].includes(item?.id) ||
+          (i && list[i - 1].id >= item.id) ||
+          !Array.isArray(item.audio) || item.audio.length > 7 || !item.audio.length ||
+          !item.audio.every((name) => ["Original", "English", "Hindi", "Tamil", "Telugu", "Malayalam", "Kannada"].includes(name)))) return;
+    const selected = list.find((item) => item.id === active);
+    if (!selected?.audio.includes(audio) || (tvPending !== undefined && active !== tvPending)) return;
+    tvSources = list;
+    tvActive = active;
+    tvAudio = audio;
+    triedTV.add(active);
+    const focused = sourceBar.contains(document.activeElement) ? document.activeElement.dataset.tvChoice : null;
+    sourceBar.replaceChildren();
+    if (list.length > 1) list.forEach(({ id }, index) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.dataset.tvChoice = String(id);
+      button.textContent = index ? "Backup " + index : "Server 1";
+      button.setAttribute("aria-pressed", String(id === active));
+      button.onclick = () => {
+        if (id !== (tvPending ?? tvActive)) switchTV(id, tvAudio);
+      };
+      sourceBar.append(button);
+    });
+    if (selected.audio.length > 1) {
+      const select = document.createElement("select");
+      select.dataset.tvChoice = "audio";
+      select.setAttribute("aria-label", "Audio language");
+      for (const name of selected.audio) select.add(new Option("Audio · " + name, name));
+      select.value = audio;
+      select.onchange = () => switchTV(active, select.value);
+      sourceBar.append(select);
+    }
+    sourceBar.hidden = !sourceBar.childElementCount;
+    if (focused) Array.from(sourceBar.children).find((el) => el.dataset.tvChoice === focused)?.focus({preventScroll:true});
+    const index = list.indexOf(selected);
+    $("#shieldState").textContent = (index ? "TV Shield · Backup " + index : shieldLabel()) +
+      (selected.audio.length === 1 && !["Original","English"].includes(audio) ? " · " + audio : "");
+  }
   const protect = $("#enableTVShield");
   if (protect) protect.onclick = () => {
     setTVShield(true);
@@ -4029,6 +4133,7 @@ function embedPlayer(t) {
   function show(path, stopped = false, keepAttempts = false) {
     closeCast();
     clearStartup();
+    resetTV();
     if (!keepAttempts) attempted.clear();
     ended = false;
     attempted.add(server);
@@ -4096,7 +4201,9 @@ function embedPlayer(t) {
     const onError = () => {
       if (frame === loading) failed();
     };
-    loadTimer = setTimeout(onError, 18000);
+    loadTimer = setTimeout(() => {
+      if (frame === loading) failed(true);
+    }, 18000);
     hintTimer = setTimeout(offerHelp, 7500);
     loading.addEventListener("error", onError, { once: true });
     note.textContent = "Starting player…";
@@ -4104,8 +4211,17 @@ function embedPlayer(t) {
       "load",
       () => {
         if (frame !== loading) return;
-        if (filteredTV) return; // Wait for readiness, not just the HTML shell.
+        if (filteredTV) {
+          // Any further document navigation leaves the video-only surface.
+          loading.addEventListener("load", onError, { once: true });
+          return;
+        }
         clearTimeout(loadTimer);
+        if (window.weeClient?.frameCheck) {
+          // Never put IDs, credentials or playback state in this liveness probe.
+          loadTimer = setTimeout(onError, 3500);
+          loading.contentWindow.postMessage("wee:frame-check", "*");
+        }
         if (
           note.textContent === "Starting player…" ||
           note.textContent.endsWith("Trying " + serverLabel(server) + "…")

@@ -1,5 +1,5 @@
-// Installed by the Android client only on supported handhelds.
-function miniPlayer(hosts) {
+// Top-level Android playback signals. Only capable handhelds show PiP tools.
+function miniPlayer(hosts, miniEnabled = true) {
   if (self !== top || !location.href.startsWith("https://hob32.github.io/MOV732/") ||
       !window.WeeMini) return;
   const allowed = new Set(hosts.map((host) => "https://" + host));
@@ -34,7 +34,7 @@ function miniPlayer(hosts) {
         height:100%!important;max-height:none!important;margin:0;border-radius:0;
         object-fit:contain}
     `;
-    document.head.append(style);
+    if (miniEnabled) document.head.append(style);
     const bar = document.createElement("div");
     bar.className = "miniTools";
     bar.innerHTML = `<button type="button" title="Open picture-in-picture">
@@ -43,6 +43,7 @@ function miniPlayer(hosts) {
     const button = bar.querySelector("button"), toggle = bar.querySelector("input");
     let screen, media, peer, playing = false, mini = false, last = "off", pending;
     function sync() {
+      if (!miniEnabled) return;
       let state = "off";
       if (auto && playing && media?.isConnected && dialog.open) {
         if (mini) return;
@@ -56,6 +57,7 @@ function miniPlayer(hosts) {
     function setPlaying(value) {
       if (value === playing) return;
       playing = value;
+      send(value ? "screen:on" : "screen:off");
       sync();
     }
     toggle.checked = auto;
@@ -76,7 +78,7 @@ function miniPlayer(hosts) {
       peer = null;
       setPlaying(false);
       if (!screen) return bar.remove();
-      if (bar.previousElementSibling !== screen) screen.after(bar);
+      if (miniEnabled && bar.previousElementSibling !== screen) screen.after(bar);
       button.disabled = !media;
       if (media instanceof HTMLVideoElement && !media.paused && media.readyState >= 3)
         setPlaying(true);

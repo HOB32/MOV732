@@ -6,9 +6,21 @@
 
 **TV navigation** • Click a poster to open it or drag the row sideways to browse. From the top menu press Up, then OK to search. Press Down or OK in the search box to move to results. Press Up from the first row to edit the search.
 
-**TV Shield** • Detected smart-TV browsers use a filtered Server 1 for movies and episodes. If your browser identifies itself as a desktop, choose **Use TV Shield** below the video. The setting is saved per device in **Profile → Playback settings**. Other servers are excluded while it is enabled, even if your profile prefers one of them. Turn it off there to use the regular servers, which can display ads.
+**TV Shield** • Smart-TV browsers start on Server 1. Choose a protected backup or audio language below the player when available. These are alternate sources within Server 1. If your browser identifies itself as a desktop, choose **Use TV Shield** below the video. The setting is saved per device in **Profile → Playback settings**. Turning the shield off restores regular servers, which can display ads.
 
-The TV frame requests the provider’s browser-readable player layout without credentials, removes embedded scripts and frames, and loads only the player modules and HLS dependency. Keep the frame sandboxed with scripts only. The frame needs an opaque origin and must never have access to app storage. If the provider stops supporting these requests, offer a retry and keep the other servers blocked. Ads that are part of the video itself cannot be filtered this way.
+The TV frame requests a browser-readable player template without credentials, removes scripts and nested frames, then loads the approved player modules and HLS dependency. An isolated display slot shows only the original video with browser controls. Keep the sandbox set to scripts only, with an opaque origin and no access to app storage. When the template or source list fails validation, the app offers a retry. Ads encoded in the video itself cannot be filtered this way.
+
+**Server checks** • The movie and episode checks used a Chromium TV profile with local silent media substituted at the media request. They check player behaviour and switching. Availability of a particular full title depends on the provider.
+
+| Server | TV browser decision |
+| --- | --- |
+| 1 | Enabled. Two alternate movie sources and one alternate episode source passed switching tests. The menu varies by title. |
+| 2–4 | Excluded. Playback tests required request filtering outside the capabilities of the TV web page to keep advertising scripts out. |
+| 5 | Excluded. Movie playback remained paused and the episode failed. |
+| 6 | Excluded. Both players rejected sandboxing. |
+| 7 | Excluded. The movie returned an HTTP error and the episode rejected sandboxing. |
+
+Before enabling another source, test both media types with the production sandbox, no extension and no extra script filters. Confirm playback advances, retry and switching preserve the episode, and no extra windows or prompts appear on interaction. Run `node --test tests/tv-shield.test.js tests/devices.test.js` to check the local fixtures.
 
 Install from your browser on Windows and Android phones. The web app runs in its own window and uses browser protections. This route requires no standalone executable. The optional Android and TV APK is distributed outside Google Play. The optional Windows EXE is unsigned. If a protection warning appears, cancel the download or launch and use browser installation. Never turn off device protections to install WeeMovies.
 

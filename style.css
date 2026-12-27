@@ -1986,6 +1986,21 @@ nav .active:after {
 .serverBar button:hover {
   background: #303137;
 }
+.serverBar select {
+  min-width: 0;
+  min-height: 46px;
+  background: #222328;
+  color: #fff;
+  border: 1px solid #ffffff26;
+  border-radius: 8px;
+  padding: 0 8px;
+  font: inherit;
+  font-size: 14px;
+}
+.serverBar [data-tv-choice]:focus-visible {
+  outline: 3px solid #fff;
+  outline-offset: 2px;
+}
 .serverBar [aria-pressed="true"] {
   background: #35171e;
   border-color: #e33847;
@@ -1998,6 +2013,9 @@ nav .active:after {
   }
   .serverBar button {
     font-size: 13px;
+  }
+  .serverBar select {
+    grid-column: 1 / -1;
   }
 }
 @media (min-width: 360px) and (max-width: 720px) {

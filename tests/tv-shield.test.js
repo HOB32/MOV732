@@ -10,20 +10,48 @@ const playerPage = `
   <iframe src="https://ads.invalid/pop"></iframe>
   <div class="ad-overlay">Ad</div>
   <div role="dialog">Please install Ad Blocker Unlimited to unlock the content</div>
-  <video></video>
-  <button id="play">Play</button>`;
+  <video poster="https://ads.invalid/poster.jpg"></video>
+  <div id="ap-server-options">
+    <button class="ap-menu-option active">👑 Crown English 1080p</button>
+    <button class="ap-menu-option">👑 Crown Tamil 720p</button>
+    <button class="ap-menu-option">🌟 Express Original Audio 2160</button>
+    <button class="ap-menu-option">🌟 Express Original Audio 1080</button>
+    <button class="ap-menu-option">✨ Swift Original Audio Auto</button>
+    <button class="ap-menu-option">Unverified 720p</button>
+  </div>`;
 const moduleCode = `
   const video = document.querySelector("video");
   localStorage.setItem("frameOnly", "yes");
   const script = document.createElement("script");
   script.src = "https://ads.invalid/new.js";
   document.head.append(script);
-  document.querySelector("#play").onclick = () => {
+  const extra = document.createElement("script");
+  extra.src = "https://playapi.cyou/js/extra-ad.js";
+  document.head.append(extra);
+  video.addEventListener("keydown", () => {
     document.body.insertAdjacentHTML("beforeend", '<div role="alertdialog">Download a VPN to continue watching</div>');
-    document.body.insertAdjacentHTML("beforeend", '<div role="alert">Network error</div>');
+    document.body.insertAdjacentHTML("beforeend", '<button id="trap" slot="screen">Unknown prompt</button>');
+    document.body.insertAdjacentHTML("beforeend", '<dialog>Install software</dialog>');
+    const cover = document.createElement("div");
+    cover.id = "cover";
+    Object.assign(cover.style, {position:"fixed",inset:"0",zIndex:9999});
+    document.documentElement.append(cover);
+    document.querySelector("dialog").showModal();
     window.open("https://ads.invalid/");
+  });
+  Object.defineProperty(video,"readyState",{get:()=>4});
+  const ready=()=>{
+    video.dispatchEvent(new Event("loadedmetadata"));
     video.dispatchEvent(new Event("canplay"));
   };
+  for (const btn of document.querySelectorAll(".ap-menu-option")) {
+    btn.onclick = () => {
+      document.querySelector(".active").classList.remove("active");
+      btn.classList.add("active");
+      setTimeout(ready,10);
+    };
+  }
+  ready();
   document.body.dataset.ready = "yes";`;
 
 async function launch(t, ua, base = "https://hob32.github.io/MOV732/") {
@@ -51,7 +79,8 @@ async function launch(t, ua, base = "https://hob32.github.io/MOV732/") {
     const q = r.request(),
       u = new URL(q.url());
     if (q.resourceType() === "document") docs.push(u.href);
-    if (u.hostname === "ads.invalid") ads.push(u.href);
+    if (u.hostname === "ads.invalid" || u.pathname.endsWith("extra-ad.js"))
+      ads.push(u.href);
     if (u.href.startsWith(base))
       return r.fulfill({
         path: path.resolve(
@@ -96,7 +125,7 @@ async function launch(t, ua, base = "https://hob32.github.io/MOV732/") {
   return { p, docs, embeds };
 }
 
-test("TV browser isolates Server 1 and strips ads and delayed fake prompts without hiding actual errors", async (t) => {
+test("TV browser projects only native video, including after a delayed prompt or a slot injection", async (t) => {
   const { p, docs, embeds } = await launch(
     t,
     "Mozilla/5.0 (SMART-TV; Linux; Tizen 8.0)",
@@ -118,15 +147,27 @@ test("TV browser isolates Server 1 and strips ads and delayed fake prompts witho
     "null",
   );
   assert.equal(await p.evaluate(() => localStorage.getItem("frameOnly")), null);
-  await player.locator("#play").press("Enter");
-  await player.locator("[role=alert]").waitFor();
-  assert.equal(
+  await player.locator("video").press("Enter");
+  await player.locator("#trap").waitFor({ state: "attached" });
+  assert.equal(await player.locator("iframe,#cover").count(), 0);
+  assert.deepEqual(
     await player
-      .locator("iframe,.ad-overlay,[role=dialog],[role=alertdialog]")
-      .count(),
-    0,
+      .locator("video")
+      .evaluate((v) => [
+        v.controls,
+        document.elementFromPoint(innerWidth / 2, innerHeight / 2) === v,
+        ...Array.from(
+          document.querySelectorAll("body > :not(video)"),
+          (el) => el.getClientRects().length,
+        ),
+      ])
+      .then(([controls, onTop, ...sizes]) => [
+        controls,
+        onTop,
+        sizes.every((n) => n === 0),
+      ]),
+    [true, true, true],
   );
-  assert.equal(await player.locator("video").count(), 1);
   await p.evaluate(() => postMessage({ type: "wee:tv-error" }, "*"));
   await p.waitForFunction(() => document.querySelector("#loadHelp").hidden);
   assert.equal(await p.locator("#screen iframe").count(), 1);
@@ -140,6 +181,63 @@ test("TV browser isolates Server 1 and strips ads and delayed fake prompts witho
   assert.ok(
     docs.every((url) => url.startsWith("https://hob32.github.io/MOV732/")),
   );
+});
+
+test("TV source selection groups resolutions, keeps audio separate and never loads other iframe servers", async (t) => {
+  const { p, docs, embeds } = await launch(t, "Android TV");
+  await p.evaluate(() => embedPlayer({ id: "27205", title: "Movie" }));
+  const player = p.frameLocator("#screen iframe");
+  const rows = p.locator("button[data-tv-choice]");
+  await rows.first().waitFor();
+  assert.deepEqual(await rows.allTextContents(), [
+    "Server 1",
+    "Backup 1",
+    "Backup 2",
+  ]);
+  await p.selectOption('[data-tv-choice="audio"]', "Tamil");
+  await player
+    .locator(".active")
+    .filter({ hasText: "Tamil" })
+    .waitFor({ state: "attached" });
+  await rows.nth(1).press("Enter");
+  await p.waitForSelector('[data-tv-choice="1"][aria-pressed="true"]');
+  assert.match(await player.locator(".active").textContent(), /1080/);
+  await player.locator("video[slot=screen]").dispatchEvent("error");
+  await p.waitForSelector('[data-tv-choice="2"][aria-pressed="true"]');
+  assert.equal(await p.innerText("#shieldState"), "TV Shield · Backup 2");
+  await player.locator("video[slot=screen]").dispatchEvent("error");
+  await p.waitForSelector('[data-tv-choice="0"][aria-pressed="true"]');
+  await player.locator("video[slot=screen]").dispatchEvent("error");
+  await p.waitForSelector(".loadFailure");
+  assert.equal(await rows.count(), 0);
+  assert.equal(embeds.length, 1);
+  assert.ok(
+    docs.every((url) => url.startsWith("https://hob32.github.io/MOV732/")),
+  );
+});
+
+test("TV Shield honors disabled fallback and rejects unknown menu sources, even after playing", async (t) => {
+  const { p } = await launch(t, "Android TV");
+  await p.evaluate(() => {
+    savePlayback({ server: "4", fallback: false });
+    embedPlayer({ id: "t1396", title: "Episode" });
+  });
+  const player = p.frameLocator("#screen iframe");
+  await p.waitForSelector('[data-tv-choice="0"][aria-pressed="true"]');
+  assert.deepEqual(
+    await p.locator("button[data-tv-choice]").allTextContents(),
+    ["Server 1", "Backup 1"],
+  );
+  await player.locator("video[slot=screen]").dispatchEvent("error");
+  await p.waitForSelector(".loadFailure");
+  await p.click(".loadFailure .primary");
+  await player.locator("video[slot=screen]").waitFor();
+  await player
+    .locator(".ap-menu-option")
+    .last()
+    .evaluate((el) => el.click());
+  await p.waitForSelector(".loadFailure");
+  assert.equal(await p.locator("#screen iframe").count(), 0);
 });
 
 test("TV Shield preserves episode choices and a per-device opt-in from a desktop browser", async (t) => {
