@@ -90,7 +90,7 @@ const sections = [
         [
           "354912",
           "coco",
-          "A young musician follows a family mystery into the Land of the Dead.",
+          "A young musician enters the Land of the Dead to find out why his family has banned music.",
           "Listen for the way a familiar melody changes meaning as different people sing it. At an hour and 45 minutes, Coco is the shortest of these three animated picks.",
         ],
         [
@@ -196,6 +196,106 @@ const sections = [
     ],
   },
 ];
+
+// One spoiler-light viewing question per guide. Keep answers visible with the story.
+const viewingQuestions = {
+  interstellar: [
+    "Do I need to understand the science in Interstellar?",
+    "You can follow the story through Cooper and his daughter Murph. The key idea is that time can pass at different rates for the people on Earth and the crew in space.",
+  ],
+  inception: [
+    "Is Inception a good pick for a group movie night?",
+    "Yes, especially if you enjoy comparing theories afterwards. The story gives the team a clear goal, but it rewards close attention to the different places where the action happens at the same time.",
+  ],
+  "blade-runner-2049": [
+    "How does Blade Runner 2049 compare with a fast-paced action film?",
+    "Expect a slow detective story with bursts of violence. Long stretches follow K as he studies a place or a piece of evidence, giving you time to form your own theory.",
+  ],
+  whiplash: [
+    "Do you need to be a jazz fan to enjoy Whiplash?",
+    "No. Andrew wants a place in an elite band, and his teacher can take it away in an instant. That competition gives rehearsals much of the tension of a sports final.",
+  ],
+  parasite: [
+    "Is Parasite a comedy or a thriller?",
+    "It combines both. The early comedy follows a family trying to get ahead through an elaborate plan. The suspense builds as the consequences reach people the family never thought to consider.",
+  ],
+  oppenheimer: [
+    "What should I know before watching Oppenheimer?",
+    "It helps to know that the film follows two related questions. How did a team of scientists build the first atomic weapons, and why did the government later question its scientific director’s loyalty?",
+  ],
+  dune: [
+    "Can I watch Dune without reading the book?",
+    "Yes. The film introduces the main families through Paul’s move to Arrakis. The most useful thing to remember is why so many people want control of the same inhospitable planet.",
+  ],
+  "dune-part-two": [
+    "Which Dune film should I watch before Part Two?",
+    "Watch Dune from 2021 first. It introduces Paul, his family and the struggle for Arrakis. The earlier film adaptation from 1984 tells its own version of the story and is optional.",
+  ],
+  "mad-max-fury-road": [
+    "Can I start the Mad Max films with Fury Road?",
+    "Yes. Max meets Furiosa in the middle of a crisis, and their immediate goals explain the chase. You can follow their escape without knowing what happened in the earlier films.",
+  ],
+  "spirited-away": [
+    "What kind of fantasy is Spirited Away?",
+    "It starts with a family taking a wrong turn. The adventure that follows has frightening moments, but much of the pleasure comes from watching Chihiro make friends and learn the routines of an extraordinary workplace.",
+  ],
+  coco: [
+    "What part does music play in Coco?",
+    "Miguel’s ambition to perform puts him at odds with his family. As he learns more about their history, the songs offer clues to why his relatives feel so strongly about his dream.",
+  ],
+  "spider-man-across-the-spider-verse": [
+    "Do the live-action Spider-Man films come first?",
+    "You can follow Miles’s animated story on its own. The live-action films add context to a few references, but the important relationships here begin in Spider-Man: Into the Spider-Verse.",
+  ],
+  "stranger-things": [
+    "Is Stranger Things more of a mystery or a horror series?",
+    "The opening episodes revolve around a missing child and the search for clues. The friendships give the story warmth, but the supernatural threat brings real scares and increasingly intense scenes.",
+  ],
+  severance: [
+    "What does severance mean in the show?",
+    "A procedure separates an employee’s memories of work from their memories of home. Each version of the same person has to make decisions without knowing what the other has agreed to.",
+  ],
+  wednesday: [
+    "Do I need to watch The Addams Family before Wednesday?",
+    "You can start with Wednesday. Her arrival at Nevermore Academy introduces a new group of classmates and a mystery of its own. Familiarity with her family adds a few extra jokes.",
+  ],
+  "breaking-bad": [
+    "Does Breaking Bad follow one continuous story?",
+    "Yes. A decision that seems to solve an immediate problem often leads to trouble several episodes later. Watch in order to follow the changing balance between Walter and Jesse.",
+  ],
+  "better-call-saul": [
+    "How does Better Call Saul differ from Breaking Bad?",
+    "Jimmy’s story spends more time on the daily work of a lawyer and his relationships with colleagues and family. Small ethical compromises can take a long time to reveal their consequences.",
+  ],
+  "the-last-of-us": [
+    "Do I need to play the game before watching The Last of Us?",
+    "No. The television series introduces the outbreak, the survivors and the reason for Joel and Ellie’s journey. You can follow their relationship from the first episode without any experience of the game.",
+  ],
+  "the-bear": [
+    "Is The Bear a relaxing cooking show?",
+    "Expect a drama about the people who keep a restaurant running. There are quiet scenes of careful cooking, but the pace of a busy service and the family conflicts can be intense.",
+  ],
+  "the-office-us": [
+    "Do I need to see the British version of The Office first?",
+    "No. The US series introduces its own workplace and characters in Scranton. You can start with the first episode and follow the staff’s friendships, rivalries and romances from there.",
+  ],
+  "the-queens-gambit": [
+    "Is The Queen’s Gambit a good choice for a short series?",
+    "Yes. It is a limited series with a complete story across seven episodes. Each stage of Beth’s chess career brings a different challenge, both at the board and away from it.",
+  ],
+  "game-of-thrones": [
+    "Is Game of Thrones mostly about battles?",
+    "Much of the early tension comes from private conversations, political bargains and family loyalties. It is a good choice if you like following several connected stories across a large cast.",
+  ],
+  "house-of-the-dragon": [
+    "Can I follow House of the Dragon without seeing Game of Thrones?",
+    "Yes. The struggle over the succession begins generations before the events of Game of Thrones. The opening episodes introduce the family relationships that matter to this conflict.",
+  ],
+  arcane: [
+    "Do I need to know League of Legends to watch Arcane?",
+    "No. The first episode introduces the sisters and their city through a risky expedition. The series explains the rivalries between the two communities as the sisters experience them.",
+  ],
+};
 
 const questions = [
   [
@@ -399,6 +499,8 @@ for (const section of sections) {
       const { item, route, hook, note } = entry;
       const { title, year, genres, duration, id, summary, poster } = item;
       const fullTitle = title + " (" + year + ")";
+      const [question, answer] = viewingQuestions[entry.slug];
+      const pageTitle = fullTitle + (series ? " TV series guide" : " movie guide");
       const data = {
         "@type": series ? "TVSeries" : "Movie",
         name: title,
@@ -416,7 +518,7 @@ for (const section of sections) {
         .join(" · ");
       page(
         route,
-        fullTitle + (series ? " TV series guide" : " movie guide"),
+        pageTitle.length > 48 ? fullTitle + " guide" : pageTitle,
         hook,
         `
 <article>
@@ -430,6 +532,8 @@ for (const section of sections) {
     <aside>
       <h2>${series ? "Where to start" : "Before you watch"}</h2>
       <p>${esc(note)}</p>
+      <h2>${esc(question)}</h2>
+      <p>${esc(answer)}</p>
     </aside>
   </div>
 </article>
@@ -452,7 +556,7 @@ for (const section of sections) {
 }
 page(
   "help/",
-  "Player help, fullscreen controls and installation",
+  "Player help and fullscreen controls",
   "Get help with fullscreen controls, TV remotes, server selection, picture quality, subtitles and installing WeeMovies.",
   `
 <h1>Player help</h1>
