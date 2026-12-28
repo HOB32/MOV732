@@ -5691,6 +5691,11 @@ if (location.protocol === "https:" && "serviceWorker" in navigator)
     .register("./sw.js", { updateViaCache: "none" })
     .catch(() => {});
 function weeBack() {
+  const pairing = document.querySelector("dialog.wrPairDialog[open]");
+  if (pairing) {
+    pairing.close();
+    return true;
+  }
   if (modal.classList.contains("tvDock")) {
     const preview = frontDialog();
     if (preview) preview.close();

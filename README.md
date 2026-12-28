@@ -6,6 +6,10 @@
 
 Open [WeeRemote](https://weemovies.online/#remote) on a TV or select **Pair phone**. Scan the QR with your phone camera and approve the matching number on the TV. No account or separate installation is required. Pairing expires after five minutes. An approved session lasts up to two hours. Keep the invitation private. The phone can see the current title, playback state and queue until disconnected.
 
+You can also choose **Pair phone** in the TV player settings while watching, including in WeeMovies fullscreen. If the code expires, select **New code**. Only one phone can be approved at a time. Use **Disconnect phone** on the TV or **Disconnect TV** on the phone to end the session.
+
+Keep WeeMovies open on both devices. After a network interruption or phone sleep, the remote checks the current title, playhead and queue with the TV. It waits for the TV to confirm each action and retries a missed tap once. The TV recognises a repeat so that a skip or play button does not fire twice. Pairing stays in memory. Reloading or closing either page requires a fresh scan.
+
 Search and cast lookups run on the phone. The TV receives your selections when you send a title, change playback or add to the queue. Each pair has a temporary queue of up to 12 titles. **Watch on phone** and **Continue on TV** start independent playback at the previous position where the source supports seeking. Volume controls adjust the player where supported. Use the device remote for hardware volume.
 
 [WeeMovies Live](https://weemovies.online/#live) schedules themed channels from the saved film catalogue. Now and Next follow a common clock with local start times. Select Watch live to join the current programme, or Start over to play it from the beginning. Only the chosen programme is loaded. The guide respects profile and language filters. It uses on-demand sources and approximate runtimes, so exact timing and availability can vary.

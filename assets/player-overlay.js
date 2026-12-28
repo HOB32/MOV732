@@ -1,6 +1,8 @@
 // Keep the original dialog and video mounted. Reparenting an iframe would
 // navigate it again, losing the selected episode, audio track and playhead.
 function frontDialog() {
+  const pairing = document.querySelector("dialog.wrPairDialog[open]");
+  if (pairing) return pairing;
   if (modal.classList.contains("tvDock")) return document.querySelector("dialog.tvDetails[open]");
   return modal.open ? modal : null;
 }
@@ -237,6 +239,7 @@ function playerOverlay(screen) {
     if (dockPlay) dockPlay.hidden = !ready;
     if (playing === next && play.hasAttribute("data-ready")) return;
     playing = next;
+    links.session()?.change?.();
     play.dataset.ready = "true";
     play.title = playing ? "Pause" : "Play";
     play.setAttribute("aria-label", play.title);
@@ -321,6 +324,9 @@ function playerOverlay(screen) {
     nativeFull() || screen.classList.contains("screenExpanded");
   function fullChanged() {
     const active = expanded();
+    // WebKit can consume Escape before the pairing dialog gets a key event.
+    if (!active && full.getAttribute("aria-pressed") === "true")
+      document.querySelector("dialog.wrPairDialog[open]")?.close();
     full.title = active ? "Exit fullscreen" : "Enter fullscreen";
     full.setAttribute("aria-label", full.title);
     full.setAttribute("aria-pressed", String(active));
@@ -597,6 +603,7 @@ function playerOverlay(screen) {
     document,
     "keydown",
     (e) => {
+      if (e.target.closest?.(".wrPairDialog")) return;
       if (
         disposed ||
         !modal.open ||
@@ -780,6 +787,8 @@ function playerOverlay(screen) {
   observer.observe(screen, { childList: true });
   function dispose() {
     disposed = true;
+    document.querySelector("dialog.wrPairDialog[open]")?.close();
+    links.session()?.change?.();
     clearTimeout(screen.channelTimer);
     plus.destroy();
     if (dockBar) {

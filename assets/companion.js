@@ -57,52 +57,153 @@ const companion=(()=>{
     .map(o=>[o.value.slice(0,48),((o.parentElement.label?o.parentElement.label+" · ":"")+o.text).slice(0,90)]);
   function attachTV(r){
     r.queue=[];
-    let previous="",lastSent=0;
-    r.push=force=>{
-      if(r.closed||!r.ready||viewer.kids)return;
+    let previous="",lastSent=0,seq=0,update;
+    // Keep only recent receipts. Repeating a lost tap must not toggle twice.
+    r.receipts=new Map();
+    r.push=(force,ack,ok)=>{
+      if(r.closed||r.ending||!r.ready||viewer.kids)return;
       const v=current()||null,ctrl=controls(),q=ctrl.quality,a=ctrl.audio;
       const snapshot={v,queue:r.queue,volume:ctrl.volume&&!ctrl.volume.hidden?+ctrl.volume.value:null,
         muted:ctrl.mute?.getAttribute("aria-pressed")==="true",audio:options(a),track:a?.value,
         levels:options(q),quality:q?.value};
       const sig=JSON.stringify(snapshot);
-      if(!force&&sig===previous&&Date.now()-lastSent<15000)return;
+      if(!force&&sig===previous&&Date.now()-lastSent<8000)return;
       previous=sig;lastSent=Date.now();
-      r.send({type:"screen",token:r.token,...snapshot});
+      r.send({type:"screen",token:r.token,seq:++seq,ack,ok,...snapshot});
     };
+    r.network=online=>{if(online)r.push(true)};
+    r.change=()=>{
+      if(!update)update=setTimeout(()=>{update=null;r.push(false)},90);
+    };
+    r.cleanup=()=>clearTimeout(update);
     r.pulse=setInterval(()=>r.push(false),2000);
   }
   function receive(r,msg){
+    const id=Number.isSafeInteger(msg.request)&&msg.request>0?msg.request:null;
+    if(id&&r.receipts.has(id))return r.push(true,id,r.receipts.get(id));
+    // Ignore out-of-order commands after a newer gesture has taken effect.
+    if(id&&id<=r.highest)return r.push(true,id,false);
     const c=controls(),x=validate(msg.entry),i=msg.index;
-    switch(msg.action){
+    let ok=true;
+    const ui=root()?.playbackUI;
+    const target=msg.target;
+    if(target&&!same(target,current()))ok=false;
+    else switch(msg.action){
+      case "refresh":break;
+      case "toggle":case "play":case "pause":case "back10":case "forward10":
+        if(!ui?.state?.().ready)ok=false;
+        else ui.command(msg.action);
+        break;
+      case "send":
+        if(receiveTitle(msg.value,true))receiveTitle(msg.value);else ok=false;
+        break;
       case "volume":
         if(c.volume&&!c.volume.hidden&&Number.isInteger(msg.value)){
           c.volume.value=String(cap(msg.value,100));c.volume.dispatchEvent(new Event("input"));
           c.volume.dispatchEvent(new Event("change"));
-        }break;
-      case "mute":c.mute?.click();break;
+        }else ok=false;
+        break;
+      case "mute":if(c.mute)c.mute.click();else ok=false;break;
       case "audio":case "quality":{
         const selector=c[msg.action];
-        if(options(selector).some(([id])=>id===msg.value)){
+        if(options(selector).some(([key])=>key===msg.value)){
           selector.value=msg.value;selector.dispatchEvent(new Event("change",{bubbles:true}));
-        }break;
+        }else ok=false;
+        break;
       }
-      case "seek":if(Number.isFinite(msg.value))root()?.playbackUI?.command("seek",cap(msg.value,86400));break;
-      case "load":if(x)play(x,cap(msg.at,86400));break;
+      case "seek":
+        if(Number.isFinite(msg.value)&&ui?.state?.().duration)ui.command("seek",cap(msg.value,ui.state().duration));
+        else ok=false;
+        break;
+      case "load":ok=!!(x&&play(x,cap(msg.at,86400)));break;
       case "enqueue":
-        if(x&&r.queue.length<12&&!r.queue.some(v=>same(x,v)))r.queue.push(x);
+        if(!x||r.queue.length>=12||r.queue.some(v=>same(x,v)))ok=false;
+        else r.queue.push(x);
         break;
       case "remove":case "next":
         if(Number.isInteger(i)&&r.queue[i]&&same(x,r.queue[i])){
-          const [next]=r.queue.splice(i,1);
-          if(msg.action==="next")play(next,0);
-        }
+          if(msg.action==="next")ok=!!play(r.queue[i],0);
+          if(ok)r.queue.splice(i,1);
+        }else ok=false;
         break;
-      case "take":if(x&&same(x,current()))root()?.playbackUI?.command("pause");break;
-      case "tune":if(Number.isInteger(i))tune(i,!!msg.start);break;
+      case "take":
+        if(x&&same(x,current()))ui.command("pause");else ok=false;
+        break;
+      case "tune":
+        if(Number.isInteger(i)&&lineup().some(row=>row.id===i))tune(i,!!msg.start);
+        else ok=false;
+        break;
+      default:ok=false;
     }
-    r.push(true);
+    if(id){
+      r.highest=id;r.receipts.set(id,ok);
+      if(r.receipts.size>64)r.receipts.delete(r.receipts.keys().next().value);
+    }
+    r.push(true,id,ok);
+  }
+  const linked=r=>!r.closed&&r.ready&&r.last&&Date.now()-r.last<16000;
+  function watch(r){
+    r.pending=new Map();r.serial=0;
+    const fail=()=>{for(const done of r.pending.values())done(false)};
+    let probe=0,rejoinAt=0;
+    r.check=()=>{
+      if(!r.ready||r.closed)return;
+      probe=Date.now();r.send({type:"remote",action:"refresh",token:r.token});
+    };
+    r.network=online=>{
+      // A brief app switch just needs a refresh. Only replace controls when stale.
+      if(!online||!linked(r))r.last=0;
+      r.waitSince=Date.now();r.draw?.();
+      if(!online)fail();
+      else r.check();
+    };
+    r.waitSince=Date.now();
+    r.cleanup=()=>{fail();r.onEnd?.();r.draw=r.tick=r.handoff=null};
+    r.pulse=setInterval(()=>{
+      if(document.hidden||r.closed)return;
+      const now=Date.now(),age=now-(r.last||r.waitSince);
+      if(!linked(r)){
+        r.draw?.();
+        if(age>22000&&now-rejoinAt>30000&&navigator.onLine){rejoinAt=now;r.rejoin()}
+        else if(now-probe>=4000)r.check();
+      }else if(r.info?.now?.playing)r.tick?.();
+    },1000);
+  }
+  function send(r,action,fields={}){
+    if(r.closed||!r.ready)return Promise.resolve(false);
+    const packet={type:"remote",token:r.token,action,...fields};
+    if(action==="end"||action==="refresh")return r.send(packet);
+    if(!linked(r)){r.check();return Promise.resolve(false)}
+    if(r.protocol!==2)return r.send(packet); // TVs running the previous release
+    const request=++r.serial;
+    const v=r.info?.now;
+    if(v&&["toggle","play","pause","back10","forward10","volume","mute","seek","audio","quality"].includes(action))
+      packet.target={id:v.id,episode:v.episode};
+    packet.request=request;
+    return new Promise(resolve=>{
+      let timer,attempt=0;
+      const finish=ok=>{
+        clearTimeout(timer);
+        r.pending.delete(request);resolve(ok);
+      };
+      const deliver=()=>{
+        if(!linked(r)||attempt>=2){
+          finish(false);
+          if(!r.closed){r.last=0;r.waitSince=Date.now();r.draw?.();r.check()}
+          return;
+        }
+        timer=setTimeout(deliver,++attempt===1?1250:2250);
+        r.send(packet);
+      };
+      r.pending.set(request,finish);deliver();
+    });
   }
   function status(r,p){
+    r.pending?.get(p.ack)?.(p.ok===true);
+    if(Number.isSafeInteger(p.seq)){
+      if(p.seq<=r.sequence)return;
+      r.sequence=p.seq;
+    }
     const v=validate(p.v);
     const pairs=x=>Array.isArray(x)?x.filter(a=>Array.isArray(a)&&a.length===2&&a.every(y=>typeof y==="string"&&y.length<=100)).slice(0,32):[];
     r.info={now:v?{...v,at:cap(p.v.at,86400),duration:cap(p.v.duration,86400),playing:p.v.playing===true,ready:p.v.ready===true}:null,
@@ -127,16 +228,18 @@ const companion=(()=>{
       if(r.handoff?.entry===entry){r.handoff=null;button.textContent="Retry on TV"}
     },30000);
   }
-  const send=(r,action,fields={})=>r.closed?Promise.resolve(false):r.send({type:"remote",token:r.token,action,...fields});
   function controller(r){
     if(r.closed||viewer.kids)return;
-    const box=studio.panel("WeeRemote","",'<div class="wrStatus"><i></i><span>Connected to TV</span></div>'+
+    const box=studio.panel("WeeRemote","",'<div class="wrStatus" aria-live="polite"><i></i><span>Checking TV…</span><button type="button" data-cmd="retry">Retry</button></div>'+
       '<div class="wrTabs">'+["Remote","Search","Queue","Cast"].map((name,i)=>'<button data-tab="'+i+'">'+name+'</button>').join("")+'</div>'+
       '<div class="wrMain"></div><p role="status"></p><button data-cmd="end" class="wrLeave">Disconnect TV</button>',"weeRemote");
     const main=box.querySelector(".wrMain"),note=box.querySelector("[role=status]");
-    let tab,revision=0,timer,last="",focusEntry;
+    let tab,revision=0,timer,last="",focusEntry,busy=false,feedback;
     const isOpen=()=>box.isConnected&&!!box.closest("dialog[open]");
-    const tell=s=>{note.textContent=s};
+    const tell=s=>{
+      clearTimeout(feedback);note.textContent=s;
+      if(s)feedback=setTimeout(()=>{note.textContent=""},3600);
+    };
     const goto=n=>{
       clearTimeout(timer);revision++;tab=n;last="";focusEntry=null;tell("");
       box.querySelectorAll("[data-tab]").forEach(b=>b.setAttribute("aria-pressed",String(+b.dataset.tab===n)));
@@ -149,17 +252,43 @@ const companion=(()=>{
       '<div><small>'+esc(codeName(v.episode))+(v.year?" · "+esc(v.year):"")+'</small><h3>'+esc(v.title)+'</h3></div></div>';
     const command=async(name,fields={})=>{
       const ok=await send(r,name,fields);
-      if(!ok)tell("Screen offline. Check the TV connection.");
+      if(!ok&&!r.closed&&isOpen()&&(linked(r)||tab!==0||focusEntry))
+        tell(linked(r)?"The TV couldn’t do that. Check the current title and try again.":"No confirmation from the TV. Check the connection.");
       return ok;
     };
     const select=(label,name,rows,value)=>!rows.length?"":'<label>'+label+'<select data-choose="'+name+'">'+rows.map(([id,text])=>
       '<option value="'+esc(id)+'" '+(value===id?"selected":"")+'>'+esc(text)+'</option>').join("")+'</select></label>';
+    const connection=box.querySelector(".wrStatus");
+    const retry=connection.querySelector("button");
+    function tick(){
+      if(!isOpen()||tab!==0||focusEntry)return;
+      const v=r.info?.now,seek=main.querySelector(".wrScrub input");
+      if(!seek||!v||!v.duration||seek.matches(":active")||!linked(r))return;
+      const at=Math.min(v.duration,v.at+(v.playing?Math.min(2,Math.floor((Date.now()-r.last)/1000)):0));
+      seek.value=at;
+      main.querySelector(".wrScrub span").textContent=pretty(at);
+    }
+    r.tick=tick;
     function draw(){
       if(!isOpen())return;
       const data=r.info||{queue:[]},v=data.now;
       const tabs=box.querySelectorAll("[data-tab]");
       tabs[2].textContent="Queue"+(data.queue.length?" · "+data.queue.length:"");
-      box.querySelector(".wrStatus span").textContent=r.closed?"Disconnected":!r.ready||r.last&&Date.now()-r.last>25000?"Reconnecting…":"Connected to TV";
+      const online=!!linked(r);
+      const label=online?"Connected to TV":!navigator.onLine?"Phone offline":!r.info&&Date.now()-r.waitSince<3500?"Checking TV…":"Waiting for TV…";
+      if(connection.querySelector("span").textContent!==label)connection.querySelector("span").textContent=label;
+      connection.classList.toggle("online",online);
+      retry.hidden=online||label==="Checking TV…";
+      box.classList.toggle("wrOffline",!online);
+      const tag=$("#sessionTag");
+      const tagText=online?"Open WeeRemote":"WeeRemote · Reconnecting";
+      if(tag&&tag.textContent!==tagText)tag.textContent=tagText;
+      if(!online&&tab===0&&!focusEntry){
+        if(last!=="waiting"){
+          last="waiting";tell("");main.innerHTML='<div class="wrIdle">'+studio.mark("tv")+'<h3>Checking the TV</h3><p>Keep WeeMovies open on the TV. Controls will return as soon as it responds.</p><p>If the TV was restarted, disconnect and scan a new code.</p></div>';
+        }
+        return;
+      }
       if(tab===1||focusEntry)return;
       const key=JSON.stringify([tab,v?.id,v?.episode,tab===2?data.queue:null]);
       if(key!==last){
@@ -186,10 +315,16 @@ const companion=(()=>{
       }
       if(tab!==0||!v)return;
       const btn=main.querySelector("[data-cmd=toggle]");
-      btn.innerHTML=icon(v.playing?"pause":"play",25);
+      if(btn.dataset.playing!==String(v.playing)){
+        btn.innerHTML=icon(v.playing?"pause":"play",27);
+        btn.dataset.playing=String(v.playing);
+      }
+      for(const button of main.querySelectorAll(".wrTransport button"))button.disabled=!v.ready;
+      main.querySelector("[data-cmd=take]").disabled=!v.ready;
+      main.querySelector(".wrTransport").setAttribute("aria-busy",String(!v.ready));
       btn.setAttribute("aria-label",v.playing?"Pause":"Play");
       const seek=main.querySelector(".wrScrub input");
-      seek.disabled=!v.duration;
+      seek.disabled=!v.ready||!v.duration;
       if(!seek.matches(":active")){
         seek.max=v.duration;seek.value=v.at;
         main.querySelector(".wrScrub span").textContent=pretty(v.at);
@@ -259,20 +394,35 @@ const companion=(()=>{
       const b=e.target.closest("button");if(!b)return;
       if(b.dataset.tab!==undefined)return goto(+b.dataset.tab);
       const a=b.dataset.cmd,v=r.info?.now;if(!a)return;
+      if(a==="retry"){
+        if(!r.ready)r.rejoin();else r.check();
+        tell("Checking the TV connection…");return;
+      }
+      if(a==="end"){
+        b.disabled=true;
+        await Promise.race([send(r,"end"),new Promise(done=>setTimeout(done,950))]);
+        if(links.session()===r){links.disconnect();if(isOpen())box.closest("dialog").close()}
+        return;
+      }
       if(a==="browse")return goto(1);
       if(a==="live")return guide();
       if(a==="back")return goto(tab);
       if(a==="episodes"&&v)return choose(v);
+      if(!linked(r)){r.check();tell("Waiting for the TV to reconnect.");return}
       if(a==="take"&&v){
         const target=play(v,v.at);
         if(target?.transfer)target.transfer.done=()=>send(r,"take",{entry:v});
         return;
       }
       if(a==="load"||a==="resume"||a==="enqueue"){
-        if(!focusEntry)return;
+        if(!focusEntry||busy)return;
+        if(a==="enqueue"&&r.info?.queue.some(v=>same(v,focusEntry)))return tell("Already in the queue.");
         if(a==="enqueue"&&r.info?.queue.length>=12)return tell("Queue full. Remove a title first.");
-        const entry=focusEntry;
-        if(await command(a==="resume"?"load":a,{entry,at:a==="resume"?progress(entry)?.position:0})){
+        const entry={...focusEntry},rev=revision;
+        busy=true;b.disabled=true;
+        const ok=await command(a==="resume"?"load":a,{entry,at:a==="resume"?progress(entry)?.position:0});
+        busy=false;b.disabled=false;
+        if(ok&&rev===revision&&isOpen()){
           goto(a==="enqueue"?2:0);tell(a==="enqueue"?"Queued on TV":"Sent to TV");
         }
         return;
@@ -281,10 +431,10 @@ const companion=(()=>{
         const index=+b.closest("[data-i]").dataset.i;
         return command(a,{index,entry:r.info.queue[index]});
       }
-      if(a==="end"){
-        await send(r,"end");links.disconnect();frontDialog()?.close();return;
-      }
-      command(a);
+      if(a==="toggle"){
+        if(b.dataset.sending)return;
+        b.dataset.sending="1";await command(a);delete b.dataset.sending;
+      }else command(a);
     };
     main.oninput=e=>{
       if(e.target.closest(".wrVolume"))main.querySelector(".wrVolume small").textContent=e.target.value+"%";
@@ -297,8 +447,16 @@ const companion=(()=>{
       if(["quality","audio"].includes(el.dataset.choose))command(el.dataset.choose,{value:el.value});
     };
     r.draw=draw;
-    r.cleanup=()=>{if(isOpen()){main.textContent="This pairing has ended.";box.querySelector(".wrStatus span").textContent="Disconnected";box.querySelector(".wrLeave").hidden=true}r.draw=null};
-    goto(0);command("refresh");
+    r.onEnd=()=>{
+      clearTimeout(timer);clearTimeout(feedback);revision++;
+      if(!isOpen())return;
+      box.querySelector(".wrTabs").hidden=true;box.querySelector(".wrLeave").hidden=true;note.textContent="";
+      connection.classList.remove("online");connection.querySelector("span").textContent="Disconnected";
+      retry.hidden=true;
+      main.innerHTML='<div class="wrIdle">'+studio.mark("tv")+'<h3>Pairing ended</h3><p>Scan a fresh code from the TV to reconnect.</p>'+action("again","Pair again","wrPrimary")+'</div>';
+      box.onclick=e=>{if(e.target.closest("[data-cmd=again]"))links.remote()};
+    };
+    goto(0);r.check();
   }
 
   // Deterministic UTC schedule, local clock labels. Joining opens one title.
@@ -414,5 +572,5 @@ const companion=(()=>{
     box.closest("dialog").addEventListener("close",()=>clearInterval(timer),{once:true});
     if(television())hero.querySelector("[data-tune]").focus({preventScroll:true});
   }
-  return {controller,receive,attachTV,ready,status,current,guide,lineup,tune,ended,transfer};
+  return {controller,receive,attachTV,watch,send,ready,status,current,guide,lineup,tune,ended,transfer};
 })();

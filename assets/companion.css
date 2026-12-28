@@ -6,7 +6,12 @@ dialog:has(>.weeRemote){width:min(94vw,520px);background:#101115}
 .weeRemote button{min-height:44px;touch-action:manipulation}
 .wrStatus,.wrTabs,.wrTransport,.wrVolume,.wrCard,.wrScrub div,.wrMore,.wrQueued>div:last-child,.wlActions,.wlActions button{display:flex;align-items:center;gap:10px}
 .wrStatus{font-size:13px;color:#cbced6;gap:7px}
-.wrStatus i{width:7px;height:7px;background:#66d7a2;border-radius:50%}
+.wrStatus i{width:8px;height:8px;background:#ecae59;border-radius:50%}
+.wrStatus.online i{background:#66d7a2}
+.wrStatus button{padding:0 13px;background:#292b33;border-radius:10px;font-weight:700}
+.wrStatus [hidden],.weeRemote [hidden],.wrPending [hidden]{display:none!important}
+.wrOffline .wrMain [data-cmd]:is([data-cmd=enqueue],[data-cmd=load],[data-cmd=next],[data-cmd=remove]),
+.weeRemote button:disabled{opacity:.55}
 .wrTabs{margin:20px 0 18px;border-bottom:1px solid #ffffff1f;gap:0}
 .wrTabs button{flex:1;padding:0 4px 10px;font-size:14px;font-weight:750;color:#aaaab6;border-bottom:3px solid transparent}
 .wrTabs button[aria-pressed=true]{color:white;border-bottom-color:#ff364b}
@@ -45,6 +50,42 @@ dialog:has(>.weeRemote){width:min(94vw,520px);background:#101115}
 .wrPeople small{color:#aaa}
 .weeRemote [role=status]:empty{display:none}
 .studio.weeRemote input[type=search]{font-size:16px}
+.watchScreen .settingsBody button.wrPairAction{width:auto;height:auto;min-height:44px;padding:12px 17px;background:#ffffff16;border-radius:8px;white-space:nowrap}
+dialog.wrPairDialog,dialog:has(>.wrPair){width:min(94vw,890px);background:#121318}
+.body.studio.wrPair{margin:0;padding:clamp(24px,4vw,46px)}
+.wrPair>h2{display:none}
+.wrPairBody{display:grid;grid-template-columns: minmax(0,38%) minmax(0,1fr);gap:clamp(22px,4vw,54px);align-items:center}
+.wrQR{display:grid;place-items:center;min-width:0}
+.wrQR .stQR{margin:0;float:none;width:100%;max-width:min(330px,59vh);image-rendering:pixelated}
+.wrPair .wrInstructions h2{margin-right:22px;font-size:clamp(26px,3vw,39px)}
+.wrPair .wrInstructions .stLead{margin:14px 0 20px;max-width:37ch;font-size:clamp(16px,1.5vw,20px)}
+.wrInstructions [role=status],.wrPending [role=status]{color:#c4c7d2;font-size:16px;font-variant-numeric:tabular-nums}
+.wrInstructions .buttons{margin-top:13px;gap:10px}
+.wrInstructions button{min-height:48px}
+.wrInstructions .approve{font-size:18px;letter-spacing:.01em}
+.wrInstructions details summary{padding:10px 0;color:#acaebc;font-size:14px}
+.wrInstructions .stInline{flex-wrap:wrap}
+.wrInstructions .stInline input{min-width:100px;width:100%;font-size:16px}
+dialog:has(>.wrPending){width:min(94vw,440px)}
+.wrPending .wrPin{font-variant-numeric:tabular-nums;font-size:clamp(45px,13vw,68px);font-weight:800;letter-spacing:.17em;text-indent:.17em;text-align:center;padding:13px 0;border-radius:16px;background:#262730}
+.wrPending .wrCancel{width:100%;justify-content:center;margin-top:12px}
+.wrTransport button[data-sending]{box-shadow:0 0 0 4px #ff364b77}
+.weeRemote .wrScrub input,.weeRemote .wrVolume input{touch-action:pan-y;min-height:40px}
+.weeRemote .wrTabs{position:sticky;top:0;z-index:1;background:#101115}
+.weeRemote .wrMain select{font-size:16px;min-height:45px}
+.weeRemote .wrLeave{margin-top:9px}
+.weeRemote .wrMore:empty,.weeRemote .wrOptions:empty{display:none}
+@media(max-width:615px){
+  .wrPairBody{grid-template-columns:minmax(0,1fr)}
+  .wrQR .stQR{max-width:min(220px,46vw)}
+  .wrQR:empty{display:none}
+  .wrInstructions .buttons{flex-wrap:wrap}
+  .body.weeRemote{padding:18px 16px 14px}
+  .wrTransport{gap:clamp(9px,4vw,24px);margin:13px 0 19px}
+  .wrTabs button{font-size:13px}
+  .wrCard h3{font-size:20px}
+  .wrMain .wrMore button{white-space:normal}
+}
 dialog:has(>.weeLive){width:min(95vw,1060px);background:#101115}
 .body.weeLive{padding:0 0 18px}
 .weeLive h2{padding:20px 4%;margin:0;font-size:clamp(22px,2.4vw,30px);letter-spacing:-.045em}

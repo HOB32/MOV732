@@ -187,6 +187,142 @@ test("TV pairing requires approval, then remote transport can be disconnected",a
   await tv.waitForSelector("#sessionTag",{state:"detached"});
 });
 
+
+async function pairedTest(t){
+  const open=await run(t),tv=await open(true),phone=await open();
+  await phone.setViewportSize({width:360,height:740});
+  await tv.click('.stStrip [data-st=remote]');
+  await tv.waitForSelector(".stQR");
+  const hash=new URL(await tv.inputValue(".wrPair input")).hash;
+  await phone.evaluate(hash=>location.hash=hash,hash);
+  await tv.waitForSelector(".approve");
+  return {open,tv,phone,hash};
+}
+test("WeeRemote keeps one approval in focus, recovers a lost approval and retires expired codes",async t=>{
+  const {tv,phone,open,hash}=await pairedTest(t);
+  const pin=await phone.innerText(".wrPin");
+  assert.equal(await tv.innerText(".approve"),"Allow phone "+pin);
+  await tv.focus("#pairEnd");
+  const other=await open();
+  await other.evaluate(hash=>location.hash=hash,hash);
+  await other.waitForSelector("text=Another phone is pairing.",{timeout:8000});
+  assert.equal(await tv.innerText(".approve"),"Allow phone "+pin);
+  assert.equal(await tv.evaluate(()=>document.activeElement.id),"pairEnd");
+  await tv.evaluate(()=>{
+    const r=links.session(),send=r.send;
+    let lost=false;
+    r.send=p=>{if(p.type==="allow"&&!lost){lost=true;return Promise.resolve(true)}return send(p)};
+  });
+  await tv.click(".approve");
+  await phone.waitForSelector(".wrStatus.online",{timeout:8500});
+  await tv.click("#sessionTag");
+  await phone.waitForSelector("text=Pairing ended");
+  assert.equal(await phone.locator(".wrStatus.online").count(),0);
+  assert.equal(await phone.locator("[data-tab]:visible").count(),0);
+  await tv.click('.stStrip [data-st=remote]');
+  await tv.waitForSelector(".stQR");
+  const old=await tv.inputValue(".wrPair input");
+  await tv.evaluate(()=>links.session().expire());
+  await tv.waitForSelector("text=Pairing code expired.");
+  assert.equal(await tv.locator(".stQR").count(),0);
+  await tv.click("text=New code");
+  await tv.waitForSelector(".stQR");
+  assert.notEqual(await tv.inputValue(".wrPair input"),old);
+  await tv.click("#pairEnd");
+  await tv.waitForFunction(()=>!links.session());
+});
+test("WeeRemote recovers lost receipts, ignores old snapshots and resyncs after phone sleep",async t=>{
+  const {tv,phone}=await pairedTest(t);
+  await tv.click(".approve");
+  await phone.waitForSelector(".wrStatus.online");
+  await tv.evaluate(()=>{
+    openDialog('<div id="screen"><input class="soundLevel" type="range" value="40"></div>');
+    const s=document.querySelector("#screen");
+    let position=100;
+    window.taps=0;
+    s.playbackUI={state:()=>({id:catalog[0].id,episode:"",playing:false,ready:true,position,duration:300}),
+      command(action){if(action==="forward10"){position+=10;window.taps++}}};
+    const room=links.session(),send=room.send;
+    let lost=false;
+    room.send=p=>{if(p.ack&&!lost){lost=true;return Promise.resolve(true)}return send(p)};
+    room.push(true);
+  });
+  await phone.waitForSelector("[data-cmd=forward10]");
+  await phone.click("[data-cmd=forward10]");
+  await phone.waitForFunction(()=>links.session().info.now.at===110&&!links.session().pending.size);
+  assert.equal(await tv.evaluate(()=>window.taps),1);
+  await phone.evaluate(()=>{
+    const r=links.session();
+    companion.status(r,{seq:r.sequence-1,v:null,queue:[]});
+    window.dispatchEvent(new Event("offline"));
+  });
+  await phone.waitForSelector("text=Checking the TV");
+  assert.equal(await phone.locator(".wrStatus.online").count(),0);
+  await tv.evaluate(()=>{document.querySelector(".soundLevel").value=73});
+  await phone.evaluate(()=>window.dispatchEvent(new Event("online")));
+  await phone.waitForFunction(()=>document.querySelector(".wrVolume input")?.value==="73");
+  const beforeWake=await phone.evaluate(()=>{
+    const seq=links.session().sequence;
+    window.dispatchEvent(new Event("pageshow"));
+    return seq;
+  });
+  // Let the response to the wake probe arrive before simulating a silent TV.
+  await phone.waitForFunction(seq=>links.session().sequence>seq,beforeWake);
+  await phone.waitForSelector(".wrStatus.online");
+  assert.equal(await phone.inputValue(".wrScrub input"),"110");
+  await tv.evaluate(()=>links.disconnect());
+  await phone.evaluate(()=>{links.session().last-=18000});
+  await phone.waitForSelector(".wrStatus:not(.online)");
+  assert.equal(await phone.locator("[data-cmd=forward10]").count(),0);
+  await phone.click("[data-cmd=end]");
+  await phone.waitForFunction(()=>!links.session());
+});
+test("WeeRemote pairs from the player without closing playback and Back dismisses just the code",async t=>{
+  const open=await run(t),tv=await open(true),phone=await open();
+  await tv.evaluate(()=>{
+    openDialog('<article class="cinema"><div class="filmhead"><h2>Show</h2></div><div id="screen"></div><div class="playerDeck"><div class="playerFooter"><div class="transport"></div></div></div></article>');
+    const s=document.getElementById("screen"),v=document.createElement("video");
+    Object.defineProperties(v,{currentTime:{value:245,writable:true},duration:{value:5200},paused:{value:false}});
+    v.play=()=>Promise.resolve();v.pause=()=>{};
+    s.playbackUI.replace(v);mountPlayback(catalog[0],v,{}).start("");
+    v.dispatchEvent(new Event("play"));window.initialScreen=s;
+  });
+  await tv.click(".screenFullscreen");
+  const fullscreen=()=>document.fullscreenElement===window.initialScreen||document.webkitFullscreenElement===window.initialScreen||window.initialScreen.classList.contains("screenExpanded");
+  await tv.waitForFunction(fullscreen);
+  await tv.click(".playbackSettings summary");
+  await tv.click(".wrPairAction");
+  await tv.waitForSelector(".wrPairDialog .stQR");
+  await tv.keyboard.press("Escape");
+  await tv.waitForFunction(()=>!links.session()&&!document.querySelector(".wrPairDialog"));
+  assert.equal(await tv.evaluate(()=>modal.open&&window.initialScreen.isConnected),true);
+  // Some browsers reserve Escape to leave native fullscreen. Re-enter for the TV Back test.
+  if(!await tv.evaluate(fullscreen)){
+    await tv.click(".screenFullscreen");
+    await tv.waitForFunction(fullscreen);
+    await tv.click(".playbackSettings summary");
+  }
+  await tv.click(".wrPairAction");
+  await tv.waitForSelector(".wrPairDialog .stQR");
+  assert.equal(await tv.evaluate(()=>weeBack()),true);
+  await tv.waitForFunction(()=>!links.session()&&!document.querySelector(".wrPairDialog"));
+  assert.equal(await tv.evaluate(fullscreen),true);
+  await tv.click(".wrPairAction");
+  await tv.waitForSelector(".wrPairDialog .stQR");
+  const hash=new URL(await tv.inputValue(".wrPair input")).hash;
+  await phone.evaluate(h=>location.hash=h,hash);
+  await tv.waitForSelector(".approve:focus");
+  await tv.keyboard.press("Enter");
+  await phone.waitForSelector(".wrStatus.online");
+  await phone.waitForSelector(".wrScrub input");
+  assert.equal(await phone.inputValue(".wrScrub input"),"245");
+  assert.equal(await tv.evaluate(()=>modal.open&&window.initialScreen.isConnected),true);
+  assert.equal(await tv.evaluate(fullscreen),true);
+  await phone.click("[data-cmd=end]");
+  await tv.waitForFunction(()=>!links.session());
+  assert.equal(await tv.innerText(".wrPairAction"),"Pair phone");
+});
+
 test("Live shows a clock-based Now and Next guide and tunes one channel at a time",async t=>{
   const open=await run(t),p=await open(true);
   await p.click('.stStrip [data-st="channels"]');
