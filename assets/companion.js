@@ -23,7 +23,7 @@ const companion=(()=>{
     return {...pick(t,s.episode),playing:s.playing,ready:s.ready,at:Math.floor(cap(s.position,86400)),duration:Math.floor(cap(s.duration,86400))};
   }
   function play(v,position,run){
-    const t=item(v);
+    const t=run?.t||item(v);
     if(!t||!allowed(t))return;
     remember([t]);
     if(series(t))playSelected(t,v.episode);
@@ -460,49 +460,77 @@ const companion=(()=>{
   }
 
   // Deterministic UTC schedule, local clock labels. Joining opens one title.
-  const stations=[
-    ["Premiere","693134 872585 244786 414906 157336 354912 335984"],
-    ["Action","76341 533535 155 299536 569094 27205"],
-    ["Sci-Fi","11 438631 693134 335984 157336 9761"],
-    ["After dark","945961 10331 126889 414906 155"],
-    ["Animation","569094 354912 10378 45745 358332 9761"],
-    ["Short films","10378 45745 9761 358332"],
-    ["Classics","3085 10331 11"],
-    ["Family","354912 10378 129"]
-  ];
+  // Each title belongs to one station for the entire rotation. Deduplicating
+  // just the visible rows would change the schedule as other channels advance.
+  let schedule;
+  function rotations(){
+    const key=JSON.stringify([viewer.kids,preferredLanguage]);
+    if(schedule?.key===key)return schedule.stations;
+    const ids=new Set(),names=new Set(),stations=[];
+    const art=(path,width)=>"https://image.tmdb.org/t/p/w"+width+path;
+    for(const [id,[name,entries]] of liveProgrammes.entries()){
+      const programmes=[];
+      for(const [key,title,year,language,genres,minutes,poster,back,rating] of entries){
+        const normal=title.trim().toLowerCase();
+        if(ids.has(key)||names.has(normal)||(preferredLanguage&&language!==preferredLanguage))continue;
+        const t={id:key,title,year,language,genres,rating,poster:art(poster,342),back:art(back,780)};
+        if(!allowed(t))continue;
+        if(series(t)){
+          if(!Array.isArray(minutes)||!minutes.length||!minutes.every(m=>Number.isInteger(m)&&m>0))continue;
+        }else{
+          if(!Number.isInteger(minutes)||minutes<60)continue;
+          t.duration=Math.floor(minutes/60)+"h "+minutes%60+"m";
+        }
+        ids.add(key);names.add(normal);
+        programmes.push({t,runs:series(t)?minutes:[minutes]});
+      }
+      if(programmes.length<2)continue;
+      // Rotate through the series in episode order. The guide never uses a
+      // viewer's last episode as the episode being broadcast.
+      const slots=[];
+      let total=0;
+      for(let n=0;n<Math.max(...programmes.map(p=>p.runs.length));n++){
+        for(const {t,runs} of programmes){
+          if(n>=runs.length)continue;
+          const ms=runs[n]*60000;
+          slots.push({t,ms,episode:series(t)?"1:"+(n+1):""});
+          total+=ms;
+        }
+      }
+      stations.push({id,name,slots,total});
+    }
+    schedule={key,stations};
+    return stations;
+  }
   const clock=ms=>new Date(ms).toLocaleTimeString("en-GB",{hour:"2-digit",minute:"2-digit"});
   function lineup(at=Date.now()){
-    const rows=[];
-    for(const [i,[name,ids]] of stations.entries()){
-      const list=ids.split(" ").map(id=>catalog.find(x=>x.id===id)).filter(t=>t&&allowed(t)&&
-        (!preferredLanguage||t.language===preferredLanguage)).map(t=>{
-          const m=t.duration?.match(/(?:(\d+)h)?\s*(\d+)m/);
-          return {t,ms:m?((+m[1]||0)*60 + +m[2])*60000:0};
-        }).filter(x=>x.ms>0);
-      if(list.length<2)continue;
-      const length=list.reduce((a,x)=>a+x.ms,0);
-      let elapsed=(at+i*37*60000)%length;
+    return rotations().map(({id,name,slots,total})=>{
+      let elapsed=((at+id*37*60000)%total+total)%total;
       let n=0;
-      while(n<list.length-1&&elapsed>=list[n].ms){elapsed-=list[n].ms;n++}
-      const current=list[n],next=list[(n+1)%list.length];
-      rows.push({id:i,name,t:current.t,next:next.t,start:at-elapsed,end:at+current.ms-elapsed,
-        offset:Math.floor(elapsed/1000),percent:Math.floor(100*elapsed/current.ms)});
-    }
-    return rows;
+      while(n<slots.length-1&&elapsed>=slots[n].ms){elapsed-=slots[n].ms;n++}
+      const current=slots[n],next=slots[(n+1)%slots.length];
+      return {id,name,t:current.t,episode:current.episode,next:next.t,nextEpisode:next.episode,
+        start:at-elapsed,end:at+current.ms-elapsed,offset:Math.floor(elapsed/1000),
+        percent:Math.floor(100*elapsed/current.ms)};
+    });
   }
+  const programmeLabel=(t,episode)=>esc(t.title)+(episode?' <small class="wlEpisode">'+esc(codeName(episode))+'</small>':"");
   function tune(id,restart=false){
     const channel=lineup().find(x=>x.id===id);if(!channel)return;
-    const screen=play(pick(channel.t),restart?0:channel.offset,channel);
+    playSlot(channel,restart);
+  }
+  function playSlot(channel,restart){
+    const screen=play(pick(channel.t,channel.episode),restart?0:channel.offset,channel);
     if(!screen)return;
     const heading=screen.querySelector(".filmhead h2");
-    if(heading){const tag=document.createElement("span");tag.className="wlOn";tag.textContent=channel.name;heading.prepend(tag)}
+    if(heading){const tag=document.createElement("span");tag.className="wlOn";tag.textContent=channel.name+(channel.episode?" · "+codeName(channel.episode):"");heading.prepend(tag)}
     // When joining live, move to the next slot on the schedule. Start over
     // plays the full programme and rejoins at its actual end.
     if(!restart){
       screen.channelTimer=setTimeout(()=>{
         if(!screen.isConnected||!modal.open||!state()?.playing||screen.transfer)return;
         if(links.session()?.approved&&links.session()?.queue?.length)ended(screen);
-        else tune(id);
+        else tune(channel.id);
       },Math.max(1000,channel.end-Date.now()+500));
     }
   }
@@ -516,17 +544,17 @@ const companion=(()=>{
     clearTimeout(screen.channelTimer);
     const now=lineup().find(x=>x.id===channel.id);
     if(!now)return false;
-    if(now.t.id!==channel.t.id)tune(channel.id);
+    if(now.start>=channel.end)tune(channel.id);
     else{
       // Encodes often finish shortly before their scheduled slot.
       const next=lineup(channel.end+500).find(x=>x.id===channel.id);
       if(!next)return false;
-      play(pick(next.t),0,next);
+      playSlot(next,true);
     }
     return true;
   }
   function guide(){
-    const box=studio.panel("WeeMovies Live","",'<div class="wlHero"></div><div class="wlGuide"></div><small class="wlCaption">Scheduled films · Local times · Programme lengths and availability may vary.</small>',"weeLive");
+    const box=studio.panel("WeeMovies Live","",'<div class="wlHero"></div><div class="wlGuide"></div><small class="wlCaption">Films and TV shows · Local times · Programme lengths and availability may vary.</small>',"weeLive");
     let rows=lineup(),active=rows[0]?.id;
     const hero=box.querySelector(".wlHero"),guide=box.querySelector(".wlGuide");
     if(!rows.length){
@@ -537,19 +565,19 @@ const companion=(()=>{
       const c=rows.find(x=>x.id===active);
       if(!c)return;
       hero.innerHTML='<img alt="" src="'+esc(c.t.back||c.t.poster)+'"><div><small><b>● LIVE</b> '+number(c.id)+' · '+esc(c.name)+'</small><h3>'+esc(c.t.title)+'</h3>'+
-        '<span>'+clock(c.start)+' – '+clock(c.end)+' · '+Math.max(1,Math.ceil((c.end-Date.now())/60000))+' min left</span>'+
+        '<span>'+(c.episode?codeName(c.episode):esc(c.t.year))+' · '+clock(c.start)+' – '+clock(c.end)+' · '+Math.max(1,Math.ceil((c.end-Date.now())/60000))+' min left</span>'+
         '<div class="wlActions"><button data-tune="now">'+icon("play",19)+' Watch live</button><button data-tune="start">Start over</button>'+
         (links.session()?.controller?'<button data-tune="tv">Play on TV</button>':"")+'</div></div>';
       for(const b of guide.querySelectorAll("[data-channel]"))b.setAttribute("aria-pressed",String(+b.dataset.channel===active));
     }
     function draw(){
       guide.innerHTML='<div><span>Channel</span><span>Now</span><span>Next</span></div>'+rows.map(c=>
-        '<button data-channel="'+c.id+'"><b><i>'+number(c.id)+'</i> '+esc(c.name)+'</b><span>'+esc(c.t.title)+'<progress max="100" value="'+c.percent+'"></progress></span><span><small>'+clock(c.end)+'</small>'+esc(c.next.title)+'</span></button>').join("");
+        '<button data-channel="'+c.id+'"><b><i>'+number(c.id)+'</i> '+esc(c.name)+'</b><span>'+programmeLabel(c.t,c.episode)+'<progress max="100" value="'+c.percent+'"></progress></span><span><small>'+clock(c.end)+'</small>'+programmeLabel(c.next,c.nextEpisode)+'</span></button>').join("");
       feature();
     }
     draw();
     const highlight=b=>{if(b&&+b.dataset.channel!==active){active=+b.dataset.channel;feature()}};
-    guide.onfocusin=e=>highlight(e.target.closest("[data-channel]"));
+    guide.addEventListener("focusin",e=>highlight(e.target.closest("[data-channel]")));
     guide.onclick=e=>{const b=e.target.closest("[data-channel]");if(!b)return;highlight(b);
       if(television())tune(active);else hero.querySelector("[data-tune]").focus()};
     hero.onclick=e=>{
