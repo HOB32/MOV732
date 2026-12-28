@@ -1,0 +1,146 @@
+/* Compact discovery controls, with a single accent for the main action. */
+.stStrip,.stExtras,.stProfile,.findTools,.stSuggestions,.stInline,.stBottom,.stMonth,.stEntry,.stAction,.matchPick {
+  display:flex;align-items:center;gap:10px;
+}
+.stStrip {
+  margin:0 -4px 24px;padding:5px 4px 8px;overflow-x:auto;scrollbar-width:none;
+  scroll-snap-type:x proximity;
+}
+.stStrip::-webkit-scrollbar,.stSuggestions::-webkit-scrollbar{display:none}
+.stAction,.stSuggestions button,#sessionTag {
+  flex:none;justify-content:center;min-height:42px;padding:9px 15px;
+  font-size:14px;font-weight:700;line-height:1.25;letter-spacing:-.015em;
+  border-radius:24px;background:#ffffff0b;border:1px solid #ffffff18;
+  color:#e4e4eb;scroll-snap-align:start;white-space:nowrap;
+}
+.stAction svg,.stEntry svg {flex:none}
+.stAction[data-st="tonight"] {color:white;background:#d7162a;border-color:#f74758;padding-inline:20px}
+.stAction[aria-pressed="true"],.stAction:hover,.stSuggestions button:hover{background:#fff;color:#101014}
+.stStrip [data-st="hide"]{margin-left:auto}
+.stStrip:has(+.categoryBar){margin-bottom:7px}
+.stExtras,.stProfile{flex-wrap:wrap;margin:15px 0 20px;gap:7px}
+.stExtras .stAction{background:transparent;font-size:13px;gap:7px;padding:7px 12px;min-height:38px}
+.stExtras .stAction:is(:hover,[aria-pressed=true]){background:#fff}
+.stExtras svg{width:17px}
+.stProfile{border-top:1px solid #ffffff17;padding-top:18px}
+.stProfile label,.stOpt {display:flex;align-items:center;gap:7px;font-size:14px;width:100%;padding:5px 0}
+.stProfile label:first-of-type {margin-top:6px}
+.stProfile input,.stOpt input,.stForm input[type="radio"]{width:18px;height:18px;accent-color:#ef3244}
+.stPhoto{object-fit:cover}
+.findTools{margin:0 0 16px;flex-wrap:wrap}
+.stSuggestions{overflow:auto;scrollbar-width:none}
+.stSuggestions button {min-height:36px;font-size:13px;padding:6px 13px}
+.stSuggestions small {color:#bdbdc6}
+.studio :is(input:not([type=radio],[type=checkbox]),textarea,select),.findTools select,.watchScreen .weeTools select {
+  width:100%;min-width:0;min-height:44px;padding:10px 12px;
+  border:1px solid #ffffff23;background:#23242a;color:#fff;border-radius:9px;
+  font:600 15px Manrope,Arial,sans-serif;
+}
+.findTools select{width:auto}
+dialog:has(>.studio),dialog:has(.studio.tonight){width:min(94vw,780px);background:#141519}
+dialog:has(.studio.tonight){width:min(94vw,980px)}
+.body.studio {padding:clamp(22px,3vw,38px);overflow-wrap:anywhere}
+.studio h2{margin:0 36px 6px 0;line-height:1.15;letter-spacing:-.045em;font-size:clamp(24px,3vw,36px)}
+.studio .stLead{margin:6px 14px 24px 0;line-height:1.55;color:#b9bac5}
+.studio small,.studio label {color:#bdbeca;font-size:14px}
+.studio label{display:grid;gap:8px;font-weight:650}
+.studio label,.stProfile label,.studio small{margin:0}
+.stBottom button{flex:none;white-space:nowrap}
+.studio details{margin-top:16px}
+.studio details summary{cursor:pointer;color:#d0d1dc}
+.studio .stOpt,.stForm fieldset label{display:flex;align-items:center}
+.tonightForm {display:grid;align-items:end;grid-template-columns:repeat(3,minmax(0,1fr)) auto;gap:12px}
+.tonightForm label {min-width:0}
+.tonightForm .primary,.stInline .primary{min-height:45px;justify-content:center;background:#e71d30;color:white}
+.stPicks,.stGrid,.stStats,.stDays {display:grid;gap:14px;grid-template-columns:repeat(3,minmax(0,1fr));margin:24px 0 12px}
+.stPick{display:flex;flex-direction:column;text-align:left;gap:6px;padding:0 0 5px;min-width:0;border-radius:10px}
+.stPick>div {width:100%;aspect-ratio:16/9;position:relative;border-radius:10px;overflow:hidden;background:#28292f}
+.stPick img {display:block;object-fit:cover;width:100%;height:100%}
+.stPick i {display:grid;place-items:center;position:absolute;bottom:10px;left:10px;background:#09090bc2;border:1px solid #ffffff36;color:white;width:36px;height:36px;border-radius:50%}
+.stPick:is(:focus-visible,:hover) i{background:white;color:#111}
+.stPick b {font-size:17px;line-height:1.3;margin-top:5px;letter-spacing:-.02em}
+.stPick small {font-size:13px}
+.stBottom,.stMonth {justify-content:space-between;border-top:1px solid #ffffff14;padding-top:16px}
+.stGrid {grid-template-columns:repeat(4,minmax(0,1fr));gap:18px 12px}
+.stGrid .card {width:100%;min-width:0}
+.stLoading {margin:22px 0;color:#d1d2de}
+.stEntry {width:100%;border-top:1px solid #ffffff18;padding:15px 8px;min-height:54px;text-align:left}
+.stEntry:hover,.stMonth button:hover {background:#ffffff0b}
+.stEntry b{flex:none}
+.stEntry small{margin-left:auto;text-align:right}
+.stFollowing{color:#ffc5ca}
+.stLists .stAction{margin:10px 0;width:100%;justify-content:flex-start;border-radius:10px;padding:14px}
+.stInline,.stForm {margin:18px 0}
+.stInline input,.stInline select {flex:1}
+.stInline button{flex:none}
+.stForm{display:grid;gap:16px}
+.stForm fieldset {display:flex;align-items:center;gap:18px;border:0;padding:10px 0;flex-wrap:wrap}
+.stForm textarea{resize:vertical;min-height:106px}
+.stForm .buttons,.studio .buttons{flex-wrap:wrap}
+.stStats>div {border-radius:10px;background:#ffffff09;color:#c7c7ce;padding:16px;font-size:14px}
+.stStats strong {display:block;color:#fff;font-size:clamp(19px,2vw,28px)}
+.stDays{grid-template-columns:repeat(7,1fr);text-align:center;margin:10px auto;gap:6px}
+.stDays button,.stMonth button {min-height:42px;border-radius:8px}
+.stDays button{background:#b91229}
+.stDays button:disabled {background:#ffffff09;color:#8d8d95;cursor:default}
+.stDays span{color:#aeafbb;padding:8px 0;font-size:13px}
+.stQR {display:block;float:right;max-width:40%;width:238px;margin:0 0 16px 20px;border-radius:12px}
+.studio:has(.stQR){display:flow-root}
+.matchPick{margin-top:18px;gap:20px}
+.matchPick img{width:30%;aspect-ratio:2/3;object-fit:cover;background:#23242a;border-radius:9px}
+#sessionTag {position:fixed;top:80px;right:var(--pad);background:#292b37;z-index:50}
+#sideSwitch{position:fixed;left:0;top:45vh;border-radius:0 18px 18px 0;background:#15151cd9;border:1px solid #ffffff2b;z-index:20;padding:19px 8px}
+body:has(dialog[open]:not(.tvDock)) #sideSwitch{display:none}
+body.tv dialog:has(.sideNav){position:fixed;inset:0 auto 0 0;margin:0;max-height:100%;height:100%;width:min(405px,85vw);border-radius:0}
+.sideItems{display:grid;gap:6px;margin-top:28px}
+.sideItems button {display:flex;align-items:center;justify-content:flex-start;gap:12px;padding:13px 16px;border-radius:9px;font-size:18px;text-align:left;color:white;border:0;background:none}
+.sideItems button.active{background:#ffffff12}
+body.tv :is(.studio,.stStrip,.stExtras,.stProfile,.findTools) :is(button,select,input){min-height:46px;font-size:16px}
+body.tv :is(.studio,.stStrip,.stExtras,.stProfile,.findTools) button:focus-visible,#sideSwitch:focus-visible {background:#fff;color:#0e1014;outline:3px solid #fff;outline-offset:1px}
+body.tv dialog.tvDock[open][data-corner^="t"]{top:4vh;bottom:auto}
+body.tv dialog.tvDock[open][data-corner$="l"]{left:2.5vw;right:auto}
+.watchScreen .weeTools{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:12px;padding-top:12px;border-top:1px solid #ffffff19}
+.watchScreen .weeTools small {grid-column:1/-1;color:#d3d4da;font-size:13px}
+.watchScreen .weeTools label {display:grid;gap:6px;color:#c6c7cf;font-size:14px;min-width:0}
+.watchScreen .weeTools select{font-size:14px;padding:7px}
+.watchScreen .weeTools select:disabled{opacity:.55}
+.watchScreen .weeThumb{position:absolute;pointer-events:none;z-index:5;background:#0d0e13;border-radius:8px;overflow:hidden;text-align:center;transform:translateX(-50%);font-size:14px}
+.weeThumb canvas,.weeThumb span{display:block}
+.weeThumb span{padding:5px 9px}
+.watchScreen .settingsBody button.endSharing {width:auto;height:auto;padding:12px;background:#ffffff16;border-radius:6px}
+#hero .stTrailer{position:absolute;inset:0;width:100%;height:100%;border:0;pointer-events:none;object-fit:cover}
+html:not(.lite) #hero .shade::before{content:"";position:absolute;inset:0;background:radial-gradient(ellipse at 10% 65%,var(--glow,transparent),transparent 65%);opacity:.24;pointer-events:none}
+.poster{background-color:#1e1f25}
+@media(prefers-reduced-motion:no-preference){
+  html:not(.lite) :is(.stAction,.stEntry,.stPick i){transition:background-color .16s,color .16s}
+  html:not(.lite) :is(.stPicks,.studio,.stGrid){animation:spotlight .22s ease-out}
+}
+@media(max-width:810px){
+  .tonightForm{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .stPicks{gap:10px}
+  .stGrid{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@media(max-width:610px){
+  .body.studio{padding:24px 18px}
+  .stPicks{display:flex;flex-direction:column;gap:8px;margin-top:18px}
+  .stPick{display:grid;grid-template-columns:38% 1fr;gap:4px 12px;align-items:center}
+  .stPick>div{grid-row:1/3}
+  .stPick i{width:26px;height:26px;left:5px;bottom:5px}
+  .stPick b{margin:0;font-size:15px;align-self:end}
+  .stPick small{align-self:start;font-size:12px}
+  .stGrid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .stStats{gap:4px}
+  .stStats>div{padding:10px 6px;font-size:12px}
+  .stStrip .stAction{padding:8px 12px;font-size:13px}
+  .studio .tonightForm :is(button,select){font-size:14px;padding:9px 7px;min-width:0}
+  .studio .stEntry{font-size:13px;padding:12px 4px}
+  .studio .stEntry small{font-size:12px}
+  .stQR{float:none;max-width:75%;margin:0 auto 16px}
+  .stAction{font-size:13px}
+  .stExtras{display:grid;grid-template-columns:repeat(2,1fr)}
+  .stExtras .stAction{padding-inline:4px}
+  .stSuggestions{max-width:100%}
+  .stDays{gap:3px}
+  .stDays button{min-height:35px;padding:3px}
+  #sessionTag{top:auto;bottom:80px}
+}

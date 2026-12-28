@@ -2,6 +2,26 @@
 
 [Open WeeMovies](https://hob32.github.io/MOV732/) · [Install the web app](https://hob32.github.io/MOV732/#install)
 
+## Tonight and personal viewing
+
+Choose **Tonight** on Home, set the time available, who is watching and a mood. Choose a result to play or shuffle the shortlist. Time limits apply to individual TV episodes, whose actual lengths can vary. Recommendations use the active profile, market and language. A family request also filters the genres. Availability depends on the source.
+
+Use **Coming soon** for release dates and in-app alerts for series you follow. Open a title to save it to a collection, write a private review or invite someone to watch. Use **Watch together** for Movie Match and shared collections. A shared collection is a separate copy. Signed-in viewers with the private invitation can contribute, and the owner can stop sharing. A watch party synchronises play, pause and position on controllable sources. Every viewer needs their own access to the title.
+
+The account panel has the viewing calendar, weekly totals, annual Wrapped summary, and device sessions. Daily statistics begin with this version. Profile pictures and switching PINs are local to the device. A profile PIN is a convenience lock for switching or editing. Anyone with access to browser storage can reset it. Device sign-out stops session renewal, and an existing access token may remain valid until it expires.
+
+## TV and playback
+
+On TV, use the left menu or press Menu on a supported remote. Pair a phone with the QR code, then confirm the matching number on the TV. For phone-assisted sign-in, scan the code from **your own TV**, enter its six digits, and sign in on the phone. Only scan codes from screens you control. A separate session is created for the TV. Private invitations include a random secret in the URL fragment. Keep the whole link private.
+
+Player settings include a sleep timer, buffer status and a TV mini-player corner. Sound defaults to original. Dialogue enhancement and night mode need compatible audio, and subtitle timing requires accessible text cues. Timeline previews use a small in-memory set of frames already played. Reduced-effects mode uses time-only scrubbing and suppresses Home video previews. Server fallback honours manual selection and temporarily deprioritises failing backups.
+
+## Backend update
+
+For another installation, apply `backend/studio.sql` followed by `backend/studio-public-health.sql` once, after the base schema. Deploy `backend/index.ts`, `backend/cors.mjs` and `backend/catalog-api.mjs` together. Both supported site origins must have access to the catalogue. Use Supabase Realtime for short-lived encrypted broadcasts. The QR encoder loads only when pairing or signing in.
+
+**Playback health** is readable without signing in. The public summary groups seven days of counts by platform and source number. Reporting is opt-in for signed-in profiles on each device. The aggregate contains no account IDs, title IDs or session records. Local counts stay on the device. The session and shared-list RPCs require authentication.
+
 **Player controls** • Move the mouse, tap the video or press a direction on the remote to reveal the controls. They fade after three seconds of inactivity during playback. Use the WeeMovies fullscreen button to keep all menus with the video when switching sources or episodes. Devices without element fullscreen use the full browser window. A third-party player's own fullscreen mode can only show its own controls.
 
 On small screens, use the stacked layers icon for servers and audio, the episode list icon for seasons and episodes, and the sliders icon for extra controls. Use the resolution menu for Auto, Best or a specific resolution when the stream offers more than one. Auto follows your connection. Best chooses the highest available quality for that server and audio track. Some external players only allow changes through their own menus.

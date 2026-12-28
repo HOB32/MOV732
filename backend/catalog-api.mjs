@@ -128,6 +128,7 @@ function clean(results, type) {
       title: t.title || t.name,
       language: t.original_language,
       year: (t.release_date || t.first_air_date || "").slice(0, 4),
+      ...(t.release_date || t.first_air_date ? {date:t.release_date || t.first_air_date} : {}),
       genres: (t.genre_ids || []).map((g) => genres[g]).filter(Boolean),
       rating: t.vote_average,
       poster: image(t.poster_path, "w342"),
@@ -265,6 +266,55 @@ export async function api(url, key, token) {
         ["Crime", "Horror", "Thriller", "War", "War & Politics"].includes(g),
       )
     );
+  }
+  const episodes = method.match(/^airing\/([1-9]\d{0,9})$/);
+  if (episodes) {
+    const data = await get("tv/" + episodes[1]);
+    if (data.adult) return null;
+    const episode = e => e?.episode_number && e.season_number && e.air_date
+      ? {code:e.season_number + ":" + e.episode_number, date:e.air_date, name:String(e.name || "")}
+      : null;
+    return {latest:episode(data.last_episode_to_air),next:episode(data.next_episode_to_air)};
+  }
+  if (method === "tonight" && regional) {
+    const minutes = Number(url.searchParams.get("minutes"));
+    const mood = url.searchParams.get("mood") || "any";
+    const family = kids || url.searchParams.get("family") === "1";
+    const moods = {any:"",laugh:"35",escape:"12|14|878|10759|10765",intense:"28|53|80|9648",
+      gentle:"16|10751|35|10402",love:"10749|18",real:"99|36"};
+    if (![30,45,60,90,120,150,180,240].includes(minutes) || !Object.hasOwn(moods,mood)) return null;
+    const groups = await Promise.all(["movie","tv"].map(async type => {
+      const tv = type === "tv";
+      const result = await get("discover/"+type,{
+        ...localFields(region,language),sort_by:"popularity.desc",
+        "with_runtime.gte":tv ? 8 : Math.min(minutes,40),"with_runtime.lte":minutes,
+        "vote_count.gte":5,[tv ? "first_air_date.lte" : "primary_release_date.lte"]:new Date().toISOString().slice(0,10),
+        with_genres:family ? (tv?"10762|10751":"10751") : moods[mood],
+        ...(family ? {without_genres:"27,80,53,10752,10768"} : {})
+      });
+      return clean(result.results||[],type).filter(t=>t.poster && (!family||familyTitle(t)));
+    }));
+    return {items:groups.flat()};
+  }
+  if (method === "find" && regional && !kids) {
+    const kind = url.searchParams.get("by"), query = (url.searchParams.get("q")||"").trim();
+    const route = {director:"person",studio:"company",franchise:"collection"};
+    if (!Object.hasOwn(route,kind) || query.length < 2 || query.length>80) return null;
+    const results = (await get("search/"+route[kind],{query})).results || [];
+    const best = (kind==="director" && results.find(p=>p.known_for_department==="Directing" && !p.adult)) ||
+      results.find(p=>!p.adult);
+    if (!best?.id) return {items:[]};
+    let list;
+    if (kind==="studio") {
+      const groups = await Promise.all(["movie","tv"].map(async type =>
+        clean((await get("discover/"+type,{...localFields(region,language),with_companies:best.id})).results||[],type)));
+      list = groups.flat();
+    } else {
+      const data = await get(kind==="director" ? "person/"+best.id+"/combined_credits" : "collection/"+best.id);
+      const entries = kind==="director" ? clean((data.crew||[]).filter(e=>e.job==="Director")) : clean(data.parts||[],"movie");
+      list = await inRegion(entries.filter(t=>!language||t.language===language).slice(0,16),region,get);
+    }
+    return {label:String(best.name || query),items:[...new Map(list.map(t=>[t.id,t])).values()]};
   }
   if (method === "services" && regional) {
     const list = await Promise.all(

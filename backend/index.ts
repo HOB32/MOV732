@@ -1,6 +1,6 @@
 import postgres from "npm:postgres@3.4.7";
 import { api } from "./catalog-api.mjs";
-const site = "https://hob32.github.io";
+import { catalogCors } from "./cors.mjs";
 const database = postgres(Deno.env.get("SUPABASE_DB_URL")!, {
   max: 1,
   prepare: false,
@@ -9,26 +9,19 @@ const database = postgres(Deno.env.get("SUPABASE_DB_URL")!, {
 });
 // The publishable project key identifies the web client. No private credentials are accepted from browsers.
 const publishable = "sb_publishable_Sj6vlCQ1oDy-f4Zr8o_OMg_k__mRP_b";
-const cors = {
-  "Access-Control-Allow-Origin": site,
-  "Access-Control-Allow-Headers": "apikey, content-type",
-  "Access-Control-Allow-Methods": "GET, OPTIONS",
-  Vary: "Origin",
-};
 let secret = "",
   refreshAt = 0;
 const counters = new Map<string, number>();
 let minute = 0;
 Deno.serve(async (req) => {
+  const cors = catalogCors(req.headers.get("origin"));
+  if (!cors)
+    return Response.json(null, { status: 403, headers: { Vary: "Origin" } });
   const respond = (value: unknown, status = 200) =>
     Response.json(value, { status, headers: cors });
   if (req.method === "OPTIONS")
     return new Response(null, { headers: cors, status: 204 });
-  if (
-    req.method !== "GET" ||
-    req.headers.get("origin") !== site ||
-    req.headers.get("apikey") !== publishable
-  )
+  if (req.method !== "GET" || req.headers.get("apikey") !== publishable)
     return respond(null, 403);
   const now = Math.floor(Date.now() / 60000);
   if (now !== minute) {

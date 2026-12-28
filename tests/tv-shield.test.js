@@ -742,6 +742,25 @@ test("Inactive playback hides the overlay, mouse movement restores it, and pause
   assert.equal(await p.locator("#screen iframe").count(), 0);
 });
 
+test("TV settings honour a fixed mini-player corner, commands and sleep timer",async t=>{
+  const {p,video,start}=await overlayPlayer(t,{tv:true});
+  await start();
+  await p.click(".playbackSettings summary");
+  await p.waitForSelector(".weeBuffer:has-text('buffered')");
+  await p.selectOption(".weeCorner","tl");
+  await p.selectOption(".weeSleep","15");
+  await p.evaluate(()=>document.querySelector("#screen").playbackUI.command("forward10"));
+  await p.waitForFunction(()=>Number(document.querySelector(".screenSeek").value)===40);
+  await p.click(".playbackSettings summary");
+  await p.click(".tvMinimise");
+  await p.waitForSelector('dialog.tvDock[data-corner="tl"]');
+  const bounds=await p.locator("dialog.tvDock").boundingBox();
+  assert.ok(bounds.x<100&&bounds.y<100);
+  await p.clock.fastForward(900100);
+  await p.waitForSelector('.tvDock .tvToggle[aria-label="Play"]');
+  assert.ok(await video.evaluate(v=>v.paused));
+});
+
 test("A touch reveals the controls without pausing and the phone menus stay inside the screen", async (t) => {
   const { p, video, start, idle, visible } = await overlayPlayer(t, {
     episode: true,

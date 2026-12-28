@@ -116,6 +116,7 @@ ${meta(t)}<p>${esc(t.summary)}</p><div class="buttons">${actions(t)}<button clas
  <button class="upcoming" data-slide="${(slide + 1) % features.length}" aria-label="Show next feature, ${esc(upcoming.title)}"><img alt="" src="${upcoming.back}"><span><small>Up next</small>${esc(upcoming.title)}</span>${icon("right", 18)}</button><div class="chapters"><span>0${slide + 1}</span>${features.map((x, i) => `<button class="dot ${slide === i ? "on" : ""}" data-slide="${i}" aria-label="${esc(x.title)}" aria-pressed="${slide === i}" title="${esc(x.title)}"></button>`).join("")}<span>0${features.length}</span></div>
  <button class="round" aria-label="Previous feature" data-slide="${(slide + features.length - 1) % features.length}">${icon("left", 18)}</button><button class="round" aria-label="Next feature" data-slide="${(slide + 1) % features.length}">${icon("right", 18)}</button></div>`;
   decorateFeature(t);
+  studio.backdrop(t);
 }
 const langCodes = {
   aa: "AAR",
@@ -505,6 +506,7 @@ function recordView(t, remove = false, delta = 0) {
     keep.unshift(entry);
   }
   localWrite("weeHistory", JSON.stringify(keep));
+  if (delta) studio.record(t, delta);
   if (user) {
     if (profilePrefix())
       sendChanges({ ["history:" + t.id]: remove ? null : keep[0] });
@@ -780,9 +782,9 @@ async function loadCharts() {
     cinema: offline ? [] : remember(data.cinema.filter(matches)),
     tv: offline ? [] : remember(data.tv.filter(matches)),
   };
-  features = unique([...live, ...charts.cinema])
-    .filter((t) => t.back && t.poster)
-    .slice(0, 5);
+  features = studio.featured(regionalTitles().filter(t => t.back && t.poster));
+  slide = 0;
+  studio.refreshShows();
   updateMarketControls();
   if (page === "Home") {
     feature();
@@ -933,6 +935,7 @@ function rowHeading(name) {
 }
 function homeRows() {
   const rows = collections();
+  for (const key of Object.keys(rows)) rows[key] = studio.visible(rows[key]);
   const names = [
     recentPage,
     cinemaRow,
@@ -953,8 +956,7 @@ function homeRows() {
   ]);
   const categoryOffset = $(".categories")?.scrollLeft || 0;
   browse.innerHTML =
-    strip() +
-    personalizedRows() +
+    studio.bar() + personalizedRows() +
     (charts?.offline
       ? '<p class="offlineMarket">Saved catalog · Regional listings are unavailable. <button data-refresh-market>Retry</button></p>'
       : "") +
@@ -1008,6 +1010,7 @@ const pages = [
   "My List",
 ];
 function render(next, restore = false, initial = {}) {
+  studio.stopTeaser();
   dismissQuick();
   if (viewer.kids && ["Actors", "Sports"].includes(next)) next = "Home";
   if (location.hash === "#sports" && next !== "Sports")
@@ -1523,9 +1526,9 @@ function discover(name, initial = {}) {
     return f;
   }
   async function populate(f, seq, move) {
-    const data = await catalogPage(f);
+    const data = input ? await studio.search(f,$("#findBy")?.value) : await catalogPage(f);
     if (seq !== version || !results.isConnected) return;
-    const items = remember(data.items);
+    const items = remember(studio.visible(data.items));
     state.page = data.page;
     const total = Number(data.total) || 0;
     const extra = data.offline
@@ -1540,6 +1543,7 @@ function discover(name, initial = {}) {
       ${data.pages > 1 ? `<form class="jump">Page <input aria-label="Page number" type="number" inputmode="numeric" value="${data.page}" min="1" max="${data.pages}" required> of ${data.pages} <button aria-label="Go to page">Go</button></form>` : ""}</div>
       ${items.length ? `<div class="grid">${cards(items)}</div>` : `<div class="noMatches"><h2>${data.offline ? "No saved matches" : "No matches"}</h2><p>${data.offline ? "Live results are unavailable. Try again or browse saved titles." : data.pageTotal && data.pages > 1 ? "Try another page, year or language." : "Try a different year or language."}</p><button class="secondary" data-clear>Reset filters</button></div>`}
       ${pageLinks(data.page, data.pages)}`;
+    if (input) studio.searchHelp(f,data,results);
     const jump = results.querySelector(".jump");
     if (jump)
       jump.onsubmit = (e) => {
@@ -1643,6 +1647,7 @@ function discover(name, initial = {}) {
     }
   };
   if (input) {
+    studio.suggestions(input,results,()=>{state.page=1;load()});
     input.oninput = () => {
       state.page = 1;
       load(300);
@@ -2109,6 +2114,7 @@ function personalizedRows() {
         ongoing.map(resumeCard).join(""),
       )
     : "";
+  html += strip() + studio.rails(ongoing);
   if (picks.length || genres.length) {
     const title = genres[0]
       ? "More " + genres[0].toLowerCase() + " for you"
@@ -2553,6 +2559,7 @@ function markerData(t, code) {
 function mountPlayback(t, video, actions) {
   const cinema = $(".cinema"),
     screen = $("#screen");
+  screen.dataset.titleId=t.id;
   const mixer = mediaBar(screen, {
     qualitySources: actions.qualitySources,
     switchQuality: actions.switchQuality,
@@ -2753,6 +2760,7 @@ function mountPlayback(t, video, actions) {
     if (e.data.interaction) reset();
   }
   function start(code) {
+    screen.dataset.episode=code||"";
     overlay?.remove();
     overlay = null;
     peer = null;
@@ -3234,6 +3242,7 @@ function installCast(t, episode) {
   };
 }
 function openDialog(html, titleOnly = false) {
+  studio.stopTeaser();
   dismissQuick();
   const content =
     `<button class="round close" aria-label="Close" data-close>${icon("close")}</button>` +
@@ -3480,6 +3489,7 @@ function details(t) {
     local.after(credit);
   }
   titlePanels(t, panel);
+  studio.detailTools(t,panel);
 }
 function startEmbed(target) {
   if (
@@ -3815,6 +3825,7 @@ function embedPlayer(t) {
   }
   function alternate() {
     return available
+      .slice().sort((a,b)=>playerPlus.rank(a+1)-playerPlus.rank(b+1))
       .map((i) => playbackServers[i])
       .find((s) => !attempted.has(s));
   }
@@ -3836,11 +3847,14 @@ function embedPlayer(t) {
   }
   function failed(allowBackup = false) {
     if (!frame || ended || !screen.isConnected) return;
+    playerPlus.note(sourceId(),"failed");
+    savePosition();
     clearStartup();
     clock.pause();
     if (filteredTV && allowBackup && playbackPrefs().fallback) {
       const start = tvSources.findIndex((item) => item.id === (tvPending ?? tvActive)) + 1;
       const backup = tvSources.slice(start).concat(tvSources.slice(0,start))
+        .sort((a,b)=>playerPlus.rank(10+a.id)-playerPlus.rank(10+b.id))
         .find((item) => !triedTV.has(item.id));
       if (backup) return switchTV(backup.id, tvAudio, true);
     }
@@ -3934,10 +3948,25 @@ function embedPlayer(t) {
     },
   });
 
+  let started=false,recentPosition,lastStall=0;
+  const sourceId=()=>filteredTV?10+(tvPending??tvActive??0):playbackServers.indexOf(server)+1;
+  function savePosition(){
+    if(!ended && recentPosition && recentPosition.episode===code())
+      checkpoint(t,recentPosition.position,recentPosition.duration,code());
+  }
   function report(data) {
     if (!data || typeof data !== "object" || !current) return;
     const position = Number(data.currentTime ?? data.time),
       duration = Number(data.duration);
+    if(Number.isFinite(duration)&&position>0&&position<=duration){
+      if(!started && (data.playing===true||data.event==="play"||data.event==="timeupdate")){
+        playerPlus.note(sourceId(),"started");started=true;
+      }
+      if(started && data.playing && data.buffer===0 && recentPosition?.position===position && Date.now()-lastStall>15000){
+        playerPlus.note(sourceId(),"stalled");lastStall=Date.now();
+      }
+      recentPosition={position,duration,episode:code()};
+    }
     tools.sync(position, duration);
     if (Number.isFinite(duration) && duration > 0) clearStartup();
     if (
@@ -4212,6 +4241,8 @@ function embedPlayer(t) {
   function switchTV(id, audio, automatic = false, quality) {
     if (!frame || !tvSources.some((item) => item.id === id)) return;
     if (!automatic) triedTV.clear();
+    savePosition();
+    started=false;canResume=true;
     triedTV.add(id);
     tvPending = id;
     clearStartup();
@@ -4290,6 +4321,8 @@ function embedPlayer(t) {
     show(current, true);
   };
   function show(path, stopped = false, keepAttempts = false) {
+    savePosition();
+    recentPosition=null;started=false;
     closeCast();
     clearStartup();
     resetTV();
@@ -4552,6 +4585,7 @@ function profile() {
   $("#receiveTitle").onclick = receiveScreen;
   const prefs = playerPreferences(modal.querySelector(".body"));
   modal.querySelector(".marketSettings").after(prefs);
+  studio.profileTools(prefs);
   accountPanel();
   $("#region").onchange = (e) => {
     writePref("vantaRegion", e.target.value);
@@ -4692,6 +4726,7 @@ modal.onclose = () => {
     refreshAfterPlay = false;
     refreshWatching();
   }
+  studio.refocus();
 };
 function closeOutside(e) {
   const dialog = e.currentTarget;
@@ -5078,6 +5113,9 @@ function loadProfiles() {
 const profilePrefix = () =>
   viewer.id === "main" ? "" : "person:" + viewer.id + ":";
 function avatar(p) {
+  const photo=p.id&&localStorage.getItem(accountScope()+"photo:"+p.id);
+  if(photo&&/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(photo))
+    return '<img class="face stPhoto" alt="" src="'+photo+'">';
   return `<span aria-hidden="true" class="face face${p.avatar}" style="background:${faces[p.avatar]}"><i></i></span>`;
 }
 function profilePicker() {
@@ -5087,9 +5125,9 @@ function profilePicker() {
   $("#accountBack").onclick = profile;
   $("#addViewer")?.addEventListener("click", () => editViewer());
   for (const b of modal.querySelectorAll("[data-viewer]"))
-    b.onclick = () => selectViewer(profiles[+b.dataset.viewer]);
+    b.onclick = () => studio.unlock(profiles[+b.dataset.viewer],()=>selectViewer(profiles[+b.dataset.viewer]));
   for (const b of modal.querySelectorAll("[data-edit-viewer]"))
-    b.onclick = () => editViewer(+b.dataset.editViewer);
+    b.onclick = () => studio.unlock(profiles[+b.dataset.editViewer],()=>editViewer(+b.dataset.editViewer));
 }
 async function selectViewer(p) {
   const owner = accountScope();
@@ -5109,12 +5147,39 @@ function editViewer(i) {
     };
   openDialog(`<form class="body editViewer"><h2>${original ? "Edit profile" : "New profile"}</h2>
  <label>Profile name<input required maxlength="24" autocomplete="off" name="nickname" value="${esc(p.name)}"></label>
+ <label>Photo on this device<input type="file" accept="image/jpeg,image/png,image/webp" name="photo"></label>
+ <small class="photoNote" role="status">Choose an avatar below to use it instead of a photo.</small>
  <fieldset><legend>Choose an avatar</legend>${faces.map((_, n) => `<label><input type="radio" name="face" value="${n}" aria-label="Avatar ${n + 1}" ${p.avatar === n ? "checked" : ""}>${avatar({ avatar: n })}</label>`).join("")}</fieldset>
  ${!original ? '<label class="child"><input name="child" type="checkbox"> Kids profile</label>' : ""}
  <p>${p.kids || !original ? "Kids profiles browse Family and Kids titles. This is a browsing filter, not a parental lock." : "Each profile has its own list, preferences and history."}</p>
  <div class="buttons"><button class="primary" type="submit">Save profile</button><button class="secondary" type="button" id="cancelViewer">Cancel</button></div></form>`);
   $("#cancelViewer").onclick = profilePicker;
   const form = $(".editViewer");
+  const photoKey=accountScope()+"photo:"+p.id,photo=form.elements.photo;
+  let newPhoto,revision=0;
+  form.querySelector("fieldset").onclick=()=>{
+    revision++;newPhoto=null;photo.value="";
+    form.querySelector(".photoNote").textContent="Using selected avatar";
+    form.querySelector("[type=submit]").disabled=false;
+  };
+  photo.onchange=async()=>{
+    const rev=++revision,file=photo.files[0],submit=form.querySelector("[type=submit]");
+    if(!file)return;
+    submit.disabled=true;
+    const url=URL.createObjectURL(file);
+    try{
+      if(!["image/jpeg","image/png","image/webp"].includes(file.type)||file.size>5000000)throw Error();
+      const img=new Image();img.src=url;await img.decode();
+      if(rev!==revision)return;
+      const canvas=document.createElement("canvas"),size=Math.min(img.naturalWidth,img.naturalHeight);
+      canvas.width=canvas.height=96;
+      canvas.getContext("2d").drawImage(img,(img.naturalWidth-size)/2,(img.naturalHeight-size)/2,size,size,0,0,96,96);
+      newPhoto=canvas.toDataURL("image/jpeg",.82);
+      form.querySelector(".photoNote").textContent="Photo ready to save on this device";
+    }catch{
+      if(rev===revision){newPhoto=undefined;form.querySelector(".photoNote").textContent="Choose a JPG, PNG or WebP under 5 MB."}
+    }finally{URL.revokeObjectURL(url);if(rev===revision)submit.disabled=false}
+  };
   form.onsubmit = (e) => {
     e.preventDefault();
     const name = form.elements.nickname.value.trim();
@@ -5128,6 +5193,8 @@ function editViewer(i) {
       avatar: Number(form.elements.face.value),
       kids: original ? original.kids : form.elements.child.checked,
     };
+    if(newPhoto)localStorage.setItem(photoKey,newPhoto);
+    else if(newPhoto===null)localStorage.removeItem(photoKey);
     if (original) profiles[i] = updated;
     else profiles.push(updated);
     localStorage.setItem(accountScope() + "profiles", JSON.stringify(profiles));
@@ -5280,6 +5347,7 @@ function refreshLibrary() {
 async function switchAccount(session, changed = false) {
   const incoming = session?.user || null;
   if (!changed && incoming?.id === user?.id) return;
+  links.disconnect();
   const gen = generation + 1;
   if (modal.open) {
     stopPlayer();
@@ -5350,6 +5418,8 @@ async function switchAccount(session, changed = false) {
       );
     const list = [];
     for (const [key, value] of Object.entries(rows)) {
+      if (/^studio:(lists|list:[\w-]+|hide|previews|tonight|following|shared|days:[\w:-]+|note:t?\d+)$/.test(key) && typeof value==="string")
+        localWrite(key,value);
       if (key.startsWith("title:") && value) list.push(value);
       if (
         (key === "vantaRegion" && regions.includes(value)) ||
@@ -5377,6 +5447,7 @@ async function switchAccount(session, changed = false) {
     refreshLibrary();
     await loadWatching(gen, rows.weeHistory);
     if (gen !== generation) return;
+    studio.refreshShows();
     refreshWatching();
     statusLine("Cloud sync active");
     if (Object.keys(pending).length) sendChanges({});
@@ -5403,6 +5474,7 @@ function accountPanel() {
   function form(create = false) {
     area.innerHTML = `<form id="auth"><label>Email<input type="email" autocomplete="email" required maxlength="254" name="email"></label><label>Password<input type="password" autocomplete="${create ? "new-password" : "current-password"}" required minlength="${create ? 8 : 1}" name="password" placeholder="${create ? "At least 8 characters" : "Your password"}"></label><p role="status" id="notice"></p><div class="buttons"><button class="primary" type="submit">${create ? "Create account" : "Sign in"}</button><button type="button" id="mode">${create ? "Sign in" : "Create account"}</button></div></form>`;
     $("#mode").onclick = () => form(!create);
+    if(television()&&!viewer.kids)area.insertAdjacentHTML("afterbegin",'<button class="secondary" data-tvlogin>Sign in with your phone</button>');
     $("#auth").onsubmit = async (e) => {
       e.preventDefault();
       const f = e.target,
@@ -5437,6 +5509,7 @@ db?.auth.onAuthStateChange((event, session) => {
     await switchAccount(session);
     if (event === "INITIAL_SESSION") {
       profileReady = true;
+      links.startInvite();
       if (location.hash.startsWith("#title/")) sharedLink();
     }
   }, 0);
@@ -5806,6 +5879,7 @@ if (window.weeProtected) {
   $(".filmhead button").textContent = "Close player";
 } else {
   initViewer();
+  studio.init();
   render(
     location.hash === "#sports"
       ? "Sports"

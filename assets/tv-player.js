@@ -166,8 +166,18 @@
       button.focus({ preventScroll: true });
       setTimeout(() => button.remove(), 15000);
     }
+    let preview;
     return {
       offer,
+      thumbnail(frame,x,bottom){
+        preview?.remove();
+        preview=null;
+        if(!visible||!frame||!Number.isFinite(x)||!Number.isFinite(bottom))return;
+        Object.assign(frame.style,{position:"fixed",pointerEvents:"none",width:"144px",height:"81px",borderRadius:"8px",
+          left:Math.max(0,Math.min(innerWidth-144,x-72))+"px",bottom:Math.max(0,Math.min(innerHeight-81,bottom))+"px"});
+        view.append(frame);
+        preview=frame;
+      },
       pickerFocused: () => !!action && view.activeElement === action,
       useNativeControls(enabled) {
         nativeControls = enabled;
@@ -175,6 +185,7 @@
       },
       display(show) {
         visible = show;
+        if(!visible)preview?.remove();
         if (!visible) action?.remove();
         keepMedia();
       },
@@ -582,6 +593,8 @@
     let lastTime = -Infinity,
       lastMove = -Infinity;
     const custom = () => overlay && !nativeFullscreen;
+    let strip;
+    video.addEventListener("timeupdate",()=>{if(strip&&video.slot)strip.sample(video)});
     function time(force = false) {
       if (!custom() || !chrome || !video.slot || stopped) return;
       const now = performance.now();
@@ -589,6 +602,7 @@
       lastTime = now;
       notify({
         type: "wee:time",
+        ...playerPlus.inspect(video),
         currentTime: video.currentTime,
         duration: video.duration,
         playing: !video.paused && !video.ended,
@@ -779,6 +793,7 @@
       if (!video.slot) return;
       notify({
         type: "wee:state",
+        ...playerPlus.inspect(video),
         controls: true,
         overlay: true,
         mixer: true,
@@ -872,6 +887,18 @@
       if (e.source !== parent || e.origin !== location.origin) return;
       const data = e.data;
       if (data?.type !== "wee:control" && data?.type !== "wee:resume") return;
+      if(data.type==="wee:control"&&data.command==="filmstrip"&&overlay){
+        strip=data.enabled?playerPlus.filmstrip():null;
+        return;
+      }
+      if(data.type==="wee:control"&&data.command==="preview"){
+        projection.thumbnail(custom()&&chrome&&data.visible&&Number.isFinite(data.at)?strip?.at(data.at):null,data.x,data.bottom);
+        return;
+      }
+      if (data.type==="wee:control" && data.command==="effects") {
+        playerPlus.apply(video,data).then(effect=>report({effect}));
+        return;
+      }
       if (data.type === "wee:control" && data.command === "overlay") {
         if (typeof data.enabled !== "boolean" || overlay === data.enabled)
           return;
