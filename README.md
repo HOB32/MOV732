@@ -2,6 +2,16 @@
 
 [Open WeeMovies](https://hob32.github.io/MOV732/) · [Install the web app](https://hob32.github.io/MOV732/#install)
 
+## WeeRemote and WeeMovies Live
+
+Open [WeeRemote](https://weemovies.online/#remote) on a TV or select **Pair phone**. Scan the QR with your phone camera and approve the matching number on the TV. No account or separate installation is required. Pairing expires after five minutes. An approved session lasts up to two hours. Keep the invitation private. The phone can see the current title, playback state and queue until disconnected.
+
+Search and cast lookups run on the phone. The TV receives your selections when you send a title, change playback or add to the queue. Each pair has a temporary queue of up to 12 titles. **Watch on phone** and **Continue on TV** start independent playback at the previous position where the source supports seeking. Volume controls adjust the player where supported. Use the device remote for hardware volume.
+
+[WeeMovies Live](https://weemovies.online/#live) schedules themed channels from the saved film catalogue. Now and Next follow a common clock with local start times. Select Watch live to join the current programme, or Start over to play it from the beginning. Only the chosen programme is loaded. The guide respects profile and language filters. It uses on-demand sources and approximate runtimes, so exact timing and availability can vary.
+
+Quality controls distinguish the picture being decoded from available choices. A single reported height is labelled **Now**. Manual choices appear when the source provides switchable streams or quality controls. An unqualified 2K label is preserved without assuming a specific height. If a higher-labelled alternate file on the same audio track delivers a lower fixed resolution, the player tries to restore the better file.
+
 ## Tonight and personal viewing
 
 Choose **Tonight** on Home, set the time available, who is watching and a mood. Choose a result to play or shuffle the shortlist. Time limits apply to individual TV episodes, whose actual lengths can vary. Recommendations use the active profile, market and language. A family request also filters the genres. Availability depends on the source.

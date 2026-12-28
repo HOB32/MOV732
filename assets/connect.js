@@ -8,10 +8,19 @@ const links=(()=>{
   const base=()=>location.origin==="https://hob32.github.io"||location.origin==="https://weemovies.online"?"https://weemovies.online/":location.origin+location.pathname;
   let active;
   const current=()=>$("#screen")?.playbackUI;
+  function unpair(){
+    const r=active;
+    if(!r?.approved)return disconnect();
+    r.approved=false;
+    clearInterval(r.pulse);
+    Promise.race([r.send({type:"bye",token:r.token}),new Promise(done=>setTimeout(done,1200))])
+      .finally(()=>{if(active===r)disconnect()});
+  }
   function disconnect(){
     if(!active)return;
     const r=active;active=null;
     clearInterval(r.pulse); clearTimeout(r.timeout);
+    r.closed=true;r.cleanup?.();
     r.channel && db.removeChannel(r.channel);
     $("#sessionTag")?.remove();
     r.box?.querySelectorAll(".endSharing").forEach(n=>n.remove());
@@ -21,7 +30,8 @@ const links=(()=>{
     let b=$("#sessionTag");
     if(!b) {b=document.createElement("button");b.id="sessionTag";document.body.append(b)}
     b.textContent=label+" · End";
-    b.onclick=disconnect;
+    b.onclick=unpair;
+    if(active?.controller){b.textContent="Open WeeRemote";b.onclick=()=>remote()}
   }
   async function connect(code,label,box,receive,ready,lifetime=7200000){
     disconnect();
@@ -223,9 +233,30 @@ const links=(()=>{
   }
   function matchLanguageForRoom(t){return !preferredLanguage || t.language===preferredLanguage}
 
-  function remote(){
-    if(active?.controller)return controller(active);
-    const box=panel("Pair a phone", "Open this screen on your TV, then scan the code with your phone camera. Pair only with a device you control.",
+  function remote(asScreen=false){
+    if(viewer.kids)return;
+    if(active?.controller)return companion.controller(active);
+    if(active?.approved){
+      const box=panel("WeeRemote","Your phone is paired with this screen.",'<button class="secondary" id="unpair">Disconnect phone</button>');
+      box.querySelector("#unpair").onclick=()=>{unpair();frontDialog()?.close()};
+      return;
+    }
+    if(!asScreen&&!television()&&(matchMedia("(pointer:coarse)").matches||innerWidth<640)){
+      const instructions=panel("WeeRemote","Open Pair phone on the TV, then scan the QR code using your phone camera. Check the matching number on the TV.",
+        '<form class="stForm"><label>Or paste the private pairing link<input type="url" required placeholder="https://weemovies.online/#join/…" autocomplete="off"></label><button class="primary">Connect to TV</button><p role="status"></p></form><button class="secondary wrDisplay">Use this device as the screen</button>');
+      instructions.querySelector(".wrDisplay").onclick=()=>remote(true);
+      instructions.querySelector("form").onsubmit=e=>{
+        e.preventDefault();
+        const url=instructions.querySelector("input").value.trim();
+        const prefix=base()+"#join/control/";
+        if(!url.startsWith(prefix)||!/^[a-f0-9-]{36}\.[\w-]{43}$/.test(url.slice(prefix.length))){
+          instructions.querySelector("[role=status]").textContent="Use the full link displayed by your TV.";return;
+        }
+        phone(url.slice(prefix.length));
+      };
+      return;
+    }
+    const box=panel("WeeRemote", "Scan this code with your phone camera, then approve the matching number here. Only pair devices you control.",
       '<p role="status">Connecting…</p><div class="buttons"><button class="secondary" id="pairEnd">Cancel</button></div>');
     const code=invite(),url=joinURL("control",code);
     qr(box,url);
@@ -234,40 +265,44 @@ const links=(()=>{
     box.append(more);copy(more,url);
     box.querySelector("#pairEnd").onclick=()=>{disconnect();frontDialog()?.close()};
     connect(code,"Pairing",box,(msg,r)=>{
-      if(msg.type==="hello"&&box.isConnected&&!r.approved&&/^[0-9]{4}$/.test(msg.pin)){
+      if(msg.type==="hello"&&/^[\w-]{43}$/.test(msg.token)&&box.closest("dialog[open]")&&!r.approved&&/^[0-9]{4}$/.test(msg.pin)){
         let b=box.querySelector(".approve");
         if(!b){b=document.createElement("button");b.className="primary approve";box.querySelector(".buttons").prepend(b)}
         b.textContent="Allow phone "+msg.pin;
         b.onclick=()=>{
           r.approved=true;
-          r.send({type:"allow",pin:msg.pin});
+          r.token=msg.token;r.send({type:"allow",pin:msg.pin,token:r.token});
+          companion.attachTV(r);
           clearTimeout(r.timeout);r.timeout=setTimeout(disconnect,7200000);
           tag("Phone paired");frontDialog()?.close();
         };
         b.focus();
       }
-      if(!r.approved||viewer.kids||msg.type!=="remote")return;
+      if(!r.approved||viewer.kids||msg.type!=="remote"||msg.token!==r.token)return;
       if(["play","pause","toggle","back10","forward10"].includes(msg.action))current()?.command?.(msg.action);
       if(msg.action==="send"&&receiveTitle(msg.value,true))receiveTitle(msg.value);
       if(msg.action==="end")disconnect();
+      else companion.receive(r,msg);
     },r=>{box.querySelector("[role=status]").textContent="Waiting for a phone · 5 minutes"},300000);
   }
-  function controller(r){
-    const box=panel("TV remote","Control the paired screen. Choose Share on any title to send it to the TV.",
-      '<div class="buttons"><button class="secondary" data-cmd="back10">−10s</button><button class="primary" data-cmd="toggle">Play / pause</button><button class="secondary" data-cmd="forward10">+10s</button></div><p role="status"></p><button class="secondary" data-cmd="end">Disconnect</button>');
-    box.onclick=e=>{
-      const action=e.target.closest("[data-cmd]")?.dataset.cmd;
-      if(!action)return;
-      r.send({type:"remote",action}).then(ok=>{box.querySelector("[role=status]").textContent=ok?"Sent":"Check connection";if(action==="end"){disconnect();frontDialog()?.close()}});
-    };
-  }
-  function phone(code) {
-    const pin=String(1000+crypto.getRandomValues(new Uint16Array(1))[0]%9000);
-    const area=panel("Connect to your TV","Approve phone "+pin+" on the TV to start.",'<p role="status">Connecting…</p>');
+  function phone(code){
+    const pin=String(1000+crypto.getRandomValues(new Uint16Array(1))[0]%9000),token=secret();
+    const area=panel("WeeRemote","Approve phone "+pin+" on the TV to start.",'<p role="status">Connecting…</p>');
     connect(code,"Phone",area,(packet,r)=>{
-      if(packet.type!=="allow"||packet.pin!==pin||r.controller)return;
-      r.controller=true;tag("TV paired");controller(r);
-    },r=>r.send({type:"hello",pin}));
+      if(packet.token!==token)return;
+      if(packet.type==="bye"){disconnect();return}
+      if(r.controller){
+        if(packet.type==="screen")companion.status(r,packet);
+        return;
+      }
+      if(packet.type!=="allow"||packet.pin!==pin)return;
+      clearInterval(r.pulse);
+      r.controller=true;r.token=token;tag("TV paired");companion.controller(r);
+    },r=>{
+      if(r.controller){r.send({type:"remote",token,action:"refresh"});return}
+      const hello=()=>r.send({type:"hello",pin,token});
+      hello();clearInterval(r.pulse);r.pulse=setInterval(hello,5500);
+    },7200000);
   }
   // Fresh, separate sign-in for the television. The password goes only to
   // Supabase Auth. Never copy the phone's existing session to the TV.
@@ -324,6 +359,12 @@ const links=(()=>{
   }
   function startInvite(){
     const hash=location.hash;
+    if(hash==="#remote"||hash==="#live"){
+      history.replaceState(null,"",location.pathname+location.search);
+      if(hash==="#live")return companion.guide();
+      if(!viewer.kids)remote();
+      return;
+    }
     if(!hash.startsWith("#join/"))return;
     history.replaceState(null,"",location.pathname+location.search);
     if(viewer.kids)return;
@@ -344,15 +385,23 @@ const links=(()=>{
     window.addEventListener("hashchange",startInvite);
     document.addEventListener("click",e=>{
       const send=e.target.closest("[data-tvsend]");
-      if(send&&active?.controller)active.send({type:"remote",action:"send",value:send.dataset.tvsend}).then(ok=>{send.textContent=ok?"Check your TV":"Unable to send"});
+      if(send&&active?.controller)active.send({type:"remote",action:"send",value:send.dataset.tvsend,token:active.token}).then(ok=>{send.textContent=ok?"Check your TV":"Unable to send"});
       if(e.target.closest("[data-tvlogin]"))login();
     });
   }
   function player(screen){
+    if(active?.controller){
+      const r=active;
+      const button=document.createElement("button");button.className="endSharing";
+      button.textContent="Continue on TV";
+      button.onclick=()=>companion.transfer(r,screen,button);
+      screen.querySelector(".settingsBody")?.append(button);
+      return;
+    }
     if(!active || !(active.party||active.approved))return;
     const b=document.createElement("button");b.className="endSharing";
-    b.textContent=active.party?"End party":"Disconnect phone";b.onclick=disconnect;
+    b.textContent=active.party?"End party":"Disconnect phone";b.onclick=unpair;
     screen.querySelector(".settingsBody")?.append(b);
   }
-  return {recommend,shareList,together,remote,init,party,disconnect,startInvite,player};
+  return {recommend,shareList,together,remote,init,party,disconnect,startInvite,player,session:()=>active};
 })();

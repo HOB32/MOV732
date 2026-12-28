@@ -475,6 +475,55 @@ test("A listed 1080p source delivering 720p can switch quality with matching aud
   );
 });
 
+test("Identically labelled encodes stay selectable after one decodes at 720p",async t=>{
+  const {p,video}=await overlayPlayer(t);
+  await video.evaluate(v=>{
+    const first=document.querySelector("#ap-server-options .active");
+    const second=first.cloneNode(true);second.classList.remove("active");first.after(second);
+    Object.defineProperty(v,"videoHeight",{get:()=>second.classList.contains("active")?1080:720});
+    second.onclick=()=>{
+      first.classList.remove("active");second.classList.add("active");
+      v.dispatchEvent(new Event("loadedmetadata"));v.dispatchEvent(new Event("canplay"));
+    };
+    v.dispatchEvent(new Event("resize"));
+  });
+  await p.selectOption(".resolution select","1080");
+  await p.waitForSelector('[data-tv-choice="0"][data-resolution="1080p"]');
+  assert.deepEqual(await video.evaluate(v=>[v.videoHeight,v.currentTime,v.paused]),[1080,30,true]);
+});
+
+test("Late menus expose QHD and 2K alongside a single 720p manifest and retain audio",async t=>{
+  const {p}=await launch(t,"Android TV",{hlsScript:`
+    window.Hls=class {
+      static Events={MEDIA_ATTACHED:"attach",MANIFEST_PARSED:"parsed",LEVEL_SWITCHED:"change",MEDIA_DETACHING:"detach"};
+      listeners={};levels=[{height:720}];manualLevel=-1;
+      on(k,fn){this.listeners[k]=fn}
+    }`});
+  await p.evaluate(()=>embedPlayer({id:"27205",title:"Test movie"}));
+  const video=p.frameLocator("#screen iframe").locator("video[slot=screen]");
+  await video.evaluate(v=>{
+    const engine=new Hls();engine.listeners.attach("",{media:v});engine.listeners.parsed();
+    document.querySelectorAll("#ap-server-options button:not(.active)").forEach(b=>b.remove());
+    Object.defineProperty(v,"videoHeight",{get:()=>+(v.dataset.height||720)});
+    v.dispatchEvent(new Event("resize"));
+    const panel=document.createElement("div");panel.id="ap-quality-options";
+    for(const [name,height] of [["Auto",720],["720p HD",720],["2560 × 1440",1440],["2K",1080]]){
+      const b=document.createElement("button");b.className="ap-menu-option";b.textContent=name;
+      b.onclick=()=>{
+        panel.querySelector(".active")?.classList.remove("active");b.classList.add("active");
+        v.dataset.height=height;v.dispatchEvent(new Event("resize"));
+      };
+      panel.append(b);
+    }
+    document.body.append(panel);
+  });
+  await p.selectOption(".resolution select","1440");
+  await p.waitForSelector(".resolution option[value='2k']",{state:"attached"});
+  assert.equal(await video.evaluate(v=>v.videoHeight),1440);
+  await p.selectOption(".resolution select","2k");
+  assert.equal(await video.evaluate(v=>v.videoHeight),1080);
+});
+
 test("Episode quality offers the permitted auto backup and labels a lone stream without invented options", async (t) => {
   const { p, video } = await overlayPlayer(t, { episode: true, phone: true });
   const quality = p.locator(".resolution select");
@@ -507,7 +556,7 @@ test("Episode quality offers the permitted auto backup and labels a lone stream 
   });
   await p.waitForSelector(".resolution select:disabled");
   assert.deepEqual(await quality.locator("option").allTextContents(), [
-    "720p only",
+    "Now · 720p",
   ]);
 });
 

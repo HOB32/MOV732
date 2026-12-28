@@ -282,6 +282,7 @@ function playerOverlay(screen) {
       return;
     duration = data.duration;
     position = Math.min(duration, Math.max(0, data.currentTime));
+    if(screen.transfer)companion.ready(screen,screen.playbackUI.state());
     timeline.hidden = false;
     seek.max = String(Math.floor(duration));
     if (!dragging) {
@@ -779,6 +780,7 @@ function playerOverlay(screen) {
   observer.observe(screen, { childList: true });
   function dispose() {
     disposed = true;
+    clearTimeout(screen.channelTimer);
     plus.destroy();
     if (dockBar) {
       closeTVDetails();

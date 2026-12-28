@@ -39,6 +39,8 @@ async function run(t){
     if(route.request().method()==="OPTIONS")return route.fulfill({headers,body:""});
     if(u.pathname.endsWith("/tonight"))return route.fulfill({headers,json:{items:[...titles,{...titles[0],language:"de",id:"99102",rating:100},{...titles[0],genres:["Horror"],id:"99103",rating:100}]}});
     if(u.pathname.endsWith("/find"))return route.fulfill({headers,json:{label:"Studio",items:titles}});
+    if(u.pathname.includes("/cast/"))return route.fulfill({headers,json:[{id:15,name:"Test Performer",role:"Captain"}]});
+    if(u.pathname.includes("/show/"))return route.fulfill({headers,json:[{number:1,count:2,name:"First"},{number:2,count:2,name:"Second"}]});
     if(u.pathname.endsWith("/browse")&&u.searchParams.get("sort")==="upcoming")return route.fulfill({headers,json:{items:[{...titles[0],date:"2099-09-09"}]}});
     return route.abort();
   });
@@ -159,13 +161,87 @@ test("TV pairing requires approval, then remote transport can be disconnected",a
   assert.equal(await phone.locator("[data-cmd]").count(),0);
   await tv.click(".approve");
   await tv.evaluate(()=>{
-    const v=document.createElement("div");v.id="screen";document.body.append(v);
-    v.playbackUI={command(action){v.dataset.last=action}};
+    openDialog('<div id="screen"><input type="range" value="30" class="soundLevel"><select data-tv-choice="audio"><option>English</option><option>Tamil</option></select></div>');
+    const v=document.getElementById("screen");
+    v.playbackUI={state:()=>({id:catalog[0].id,playing:true,ready:true,episode:"",position:38,duration:100}),command(action){v.dataset.last=action}};
+    links.session().push(true);
   });
   await phone.click("[data-cmd=toggle]");
   await tv.waitForSelector('[data-last="toggle"]',{state:"attached"});
+  await phone.locator(".wrVolume input").evaluate(el=>{el.value=56;el.dispatchEvent(new Event("change",{bubbles:true}))});
+  await tv.waitForFunction(()=>document.querySelector(".soundLevel").value==="56");
+  await phone.selectOption("[data-choose=audio]","Tamil");
+  await tv.waitForFunction(()=>document.querySelector("select[data-tv-choice]").value==="Tamil");
+  await phone.click("[data-tab='3']");
+  await phone.waitForSelector(".wrPeople:has-text('Test Performer')");
+  await phone.click("[data-tab='1']");
+  await phone.waitForSelector("[data-pick='1']");
+  await phone.click("[data-pick='1']");
+  await phone.click("[data-cmd=enqueue]");
+  await phone.waitForSelector(".wrQueued");
+  assert.equal(await tv.evaluate(()=>links.session().queue.length),1);
+  await phone.click("[data-cmd=remove]");
+  await tv.waitForFunction(()=>links.session().queue.length===0);
+  assert.equal(await tv.locator("#screen").count(),1);
   await phone.click("[data-cmd=end]");
   await tv.waitForSelector("#sessionTag",{state:"detached"});
+});
+
+test("Live shows a clock-based Now and Next guide and tunes one channel at a time",async t=>{
+  const open=await run(t),p=await open(true);
+  await p.click('.stStrip [data-st="channels"]');
+  await p.waitForSelector(".wlHero [data-tune=now]:focus");
+  assert.ok(await p.locator(".wlGuide button").count()>=6);
+  assert.equal(await p.locator("video,iframe").count(),0);
+  const r=await p.evaluate(()=>{
+    const a=companion.lineup()[0],b=companion.lineup(a.end+1000)[0];
+    return [a.next.id,b.t.id,b.offset];
+  });
+  assert.deepEqual(r,[r[0],r[0],1]);
+  await p.keyboard.press("Enter");
+  await p.waitForSelector(".wlOn");
+  assert.equal(await p.locator("#screen iframe,#screen video").count(),1);
+  assert.ok(await p.evaluate(()=>document.querySelector("#screen").transfer.at>=0));
+});
+
+test("WeeRemote hands off position in both directions and advances the queue",async t=>{
+  const open=await run(t),tv=await open(true),phone=await open();
+  await tv.click('.stStrip [data-st="remote"]');
+  await tv.waitForSelector(".stQR");
+  const link=await tv.inputValue(".stInline input");
+  await phone.evaluate(h=>location.hash=h,new URL(link).hash);
+  await tv.click(".approve");
+  for(const page of [tv,phone])await page.evaluate(()=>{
+    // Exercise real overlays, checkpoints and session transport with a local clock.
+    startEmbed=t=>{
+      openDialog('<article class="cinema"><div class="filmhead"><h2>Programme</h2></div><div id="screen"></div><div class="playerDeck"><div class="playerFooter"><div class="transport"></div></div></div></article>');
+      const screen=document.getElementById("screen"),v=document.createElement("video");
+      let playing=false;
+      Object.defineProperties(v,{currentTime:{value:0,writable:true},duration:{value:4200},paused:{get:()=>!playing}});
+      v.play=()=>{playing=true;v.dispatchEvent(new Event("play"));return Promise.resolve()};
+      v.pause=()=>{playing=false;v.dispatchEvent(new Event("pause"))};
+      screen.playbackUI.replace(v);mountPlayback(t,v,{}).start("");
+      setTimeout(()=>v.play(),100);
+    };
+  });
+  await tv.evaluate(()=>startEmbed(catalog[0]));
+  await tv.waitForFunction(()=>companion.current()?.playing);
+  await tv.evaluate(()=>{document.querySelector("#screen").playbackUI.command("seek",92);links.session().push(true)});
+  await phone.waitForFunction(()=>links.session()?.info?.now?.at===92);
+  await phone.click("[data-cmd=take]");
+  await phone.waitForFunction(()=>companion.current()?.at===92);
+  await tv.waitForFunction(()=>companion.current()?.playing===false);
+  await phone.evaluate(()=>document.querySelector("#screen").playbackUI.command("seek",155));
+  await phone.click(".playbackSettings summary");
+  await phone.click(".endSharing");
+  await tv.waitForFunction(()=>companion.current()?.at===155);
+  await phone.waitForFunction(()=>companion.current()?.playing===false);
+  await tv.evaluate(()=>{
+    const room=links.session();room.queue.push({...catalog[1],episode:""});
+    companion.ended(document.querySelector("#screen"));
+  });
+  await tv.waitForFunction(()=>companion.current()?.id===catalog[1].id&&companion.current()?.playing);
+  assert.equal(await tv.evaluate(()=>links.session().queue.length),0);
 });
 
 test("Playback health can be read by a guest without enabling reporting",async t=>{

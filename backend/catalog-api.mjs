@@ -718,6 +718,13 @@ export async function api(url, key, token) {
     /^segments\/([1-9]\d{0,9})\/([1-9]\d{0,4})\/([1-9]\d{0,4})$/,
   );
   if (timing) return skipTimes(get, ...timing.slice(1));
+  const cast = method.match(/^cast\/(movie|tv)\/([1-9]\d{0,9})$/);
+  if(cast){
+    const data=await get(cast[1]+"/"+cast[2]+"/credits");
+    return (data.cast||[]).filter(p=>actor(p)).slice(0,16).map(p=>({
+      ...actor(p),role:String(p.character||"").slice(0,100)
+    }));
+  }
   const show = method.match(/^show\/(\d{1,10})(?:\/(\d{1,5}))?$/);
   const match = method.match(/^(video|providers)\/(movie|tv)\/(\d{1,10})$/);
   if (!show && !match) return null;

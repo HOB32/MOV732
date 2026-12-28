@@ -5,6 +5,8 @@ function mediaBar(
   { live = false, qualitySources, switchQuality } = {},
 ) {
   const validHeight = (n) => Number.isInteger(n) && n >= 100 && n <= 8640;
+  const validLevel = n=>validHeight(n)||n==="2k";
+  const rank = n=>n==="2k"?1439:n;
   let saved;
   try {
     saved = JSON.parse(readPref("videoControls"));
@@ -142,15 +144,15 @@ function mediaBar(
       control.dispatchEvent(new Event("change", { bubbles: true }));
     };
   }
-  const label = (n) => (n === 2160 ? "2160p · 4K" : n + "p");
+  const label = (n) => n==="2k"?"2K":(n === 2160 ? "2160p · 4K" : n + "p");
   const transfers = new Map();
   let pendingQuality;
   function showQuality(raw, adaptive, active, height, mixed = false) {
     const levels = [
       ...new Set(
-        Array.isArray(raw) ? raw.slice(0, 32).filter(validHeight) : [],
+        Array.isArray(raw) ? raw.slice(0, 32).filter(validLevel) : [],
       ),
-    ].sort((a, b) => b - a);
+    ].sort((a, b) => rank(b) - rank(a));
     const current = validHeight(height) ? height : 0;
     const selectedServer = footer?.parentElement.querySelector(
       'button[data-tv-choice][aria-pressed="true"]',
@@ -159,8 +161,8 @@ function mediaBar(
     const available = fixed ? current || levels[0] : levels[0];
     if (selectedServer && available) {
       const badge = current || available;
-      selectedServer.dataset.resolution = badge === 2160 ? "4K" : badge + "p";
-      selectedServer.title = (current ? "Playing at " : "Up to ") + badge + "p";
+      selectedServer.dataset.resolution = badge === 2160 ? "4K" : label(badge);
+      selectedServer.title = (current ? "Playing at " : "Listed as ") + label(badge);
     }
     const sources = peer?.expected === "null" ? qualitySources?.() || [] : [];
     const key = JSON.stringify([
@@ -202,7 +204,7 @@ function mediaBar(
     for (const source of sources) {
       const group = document.createElement("optgroup");
       group.label = source.name + " · " + source.audio;
-      const options = [...new Set(source.levels)].sort((a, b) => b - a);
+      const options = [...new Set(source.levels)].sort((a, b) => rank(b)-rank(a));
       if (source.auto && (fixed || !options.length)) options.unshift("auto");
       for (const level of options) {
         if (fixed ? level === available : levels.includes(level)) continue;
@@ -216,9 +218,9 @@ function mediaBar(
     }
     quality.dataset.current = quality.value;
     quality.disabled = fixed && !transfers.size;
-    if (quality.disabled && available) quality.options[0].text += " only";
+    if (quality.disabled && current) quality.options[0].text = "Now · "+label(current);
     quality.title = quality.disabled
-      ? "No other resolutions available for this stream"
+      ? (current ? "Playing at "+label(current)+". " : "")+"This source has not offered manual quality controls."
       : (current ? "Playing at " + current + "p. " : "") +
         (transfers.size
           ? "Choose quality or switch to a listed server"
@@ -261,12 +263,13 @@ function mediaBar(
     if (
       selected !== "auto" &&
       selected !== "best" &&
+      selected !== "2k" &&
       !validHeight(Number(selected))
     )
       return;
     const level = Number(selected) || selected;
     quality.dataset.current = selected;
-    if (peer?.expected === "null" && validHeight(level)) {
+    if (peer?.expected === "null" && validLevel(level)) {
       const id = footer?.parentElement.querySelector(
         'button[data-tv-choice][aria-pressed="true"]',
       )?.dataset.tvChoice;
@@ -281,6 +284,16 @@ function mediaBar(
     else send("quality", { quality: settings.quality });
   };
   function update(data) {
+    if(validHeight(data.restoredQuality)){
+      pendingQuality=undefined;
+      const notice=document.createElement("div");
+      notice.className="qualityNotice";
+      notice.setAttribute("role","status");
+      notice.textContent="That source delivered a lower resolution. Returning to "+label(data.restoredQuality)+".";
+      screen.querySelector(".qualityNotice")?.remove();
+      screen.append(notice);
+      setTimeout(()=>notice.remove(),5500);
+    }
     if (typeof data.locked === "boolean") locked = data.locked;
     if (
       Number.isInteger(data.volume) &&
@@ -315,7 +328,7 @@ function mediaBar(
       showQuality(
         data.levels,
         data.auto === true,
-        validHeight(data.selected) ? data.selected : 0,
+        validLevel(data.selected) ? data.selected : 0,
         data.height,
         data.mixed === true,
       );

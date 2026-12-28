@@ -1,0 +1,86 @@
+/* In-domain phone remote and the scheduled film guide */
+.stStrip [data-st="channels"] svg{color:#ff4757}
+dialog:has(>.weeRemote){width:min(94vw,520px);background:#101115}
+.body.weeRemote{padding:26px clamp(17px,3vw,28px);margin:0}
+.weeRemote h2{font-size:28px}
+.weeRemote button{min-height:44px;touch-action:manipulation}
+.wrStatus,.wrTabs,.wrTransport,.wrVolume,.wrCard,.wrScrub div,.wrMore,.wrQueued>div:last-child,.wlActions,.wlActions button{display:flex;align-items:center;gap:10px}
+.wrStatus{font-size:13px;color:#cbced6;gap:7px}
+.wrStatus i{width:7px;height:7px;background:#66d7a2;border-radius:50%}
+.wrTabs{margin:20px 0 18px;border-bottom:1px solid #ffffff1f;gap:0}
+.wrTabs button{flex:1;padding:0 4px 10px;font-size:14px;font-weight:750;color:#aaaab6;border-bottom:3px solid transparent}
+.wrTabs button[aria-pressed=true]{color:white;border-bottom-color:#ff364b}
+.wrMain{min-height:190px}
+.wrIdle{text-align:center;padding:30px 5px}
+.wrIdle svg{width:50px;height:50px;color:#a8b1bf}
+.wrMain p{color:#c5c7cf;line-height:1.65}
+.wrCard{gap:15px;text-align:left;min-width:0;margin-bottom:16px}
+.wrCard img{width:62px;aspect-ratio:2/3;object-fit:cover;border-radius:7px;flex:none;background:#24252b}
+.wrCard h3,.wrIdle h3{font-size:22px;line-height:1.2;letter-spacing:-.035em;margin:6px 0}
+.wrCard small{font-size:13px;color:#bdc2ce}
+.wrMain input[type=range]{margin:0;min-width:0;width:100%;height:32px;accent-color:#fa243a;cursor:pointer;padding:0;border:0;background:transparent}
+.wrScrub div{justify-content:space-between;font-size:12px;font-variant-numeric:tabular-nums;color:#bfc0c8}
+.wrMain button:not([data-pick]){padding:10px 15px;background:#282a31;font-weight:700;border-radius:10px;font-size:14px}
+.wrMain button.wrPrimary{background:#fff;color:#101115}
+.wrTransport{justify-content:center;gap:20px;margin:17px 0 24px}
+.wrTransport button[data-cmd]{display:grid;place-items:center;width:60px;height:60px;border-radius:50%;padding:0}
+.wrTransport button.wrPrimary{height:78px;width:78px}
+.wrVolume{margin:10px 0 18px;border-top:1px solid #ffffff17;padding-top:14px}
+.wrVolume small{min-width:42px;text-align:right}
+.wrOptions,.wrEpisodes{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,130px),1fr));gap:12px;margin:14px 0}
+.wrOptions label,.wrEpisodes label,.wrEpisodes>div{min-width:0}
+.wrMore,.wrQueued>div:last-child{flex-wrap:wrap}
+.wrMore button{flex:1;white-space:nowrap}
+.wrLeave{width:100%;color:#bbbcc9;font-size:13px}
+.wrQueued,.wrResults button{padding:11px 0;border-bottom:1px solid #ffffff18;width:100%}
+.wrResults button[data-pick]{display:block;text-align:left}
+.wrMain button[data-cmd="live"]{width:100%;margin:12px 0 3px;background:#262731}
+.wrResults button:hover{background:#ffffff0c}
+.wrResults .wrCard{margin:0}
+.wrResults img,.wrQueued img{width:46px}
+.wrResults h3,.wrQueued h3{font-size:16px}
+.wrPeople{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:17px 10px}
+.wrPeople img{width:100%;object-fit:cover;aspect-ratio:4/5;border-radius:8px;background:#272930}
+.wrPeople b,.wrPeople small{display:block;font-size:13px}
+.wrPeople small{color:#aaa}
+.weeRemote [role=status]:empty{display:none}
+.studio.weeRemote input[type=search]{font-size:16px}
+dialog:has(>.weeLive){width:min(95vw,1060px);background:#101115}
+.body.weeLive{padding:0 0 18px}
+.weeLive h2{padding:20px 4%;margin:0;font-size:clamp(22px,2.4vw,30px);letter-spacing:-.045em}
+.wlHero{position:relative;isolation:isolate;padding:24px 4%;background:#14151b;overflow:hidden}
+.wlHero>img,.wlHero:before{position:absolute;inset:0;width:100%;height:100%;z-index:-2;object-fit:cover;object-position:65% 32%}
+.wlHero:before{content:"";background:linear-gradient(90deg,#101115 1%,#101115e8 30%,#10111533 87%),linear-gradient(0deg,#101115ad,transparent);z-index:-1}
+.wlHero h3{font-size:clamp(25px,3.1vw,39px);line-height:1.1;margin:12px 0 8px;max-width:61%;letter-spacing:-.045em}
+.wlHero span,.wlHero small{font-size:14px;color:#e3e4ea;font-weight:700}
+.wlHero b,.wlOn{background:#cd0f26;font-size:12px;color:white;padding:4px 9px;border-radius:5px;margin-right:8px;letter-spacing:.035em}
+.wlActions{margin-top:20px;flex-wrap:wrap}
+.wlActions button{padding:10px 18px;background:#37373fe6;border-radius:8px;font-size:14px;line-height:1.3;min-height:42px;font-weight:750}
+.wlActions button:first-child{background:white;color:#101115}
+.wlGuide{padding:8px 3% 14px}
+.wlGuide>button,.wlGuide>div{display:grid;grid-template-columns:24fr 42fr 34fr;align-items:center;text-align:left;width:100%;padding:12px 1.5%;gap:14px;min-width:0}
+.wlGuide>button{border-top:1px solid #ffffff14;font-weight:650;line-height:1.4;font-size:15px;border-radius:6px}
+.wlGuide>div{text-transform:uppercase;letter-spacing:.12em;font-size:11px;font-weight:800;color:#aaaebc}
+.wlGuide i,.wlGuide small{background:none;width:auto;height:auto;border-radius:0;color:#a8aabb;font-size:12px;font-style:normal;margin-right:6px;font-weight:600}
+.qualityNotice{position:absolute;pointer-events:none;z-index:6;background:#111218ef;color:white;bottom:25%;left:50%;transform:translateX(-50%);border-radius:8px;padding:10px 14px;font-size:14px;text-align:center;width:max-content;max-width:90%}
+.wlGuide button[aria-pressed=true]{background:#23252f;box-shadow:inset 3px 0 #f13247}
+.wlGuide button:hover{background:#1e1f26}
+.wlGuide button span:last-child{color:#c6c7d1}
+.wlGuide progress{display:block;border:0;margin-top:8px;height:3px;width:94%;accent-color:#ff374f;background:#ffffff24}
+.wlGuide progress::-webkit-progress-bar{background:#ffffff1f}
+.wlGuide progress::-webkit-progress-value{background:#ff374f}
+.wlGuide button:focus-visible :is(span,i,small,b){color:inherit}
+.wlCaption{display:block;padding:2px 4%;font-size:12px!important}
+.wlActions button:focus-visible,.wrMain button:focus-visible{outline:3px solid white;outline-offset:4px}
+@media(max-width:620px){
+  .wlHero{padding:22px 5%}
+  .wlHero h3{max-width:89%}
+  .wlGuide>button,.wlGuide>div{gap:9px;grid-template-columns:25fr 39fr 36fr}
+  .wlGuide button{font-size:13px}
+  .wlGuide small,.wlGuide i{display:block;font-size:11px}
+  .wlHero .wlActions button{padding-inline:12px}
+  .stStrip [data-st="channels"]{padding-inline:10px}
+}
+@media(prefers-reduced-motion:no-preference){
+  html:not(.lite) .wlHero img,html:not(.lite) .wrMain>.wrCard{animation:spotlight .18s ease-out}
+}
