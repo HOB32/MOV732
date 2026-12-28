@@ -643,10 +643,12 @@ function sportsPlayer(x) {
   const name = (i) => "Server " + (i + 1);
   openDialog(`<article class="cinema embed livePlayer">
     <div class="filmhead"><button data-close>${icon("left", 16)} Sports</button><h2>${esc(x.title)}</h2></div><div id="screen"></div>
+    <div class="playerDeck"><div class="playerFooter"><div class="transport"></div></div>
+    <div class="serverLine">
     <p id="streamNote" role="status"></p>
     <div class="serverBar" role="group" aria-label="Live servers"></div>
     <button id="moreServers" hidden></button>
-    <div class="liveActions"></div></article>`);
+    <div class="liveActions"></div></div></div></article>`);
   const bar = modal.querySelector(".serverBar"),
     note = $("#streamNote"),
     actions = modal.querySelector(".liveActions"),
@@ -690,7 +692,8 @@ function sportsPlayer(x) {
     mixer.reset();
     cleanup();
     cleanup = () => {};
-    screen.replaceChildren();
+    screen.playbackUI.reset();
+    screen.playbackUI.replace();
   }
   disposePlayer = () => { stop(); mixer.dispose(); };
   function next() {
@@ -789,7 +792,9 @@ function sportsPlayer(x) {
         return;
       }
       stop();
-      screen.innerHTML = "<p>Stream unavailable</p>";
+      const message = document.createElement("p");
+      message.textContent = "Stream unavailable";
+      screen.playbackUI.replace(message);
       note.textContent =
         name(i) +
         " failed. Retry" +
@@ -797,6 +802,7 @@ function sportsPlayer(x) {
     }
     if (source.kind === "direct") {
       detach = directStream(screen, source.url, playing, failed, current, false, mixer);
+      screen.playbackUI.reset(screen.querySelector("video"));
     } else {
       const frame = document.createElement("iframe");
       frame.title = x.title + " · " + name(i);
@@ -821,6 +827,7 @@ function sportsPlayer(x) {
           ) {
             if (peer !== frame.contentWindow) continue;
             mixer.bindPeer(e);
+            screen.playbackUI.attach(e);
             if (e.data.failed === true) failed();
             else if (e.data.playing === true) playing();
             return;
@@ -834,9 +841,8 @@ function sportsPlayer(x) {
         frame.remove();
       };
       frame.src = source.url;
-      screen.append(frame);
+      screen.playbackUI.replace(frame);
     }
-    floatingTools(screen);
     installCast(null);
   }
   switchTo(0);

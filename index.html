@@ -12,9 +12,44 @@
     <meta name="apple-mobile-web-app-title" content="WeeMovies" />
     <link rel="apple-touch-icon" href="assets/icon-180.png" />
     <link rel="manifest" href="manifest.webmanifest" />
-    <title>WeeMovies | Movies & TV Shows</title>
+    <title>WeeMovies | Watch Movies and TV Shows Online</title>
+    <meta name="description" content="Find movies and TV shows by actor, genre or year. Compare storylines, save your favourites and pick up where you left off on your phone, computer or TV." />
+    <link rel="canonical" href="https://weemovies.online/" />
+    <meta name="robots" content="index,follow,max-image-preview:large" />
+    <meta property="og:site_name" content="WeeMovies" />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://weemovies.online/" />
+    <meta property="og:title" content="WeeMovies | Watch Movies and TV Shows Online" />
+    <meta property="og:description" content="Explore film and series guides, find titles by actor, and save your picks for later." />
+    <meta property="og:image" content="https://weemovies.online/assets/icon-512.png" />
+    <meta property="og:image:alt" content="WeeMovies" />
+    <meta name="twitter:card" content="summary" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "Organization",
+            "@id": "https://weemovies.online/#organization",
+            "name": "WeeMovies",
+            "url": "https://weemovies.online/",
+            "logo": "https://weemovies.online/assets/icon-512.png"
+          },
+          {
+            "@type": "WebSite",
+            "@id": "https://weemovies.online/#website",
+            "url": "https://weemovies.online/",
+            "name": "WeeMovies",
+            "inLanguage": "en",
+            "description": "Discover movies and TV shows by actor, genre and release year, read viewing guides and save titles to your list.",
+            "publisher": {"@id": "https://weemovies.online/#organization"}
+          }
+        ]
+      }
+    </script>
     <link rel="stylesheet" href="style.css" />
     <link rel="icon" href="assets/wee.svg" />
+    <link rel="icon" href="assets/icon-192.png" sizes="192x192" type="image/png" />
   </head>
   <body>
     <header>
@@ -56,19 +91,35 @@
       </div>
     </header>
     <main>
-      <div id="hero"></div>
+      <div id="hero">
+        <section class="startGuide">
+          <h1>Watch movies and TV shows on WeeMovies</h1>
+          <p>Find a film for tonight or your next series. Search by actor, release year or genre, then save a title to My List or choose an episode. Availability depends on your region and the playback source.</p>
+          <h2>Choosing a movie</h2>
+          <p>Check the running time and compare the storylines in our <a href="movies/">movie guides</a>. Try <a href="movies/whiplash/">Whiplash</a> for a tense music drama, or <a href="movies/interstellar/">Interstellar</a> for a longer science fiction adventure.</p>
+          <h2>Starting a TV series</h2>
+          <p>Browse the <a href="tv-shows/">TV show guides</a> to compare series such as <a href="tv-shows/severance/">Severance</a> and <a href="tv-shows/the-bear/">The Bear</a>. Open a show to choose a season and episode.</p>
+          <p>The interactive catalogue and player need JavaScript. You can read these guides and the <a href="help/">player help</a> without it.</p>
+        </section>
+      </div>
       <div id="browse"></div>
     </main>
     <footer>
       <button data-page="Home">
         <img src="assets/wee.svg" alt="" width="22" />WeeMovies
       </button>
+      <div class="guideLinks">
+        <a href="movies/">Movie guides</a>
+        <a href="tv-shows/">TV show guides</a>
+        <a href="help/">Player help</a>
+      </div>
       <button data-top>Back to top ↑</button>
     </footer>
     <dialog aria-label="Title and viewing options"></dialog>
     <script src="assets/supabase.js"></script>
     <script src="catalog.js"></script>
     <script src="assets/player-controls.js"></script>
+    <script src="assets/player-overlay.js"></script>
     <script src="app.js"></script>
   </body>
 </html>
