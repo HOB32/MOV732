@@ -2551,7 +2551,10 @@ function markerData(t, code) {
 function mountPlayback(t, video, actions) {
   const cinema = $(".cinema"),
     screen = $("#screen");
-  const mixer = mediaBar(screen);
+  const mixer = mediaBar(screen, {
+    qualitySources: actions.qualitySources,
+    switchQuality: actions.switchQuality,
+  });
   if (video) mixer.bindVideo(video);
   cinema.querySelector(".playbackSettings")?.remove();
   cinema.querySelector(".playTools")?.remove();
@@ -3857,6 +3860,23 @@ function embedPlayer(t) {
 
   const tools = mountPlayback(t, null, {
     upcoming,
+    qualitySources: () => filteredTV ? tvSources.flatMap((item, index) => {
+      if (item.id === tvActive || !item.audio.includes(item.track) ||
+          !Array.isArray(item.levels) || item.levels.length > 32 ||
+          !item.levels.every(n => Number.isInteger(n) && n >= 100 && n <= 8640)) return [];
+      return [{
+        id: item.id, name: index ? "Backup " + index : "Server 1",
+        audio: item.track, levels: item.levels, auto: item.auto === true,
+      }];
+    }) : [],
+    switchQuality(id, audio, quality) {
+      if (!filteredTV || !frame || tvPending !== undefined || id === tvActive) return false;
+      const item = tvSources.find(source => source.id === id);
+      if (!item || item.track !== audio || !item.audio.includes(audio) ||
+          !(quality === "auto" ? item.auto === true : item.levels?.includes(quality))) return false;
+      switchTV(id, audio, false, quality);
+      return true;
+    },
     finished: () => ended,
     manual: () => manual,
     prefer,
@@ -4150,7 +4170,7 @@ function embedPlayer(t) {
     $("#shieldState").parentElement.title = $("#shieldState").textContent = shieldLabel();
   }
   resetTV();
-  function switchTV(id, audio, automatic = false) {
+  function switchTV(id, audio, automatic = false, quality) {
     if (!frame || !tvSources.some((item) => item.id === id)) return;
     if (!automatic) triedTV.clear();
     triedTV.add(id);
@@ -4162,7 +4182,7 @@ function embedPlayer(t) {
     loadTimer = setTimeout(() => {
       if (frame === loading) failed(true);
     }, 18000);
-    loading.contentWindow.postMessage({ type: "wee:tv-select", id, audio }, "*");
+    loading.contentWindow.postMessage({ type: "wee:tv-select", id, audio, quality }, "*");
   }
   function showTVSources({ list, active, audio }) {
     // Only numeric choices and known audio labels cross the sandbox boundary.

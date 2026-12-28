@@ -60,7 +60,7 @@ const moduleCode = `
   ready();
   document.body.dataset.ready = "yes";`;
 
-async function launch(t, ua, { hasTouch = false } = {}) {
+async function launch(t, ua, { hasTouch = false, hlsScript = "" } = {}) {
   const base = "https://hob32.github.io/MOV732/";
   const boot = (channel) => chromium.launch({ channel, chromiumSandbox: true });
   const browser =
@@ -127,7 +127,12 @@ async function launch(t, ua, { hasTouch = false } = {}) {
       return r.fulfill({
         headers,
         contentType: "application/javascript",
-        body: u.pathname === "/js/main.js" ? moduleCode : "",
+        body:
+          u.pathname === "/js/main.js"
+            ? moduleCode
+            : u.hostname === "cdn.jsdelivr.net"
+              ? hlsScript
+              : "",
       });
     }
     return r.abort();
@@ -246,7 +251,10 @@ test("The toolbar controls the active stream and keeps the selected quality, sou
   const backup = p.locator('button[data-tv-choice="1"]');
   const source = p.frameLocator("#screen iframe").locator(".active");
   await quality.waitFor();
-  assert.equal(await quality.isDisabled(), true);
+  await quality
+    .locator('option[value="source-1-2160"]')
+    .waitFor({ state: "attached" });
+  assert.equal(await quality.isDisabled(), false);
   await backup.click();
   await p.waitForSelector('.resolution option[value="2160"]', {
     state: "attached",
@@ -367,6 +375,201 @@ async function overlayPlayer(
   }
   return { p, video, visible, idle, start };
 }
+
+test("A listed 1080p source delivering 720p can switch quality and audio together without leaving fullscreen", async (t) => {
+  const { p, video } = await overlayPlayer(t);
+  await p.click(".screenFullscreen");
+  await video.evaluate((v) => {
+    Object.defineProperty(v, "videoHeight", {
+      get: () =>
+        document.querySelector(".active").textContent.includes("Crown")
+          ? 720
+          : 1080,
+    });
+    // The next file starts at zero and attempts autoplay even when paused.
+    document
+      .querySelector("#ap-server-options")
+      .addEventListener("click", () => {
+        // The provider can rebuild its entire list on a switch.
+        for (const old of document.querySelectorAll(
+          "#ap-server-options button",
+        )) {
+          const copy = old.cloneNode(true);
+          old.replaceWith(copy);
+          copy.onclick = () => {
+            document.querySelector(".active").classList.remove("active");
+            copy.classList.add("active");
+            setTimeout(() => {
+              v.dispatchEvent(new Event("loadedmetadata"));
+              v.dispatchEvent(new Event("canplay"));
+            }, 10);
+          };
+        }
+        v.currentTime = 0;
+        v.addEventListener("canplay", () => v.play(), { once: true });
+      });
+    v.dispatchEvent(new Event("resize"));
+  });
+  const quality = p.locator("#screen .resolution select");
+  await p.waitForSelector('[data-tv-choice="0"][data-resolution="720p"]');
+  assert.equal(await quality.locator("option:checked").textContent(), "720p");
+  assert.equal(
+    await quality.locator("optgroup").first().getAttribute("label"),
+    "Backup 1 · Original",
+  );
+  assert.equal(
+    await quality.locator('option[value="source-1-1080"]').textContent(),
+    "1080p",
+  );
+  await quality.selectOption("source-1-1080");
+  await p.waitForSelector('[data-tv-choice="1"][aria-pressed="true"]');
+  await p.waitForFunction(
+    () => document.querySelector(".resolution select").value === "1080",
+  );
+  assert.match(
+    await p.frameLocator("#screen iframe").locator(".active").textContent(),
+    /Original Audio 1080/,
+  );
+  assert.deepEqual(
+    await video.evaluate((v) => [v.currentTime, v.paused, v.videoHeight]),
+    [30, true, 1080],
+  );
+  assert.equal(
+    await p.evaluate(
+      () =>
+        document.fullscreenElement?.id === "screen" ||
+        document.querySelector("#screen").classList.contains("screenExpanded"),
+    ),
+    true,
+  );
+  assert.equal(
+    await p.getAttribute('[data-tv-choice="0"]', "data-resolution"),
+    "720p",
+  );
+  await quality.selectOption("source-0-720");
+  await p.waitForSelector('[data-tv-choice="0"][aria-pressed="true"]');
+  await p.waitForFunction(
+    () => document.querySelector(".resolution select").value === "source",
+  );
+  assert.deepEqual(
+    await video.evaluate((v) => [v.currentTime, v.paused, v.videoHeight]),
+    [30, true, 720],
+  );
+});
+
+test("Episode quality offers the permitted auto backup and labels a lone stream without invented options", async (t) => {
+  const { p, video } = await overlayPlayer(t, { episode: true, phone: true });
+  const quality = p.locator(".resolution select");
+  await video.evaluate((v) => {
+    Object.defineProperty(v, "videoHeight", { value: 720 });
+    v.dispatchEvent(new Event("resize"));
+  });
+  await quality
+    .locator('option[value="source-2-auto"]')
+    .waitFor({ state: "attached" });
+  await p.waitForSelector('[data-tv-choice="0"][data-resolution="720p"]', {
+    state: "attached",
+  });
+  assert.deepEqual(await quality.locator("option").allTextContents(), [
+    "720p",
+    "Try Auto",
+  ]);
+  assert.equal(
+    await quality.locator("optgroup").getAttribute("label"),
+    "Backup 1 · Original",
+  );
+  await quality.selectOption("source-2-auto");
+  await p.waitForSelector('[data-tv-choice="2"][aria-pressed="true"]', {
+    state: "attached",
+  });
+  await video.evaluate(() => {
+    document
+      .querySelectorAll("#ap-server-options button:not(.active)")
+      .forEach((el) => el.remove());
+  });
+  await p.waitForSelector(".resolution select:disabled");
+  assert.deepEqual(await quality.locator("option").allTextContents(), [
+    "720p only",
+  ]);
+});
+
+test("Unknown manifest heights fall back to enabled HD choices, and Auto can coexist with a separate file", async (t) => {
+  const { p } = await launch(t, "Android TV", {
+    hlsScript: `
+    window.Hls = class TestHls {
+      static Events = {MEDIA_ATTACHED:"attach",MANIFEST_PARSED:"parsed",LEVEL_SWITCHED:"level",MEDIA_DETACHING:"detach"};
+      listeners = {};
+      levels = [{height:0}];
+      manualLevel = -1;
+      get autoLevelEnabled(){ return this.manualLevel === -1; }
+      set currentLevel(i){ this.manualLevel = i; }
+      on(key, fn){ this.listeners[key] = fn; }
+    };`,
+  });
+  await p.evaluate(() => embedPlayer({ id: "27205", title: "Test movie" }));
+  const video = p.frameLocator("#screen iframe").locator("video[slot=screen]");
+  const quality = p.locator(".resolution select");
+  await quality.waitFor();
+  await video.evaluate((v) => {
+    const hls = (window.qaHls = new Hls());
+    hls.listeners.attach("", { media: v });
+    const menu = document.createElement("div");
+    menu.id = "ap-quality-options";
+    for (const name of [
+      "Auto",
+      "720p HD",
+      "1080p FHD",
+      "2160p 4K",
+      "Show ads",
+    ]) {
+      const button = document.createElement("button");
+      button.textContent = name;
+      button.className = "ap-menu-option";
+      button.classList.toggle("active", name === "Auto");
+      if (name.startsWith("2160")) button.setAttribute("aria-disabled", "true");
+      button.onclick = () => {
+        menu.querySelector(".active")?.classList.remove("active");
+        button.classList.add("active");
+        v.dataset.selected = name;
+      };
+      menu.append(button);
+    }
+    document.body.append(menu);
+    hls.listeners.parsed();
+  });
+  await quality.selectOption("1080");
+  await p
+    .frameLocator("#screen iframe")
+    .locator('video[data-selected="1080p FHD"]')
+    .waitFor();
+  assert.deepEqual(
+    await quality
+      .locator(":scope > option")
+      .evaluateAll((opts) => opts.map((o) => o.value)),
+    ["auto", "best", "1080", "720"],
+  );
+  await quality.selectOption("auto");
+  await video.evaluate(() => {
+    const button = document.querySelector("#ap-server-options .active");
+    const file = button.cloneNode(true);
+    file.classList.remove("active");
+    button.textContent = "Crown English Auto";
+    button.after(file);
+    window.qaHls.levels = [{ height: 360 }, { height: 720 }];
+    window.qaHls.listeners.parsed();
+  });
+  await quality.selectOption("360");
+  await p.waitForFunction(
+    () => document.querySelector(".resolution select").value === "360",
+  );
+  assert.equal(await video.evaluate(() => window.qaHls.manualLevel), 0);
+  assert.deepEqual(
+    await quality
+      .locator(":scope > option")
+      .evaluateAll((opts) => opts.map((o) => o.value)),
+    ["auto", "best", "1080", "720", "360"],
+  );
+});
 
 test("Inactive playback hides the overlay, mouse movement restores it, and pause and settings keep it open", async (t) => {
   const { p, video, start, idle, visible } = await overlayPlayer(t);
