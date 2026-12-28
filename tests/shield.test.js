@@ -158,6 +158,36 @@ test("player guard removes repeated installation pitches and keeps playback erro
       0,
     );
     assert.equal(await child.locator("#menu").innerText(), "Choose subtitles");
+    await child.evaluate(async () => {
+      const lure = document.createElement("a");
+      lure.style.cssText = "position:absolute; inset:0";
+      lure.setAttribute("aria-label", "Play");
+      lure.innerHTML = "<span>▶</span>";
+      lure.id = "labelledLure";
+      document.body.append(lure);
+      await Promise.resolve();
+      lure.href = "https://advertising.example/claim";
+      const pitch = document.createElement("div");
+      pitch.setAttribute("role", "dialog");
+      document.body.append(pitch);
+      pitch.setAttribute("aria-label", "Install a VＰN to continue watching");
+      const host = document.createElement("div");
+      document.body.append(host);
+      host.attachShadow({ mode: "open" }).innerHTML =
+        '<div id="redirect" style="position:fixed;inset:0" data-redirect="https://advertising.example/push">Unlock</div>';
+      document.body.insertAdjacentHTML(
+        "beforeend",
+        '<a id="help" href="https://help.example/" style="position:fixed;top:0;left:0">Help</a>' +
+          '<button id="pause" style="position:absolute;inset:0">Pause</button>',
+      );
+    });
+    assert.deepEqual(
+      await child
+        .locator("#labelledLure,#redirect,[role=dialog]")
+        .evaluateAll((nodes) => nodes.map((el) => el.id)),
+      ["subtitles"],
+    );
+    assert.equal(await child.locator("#pause,#help,#menu").count(), 3);
     assert.equal(await child.locator("video[controls]").count(), 1);
     assert.equal(
       await child.locator("#subtitles").textContent(),

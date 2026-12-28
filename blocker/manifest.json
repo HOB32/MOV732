@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "WeeMovies Shield",
-  "version": "1.9.1",
+  "version": "1.9.4",
   "description": "Filters advertising requests and misleading installation prompts in supported WeeMovies player frames.",
   "permissions": [
     "declarativeNetRequest"
@@ -18,7 +18,9 @@
   "content_scripts": [
     {
       "matches": [
-        "https://hob32.github.io/MOV732/*"
+        "https://hob32.github.io/MOV732/*",
+        "https://weemovies.online/*",
+        "https://www.weemovies.online/*"
       ],
       "js": [
         "status.js"

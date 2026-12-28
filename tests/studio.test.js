@@ -117,6 +117,9 @@ async function open(t) {
   });
   await p.goto(base);
   await p.waitForSelector(".intro h1");
+  // This suite exercises direct provider frames and their individual protocols.
+  // The default video-only player has a separate cross-device suite.
+  await p.evaluate(() => setTVShield(false));
   return p;
 }
 test("Mouse menus are suppressed on app content while editing and keyboard menus work", async (t) => {

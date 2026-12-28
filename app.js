@@ -2437,12 +2437,12 @@ function playerPreferences(container, embedded = true, onChange) {
   if (embedded && !onChange && canFilterTV()) {
     const choice = document.createElement("label");
     choice.className = "toggle";
-    choice.innerHTML = '<input type="checkbox" id="tvShield">TV Shield · Filter player ads on this device';
+    choice.innerHTML = '<input type="checkbox" id="tvShield">' + shieldName() + ' · Filter player ads on this device';
     const input = choice.querySelector("input");
     input.checked = tvShield();
     const hint = document.createElement("small");
     hint.className = "prefHint";
-    hint.textContent = "Starts on Server 1. Protected backups and audio options vary by title.";
+    hint.textContent = "Shows only the video and playback controls. Starts on Server 1. Turning this off allows third-party player pages, which may show ads.";
     options.querySelector(".prefToggles").append(choice);
     options.append(hint);
     input.onchange = () => {
@@ -3493,8 +3493,12 @@ function shieldReady() {
   );
 }
 function canFilterTV() {
-  return !window.weeClient && !window.weeProtected && !shieldReady() &&
+  // Earlier WebViews block the local player in their native frame policy.
+  return !window.weeProtected && (!window.weeClient || window.weeClient.videoShield === true) &&
     ["https://weemovies.online", "https://www.weemovies.online", "https://hob32.github.io"].includes(location.origin);
+}
+function shieldName() {
+  return television() ? "TV Shield" : "Video Shield";
 }
 let tvShieldChoice;
 function tvShield() {
@@ -3503,7 +3507,7 @@ function tvShield() {
     try { tvShieldChoice = localStorage.getItem("weeTVShield"); }
     catch { tvShieldChoice = null; }
   }
-  return tvShieldChoice === "on" || (tvShieldChoice !== "off" && television());
+  return tvShieldChoice !== "off";
 }
 function setTVShield(on) {
   tvShieldChoice = on ? "on" : "off";
@@ -3639,7 +3643,7 @@ function embedPlayer(t) {
  <div id="screen"><p>Loading player…</p></div>
  <div id="loadHelp" hidden><span role="status"></span><button type="button"></button></div>
  <div class="serverBar" role="group" aria-label="Playback server">${available.map((i) => `<button type="button" aria-pressed="${server === playbackServers[i]}" data-server="${i}">${optionsById.get(i)}</button>`).join("")}</div>
- <div class="shieldInfo"><span id="shieldState">${shieldLabel()}</span>${canFilterTV() && !filteredTV ? '<button type="button" id="enableTVShield">Use TV Shield</button>' : ""}<small>Never install software offered inside a video.</small></div>
+ <div class="shieldInfo"><span id="shieldState">${shieldLabel()}</span>${canFilterTV() && !filteredTV ? '<button type="button" id="enableTVShield">Use ' + shieldName() + '</button>' : ""}<small>${filteredTV ? "Video-only player" : "Never install software offered inside a video."}</small></div>
  ${tv ? '<div class="selectors"><select id="season" aria-label="Season" disabled><option>Loading seasons…</option></select><select id="episode" aria-label="Episode" disabled><option>Loading episodes…</option></select></div>' : ""}
  <div class="transport"><button id="retry" hidden>Reload player</button><button id="shieldStop" hidden>Stop player</button><span id="embedNote" role="status"></span>${tv ? '<button class="primary" id="next" disabled>Next episode ›</button>' : ""}</div>
  </article>`);
@@ -3734,7 +3738,7 @@ function embedPlayer(t) {
     }
     // A definite failure should never leave an empty cross-origin document.
     note.textContent = filteredTV
-      ? "TV Shield is still on. Retry or choose another title."
+      ? shieldName() + " is still on. Retry or choose another title."
       : "Playback failed. Reload or choose a server.";
     frame.remove();
     frame = null;
@@ -3835,7 +3839,7 @@ function embedPlayer(t) {
     );
   }
   function message(e) {
-    if (e.data === "wee:frame-ready" && window.weeClient?.frameCheck &&
+    if (!filteredTV && e.data === "wee:frame-ready" && window.weeClient?.frameCheck &&
         frame && e.source === frame.contentWindow &&
         (e.origin === server.origin || e.origin === server.nested)) {
       clearTimeout(loadTimer);
@@ -4106,7 +4110,7 @@ function embedPlayer(t) {
     sourceBar.hidden = !sourceBar.childElementCount;
     if (focused) Array.from(sourceBar.children).find((el) => el.dataset.tvChoice === focused)?.focus({preventScroll:true});
     const index = list.indexOf(selected);
-    $("#shieldState").textContent = (index ? "TV Shield · Backup " + index : shieldLabel()) +
+    $("#shieldState").textContent = (index ? shieldName() + " · Backup " + index : shieldLabel()) +
       (selected.audio.length === 1 && !["Original","English"].includes(audio) ? " · " + audio : "");
   }
   const protect = $("#enableTVShield");
@@ -5348,7 +5352,7 @@ async function installWebApp() {
   }
 }
 function shieldLabel() {
-  if (tvShield()) return "TV Shield · Server 1";
+  if (tvShield()) return shieldName() + " · Server 1";
   if (shieldReady()) return "Shield on";
   return window.weeClient
     ? "Network filtering only"
@@ -5379,7 +5383,7 @@ function installPanel() {
     <p>${android || ios ? "Add WeeMovies to your home screen." : "Launch WeeMovies in its own window."} Your browser handles installation and updates.</p>
     <button class="primary" id="installNow" hidden>${icon("down", 17)} Install WeeMovies</button>
     <p id="installSteps">${steps}</p><p id="installStatus" role="status"></p>
-    <small>${shieldReady() ? "Shield is active in this browser." : "Browser pop-up protection is on. The web app doesn’t include Shield’s in-player filters."}</small>
+    <small>${tvShield() ? shieldName() + " is on for movies and episodes. No extension required." : shieldReady() ? "Shield is active in this browser." : "Browser pop-up protection is on. Embedded players can show ads."}</small>
   </section>`;
   const apk = `<details class="deviceOptions" ${tv ? "open" : ""}>
     <summary>Android &amp; Android TV · APK with Shield</summary>
@@ -5392,8 +5396,9 @@ function installPanel() {
   const exe = `<details class="deviceOptions"><summary>Windows with Shield · Unsigned EXE</summary>
     <div class="nativeOption"><p>Portable app for Windows 10 or 11 (64-bit) with Edge WebView2. SmartScreen may warn about an unknown publisher. If you see that warning, cancel and use the web app.</p>
     <a class="primary" href="${releaseBase}WeeMovies-Windows.exe">${icon("down", 17)} Download unsigned EXE</a></div></details>`;
-  const status =
-    window.weeClient?.extension === true
+  const status = tvShield()
+    ? "Movies and episodes use the video-only player. Protected backups vary by title."
+    : window.weeClient?.extension === true
       ? "The Shield extension is installed and active inside WeeMovies."
       : shieldReady()
         ? "Shield starts automatically with playback. No separate install is needed."

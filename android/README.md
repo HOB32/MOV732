@@ -2,7 +2,9 @@
 
 The small Android WebView client opens https://hob32.github.io/MOV732/ and needs internet access and a current Android System WebView. It has a standard launcher and a Leanback launcher. It requests only Internet access. It does not bundle a browser, title database, video files or API keys.
 
-Version 1.9.3 keeps the screen awake in foreground fullscreen video and during reported inline playback. Backgrounding or entering picture-in-picture restores normal screen timeout. The client forwards player document failures to the app and checks that the embedded player responds after loading. With automatic fallback enabled, the next server opens on the same movie or episode. Otherwise the viewer gets retry controls. Errors loading unrelated assets do not switch servers.
+Version 1.9.4 enables Video Shield for movies and episodes. Only the exact WeeMovies player page is added to the native frame policy. The app accepts playback signals from that sandbox only when the sender is the current movie or episode frame. Device permissions are unchanged.
+
+The app keeps the screen awake in foreground fullscreen video and during reported inline playback. Backgrounding or entering picture-in-picture restores normal screen timeout. The client forwards player document failures to the app and checks that the embedded player responds after loading. With automatic fallback enabled, the next server opens on the same movie or episode. Otherwise the viewer gets retry controls. Errors loading unrelated assets do not switch servers.
 
 On supported Android 8+ phones and tablets, start playback and go Home or switch apps. **Auto on Home** is on by default and saved on this device. **Mini player** opens the floating window manually, including for players that do not report playback. Tap the Android window to expand it or drag it to another corner. If needed, allow picture-in-picture in Android app settings. The TV client keeps full-screen playback and its existing lifecycle.
 

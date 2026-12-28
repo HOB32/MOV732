@@ -1,7 +1,7 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const path = require("node:path");
-const { chromium } = require("playwright-core");
+const { chromium, webkit } = require("playwright-core");
 
 const playerPage = `
   <link rel="preload" href="https://ads.invalid/loader.js" as="script">
@@ -31,6 +31,11 @@ const moduleCode = `
   video.addEventListener("keydown", () => {
     document.body.insertAdjacentHTML("beforeend", '<div role="alertdialog">Download a VPN to continue watching</div>');
     document.body.insertAdjacentHTML("beforeend", '<button id="trap" slot="screen">Unknown prompt</button>');
+    video.slot = "other";
+    video.controls = false;
+    const nested = document.createElement("div");
+    nested.innerHTML = "<audio autoplay></audio><video autoplay></video>";
+    document.body.append(nested);
     document.body.insertAdjacentHTML("beforeend", '<dialog>Install software</dialog>');
     const cover = document.createElement("div");
     cover.id = "cover";
@@ -56,7 +61,10 @@ const moduleCode = `
 
 async function launch(t, ua, base = "https://hob32.github.io/MOV732/") {
   const boot = (channel) => chromium.launch({ channel, chromiumSandbox: true });
-  const browser = await boot("chrome").catch(() => boot("msedge"));
+  const browser =
+    process.env.WM_WEBKIT === "1"
+      ? await webkit.launch()
+      : await boot("chrome").catch(() => boot("msedge"));
   t.after(() => browser.close());
   const p = await browser.newPage({
     serviceWorkers: "block",
@@ -149,7 +157,12 @@ test("TV browser projects only native video, including after a delayed prompt or
   assert.equal(await p.evaluate(() => localStorage.getItem("frameOnly")), null);
   await player.locator("video").press("Enter");
   await player.locator("#trap").waitFor({ state: "attached" });
-  assert.equal(await player.locator("iframe,#cover").count(), 0);
+  assert.equal(
+    await player
+      .locator("iframe,#cover,audio,video:not([slot=screen])")
+      .count(),
+    0,
+  );
   assert.deepEqual(
     await player
       .locator("video")
@@ -242,6 +255,8 @@ test("TV Shield honors disabled fallback and rejects unknown menu sources, even 
 
 test("TV Shield preserves episode choices and a per-device opt-in from a desktop browser", async (t) => {
   const { p, embeds } = await launch(t, "Mozilla/5.0 Chrome/133");
+  assert.equal(await p.evaluate(() => tvShield()), true);
+  await p.evaluate(() => setTVShield(false));
   const open = () =>
     p.evaluate(() => embedPlayer({ id: "t1396", title: "Test series" }));
   await open();
@@ -264,6 +279,137 @@ test("TV Shield preserves episode choices and a per-device opt-in from a desktop
   assert.equal(await p.locator("[data-pref=server]").count(), 1);
   await p.reload();
   assert.equal(await p.evaluate(() => tvShield()), false);
+});
+
+test("Video Shield defaults to the isolated surface on desktop, mobile, extension and current native apps", async (t) => {
+  const { p, docs, embeds } = await launch(t, "Mozilla/5.0 Chrome/133");
+  for (const platform of ["web", "extension", "windows", "android", "tv"]) {
+    await p.setViewportSize(
+      platform === "android"
+        ? { width: 390, height: 844 }
+        : { width: 1280, height: 720 },
+    );
+    await p.evaluate((platform) => {
+      document.documentElement.dataset.weeShield =
+        platform === "extension" ? "extension" : "";
+      window.weeClient = ["windows", "android", "tv"].includes(platform)
+        ? {
+            platform,
+            filtered: true,
+            framePolicy: 2,
+            videoShield: true,
+            frameCheck: true,
+            playApi: true,
+            backupPlayers: true,
+          }
+        : undefined;
+      savePlayback({ server: "4", fallback: true });
+      embedPlayer({ id: "27205", title: "Movie" });
+    }, platform);
+    const player = p.frameLocator("#screen iframe");
+    await player.locator("video[slot=screen]").waitFor();
+    assert.equal(
+      await p.getAttribute("#screen iframe", "sandbox"),
+      "allow-scripts",
+    );
+    assert.match(await p.innerText("#shieldState"), /Shield · Server 1$/);
+    assert.equal(await p.locator("[data-server]").count(), 0);
+    await player.locator("video").press("Enter");
+    await player.locator("#trap").waitFor({ state: "attached" });
+    assert.equal(await player.locator("#trap").isVisible(), false);
+    assert.equal(await player.locator("video,audio").count(), 1);
+    await p.click("dialog .close");
+  }
+  assert.equal(embeds.length, 5);
+  assert.ok(
+    docs.every((url) => url.startsWith("https://hob32.github.io/MOV732/")),
+  );
+});
+
+test("Video Shield keeps fullscreen, device picking and PiP under viewer control", async (t) => {
+  const { p } = await launch(t, "Mozilla/5.0 Chrome/133");
+  await p.evaluate(() => embedPlayer({ id: "27205", title: "Movie" }));
+  const video = p.frameLocator("#screen iframe").locator("video[slot=screen]");
+  await video.evaluate((v) => {
+    Object.defineProperty(document, "pictureInPictureEnabled", { value: true });
+    Object.defineProperty(v, "disablePictureInPicture", { value: false });
+    Object.defineProperty(v, "disableRemotePlayback", { value: false });
+    v.webkitShowPlaybackTargetPicker = () => (v.dataset.picked = "yes");
+    v.requestPictureInPicture = async () => (v.dataset.mini = "yes");
+    v.dispatchEvent(new Event("playing"));
+  });
+  await p.waitForSelector(".playTools .pip:visible");
+  await p.click("#castToggle");
+  await p.click("#castFrame");
+  const confirm = async (name) => {
+    await p.waitForFunction(
+      () => document.activeElement === document.querySelector("#screen iframe"),
+    );
+    assert.equal(await video.getAttribute("data-" + name), null);
+    await p.keyboard.press("Enter");
+    await p
+      .frameLocator("#screen iframe")
+      .locator("video[data-" + name + "=yes]")
+      .waitFor();
+  };
+  await confirm("picked");
+  await p.click(".playTools .pip");
+  await confirm("mini");
+  await p.hover("#screen");
+  await p.click(".fullPlayer");
+  await p.waitForFunction(
+    () =>
+      !!document.fullscreenElement ||
+      document.querySelector(".theatreToggle")?.getAttribute("aria-pressed") ===
+        "true",
+  );
+  assert.equal(await video.count(), 1);
+});
+
+test("Android protected video arms PiP and wake signals, excluding other opaque windows", async (t) => {
+  const { p } = await launch(t, "Android 14");
+  const fs = require("node:fs");
+  const bridge = fs.readFileSync(
+    path.resolve(__dirname, "../android/pip.js"),
+    "utf8",
+  );
+  await p.addInitScript({
+    content: `if(self===top){
+    window.weeClient={platform:"android",framePolicy:2,filtered:true,videoShield:true,frameCheck:true,playApi:true};
+    window.signals=[];
+    window.WeeMini={postMessage: msg=>signals.push(msg)};
+    (${bridge})([],true);
+  }`,
+  });
+  await p.reload();
+  await p.evaluate(() => embedPlayer({ id: "27205", title: "Test film" }));
+  const media = p.frameLocator("#screen iframe").locator("video[slot=screen]");
+  await media.waitFor();
+  await p.evaluate(() => {
+    dispatchEvent(
+      new MessageEvent("message", {
+        data: { type: "wee:state", controls: true, playing: true },
+        origin: "null",
+        source: window,
+      }),
+    );
+  });
+  assert.deepEqual(await p.evaluate(() => signals), []);
+  await media.evaluate((v) => {
+    Object.defineProperty(v, "paused", { configurable: true, value: false });
+    v.dispatchEvent(new Event("playing"));
+  });
+  await p.waitForFunction(
+    () => signals.includes("screen:on") && signals.at(-1).startsWith("on:"),
+  );
+  await p.evaluate(() => dispatchEvent(new Event("wee:mini-enter")));
+  assert.equal(await p.locator(".filmhead").isVisible(), false);
+  await p.evaluate(() => dispatchEvent(new Event("wee:mini-exit")));
+  await p.click("dialog .close");
+  assert.deepEqual(await p.evaluate(() => signals.slice(-2)), [
+    "screen:off",
+    "off",
+  ]);
 });
 
 test("The TV frame never loads third-party content as a normal, unsandboxed page", async (t) => {

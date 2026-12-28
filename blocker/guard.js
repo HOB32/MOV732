@@ -4,7 +4,7 @@
   const chain = location.ancestorOrigins;
   if (
     !chain?.length ||
-    !/^(https:\/\/hob32\.github\.io|http:\/\/(localhost|127\.0\.0\.1):\d+)$/.test(
+    !/^(https:\/\/(hob32\.github\.io|(?:www\.)?weemovies\.online)|http:\/\/(localhost|127\.0\.0\.1):\d+)$/.test(
       chain[chain.length - 1],
     )
   )
@@ -340,6 +340,9 @@
     "[data-advertisement]",
     "[data-ad-unit]",
     "[data-ad-banner]",
+    "[data-popunder-target]",
+    "[data-ad-network]",
+    "[data-popup-ad]",
     'iframe[src*="doubleclick.net"]',
   ].join(",");
   const pitch =
@@ -348,12 +351,14 @@
     /(?:update|install|download|add)\b.{0,65}\b(?:extension|media player|video codec|vpn|ad ?blocker|security plugin)\b.{0,55}\b(?:required|continue|unlock|watch|play|now)\b|(?:allow|enable)\b.{0,28}\b(?:push|notifications?)\b.{0,40}\b(?:access|proceed|verify|resume|continue|watch)\b|(?:click|tap|press)\s+["“']?(?:ok|allow|accept)["”']?\s+to\s+(?:unlock|prove|confirm you|resume playback)/i;
   function isPitch(text) {
     const normalized = text
-      .replace(/[\u200b-\u200f\ufeff]/g, "")
+      .normalize("NFKC")
+      .replace(/[\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/g, "")
       .replace(/\s+/g, " ");
     return pitch.test(normalized) || deceptivePrompt.test(normalized);
   }
   const media =
     'video,audio,[role="region"],iframe:not([src*="doubleclick.net"])';
+  const outbound = "a[href],area[href],[data-href],[data-redirect]";
   const observeRoot = (root) =>
     observer.observe(root, {
       subtree: true,
@@ -376,6 +381,13 @@
         "data-ad-placement",
         "data-ad-wrapper",
         "data-advertising-id",
+        "data-popunder-target",
+        "data-ad-network",
+        "data-popup-ad",
+        "data-href",
+        "data-redirect",
+        "aria-label",
+        "open",
         "rel",
         "href",
         "src",
@@ -393,7 +405,14 @@
         el.matches("video,audio")
       )
         return;
-      if (isPitch((el.textContent || "").slice(0, 800))) break;
+      if (
+        isPitch(
+          (el.getAttribute("aria-label") || "") +
+            " " +
+            (el.textContent || "").slice(0, 800),
+        )
+      )
+        break;
       if (i === 3 || el.querySelector(media)) return;
       el = el.parentElement;
     }
@@ -423,30 +442,58 @@
       }
     }
   }
-  function removeAd(el) {
-    // Only discard an external click target if it covers the player and
-    // contains no visible label, media, controls or accessibility target.
+  // A large outbound click target is distinct from a real player control.
+  // Check geometry only for links, including icon-only and delayed targets.
+  function coversPlayer(el) {
+    if (!el.isConnected || !el.matches(outbound) || !innerWidth || !innerHeight)
+      return false;
+    const value =
+      el.getAttribute("data-redirect") ||
+      el.getAttribute("data-href") ||
+      el.getAttribute("href");
+    if (!value || value.startsWith("#")) return false;
+    let url;
+    try {
+      url = new URL(value, location.href);
+    } catch {
+      return false;
+    }
     if (
-      el.matches("a[href]:empty:not([aria-label],[title],[role])") &&
-      el.origin !== location.origin &&
-      el.isConnected
+      !["https:", "http:"].includes(url.protocol) ||
+      url.origin === location.origin ||
+      el.querySelector(media) ||
+      el.shadowRoot?.querySelector(media)
+    )
+      return false;
+    const box = el.getBoundingClientRect();
+    const width = Math.max(
+      0,
+      Math.min(box.right, innerWidth) - Math.max(0, box.left),
+    );
+    const height = Math.max(
+      0,
+      Math.min(box.bottom, innerHeight) - Math.max(0, box.top),
+    );
+    if (width * height < innerWidth * innerHeight * 0.5) return false;
+    for (
+      let node = el;
+      node && node !== document.body;
+      node = node.parentElement
     ) {
-      const style = getComputedStyle(el);
+      const style = getComputedStyle(node);
+      if (style.pointerEvents === "none") return false;
       if (
-        (style.position === "absolute" || style.position === "fixed") &&
-        (style.backgroundImage === "none" || Number(style.opacity) < 0.1)
-      ) {
-        const box = el.getBoundingClientRect();
-        if (
-          box.width > innerWidth * 0.75 &&
-          box.height > innerHeight * 0.75 &&
-          box.left < innerWidth * 0.25 &&
-          box.top < innerHeight * 0.25
-        ) {
-          el.remove();
-          return true;
-        }
-      }
+        ["fixed", "absolute"].includes(style.position) ||
+        Number(style.opacity) < 0.1
+      )
+        return true;
+    }
+    return false;
+  }
+  function removeAd(el) {
+    if (coversPlayer(el)) {
+      el.remove();
+      return true;
     }
     if (
       el.matches(ads) &&
@@ -501,8 +548,12 @@
       removeAd(node)
     )
       return;
-    for (const ad of node.querySelectorAll(ads + ",a[href]:empty"))
-      removeAd(ad);
+    for (const ad of node.querySelectorAll(ads + "," + outbound)) removeAd(ad);
+    if (
+      node.matches("[role=dialog],[role=alertdialog],dialog") &&
+      node.hasAttribute("aria-label")
+    )
+      removePitch(node);
     if (node.shadowRoot) observeRoot(node.shadowRoot);
     if (!node.childNodes.length) return;
     const text = (node.textContent || "").slice(0, 3000);
@@ -540,13 +591,12 @@
   });
   observeRoot(document);
   // During document_start an iframe can have zero dimensions until layout.
-  // Recheck empty outbound links once the player is sized, including on rotation.
+  // Recheck outbound links once the player is sized, including on rotation.
   let resizeJob;
   function recheckLinks() {
     clearTimeout(resizeJob);
     resizeJob = setTimeout(() => {
-      for (const link of document.querySelectorAll("a[href]:empty"))
-        removeAd(link);
+      for (const link of document.querySelectorAll(outbound)) removeAd(link);
     }, 80);
   }
   window.addEventListener("load", recheckLinks, { once: true });
@@ -559,6 +609,16 @@
     return root;
   };
   function prevent(event) {
+    const trap = event
+      .composedPath()
+      .find((el) => el instanceof Element && coversPlayer(el));
+    if (trap) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      trap.remove();
+      return;
+    }
+    if (event.type === "pointerdown") return;
     const link = event
       .composedPath()
       .find(
@@ -576,6 +636,6 @@
       event.stopImmediatePropagation();
     }
   }
-  for (const name of ["click", "auxclick", "submit"])
+  for (const name of ["pointerdown", "click", "auxclick", "submit"])
     window.addEventListener(name, prevent, true);
 })();

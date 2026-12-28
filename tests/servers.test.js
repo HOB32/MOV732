@@ -71,6 +71,8 @@ test("one sandboxed player follows server and episode selections", async (t) => 
     return route.abort();
   });
   await page.goto(base);
+  // Exercise the optional original server menu after a device opts out.
+  await page.evaluate(() => setTVShield(false));
   const choose = (index) => page.click('[data-server="' + index + '"]');
   async function check(url) {
     const frame = page.locator("#screen iframe");

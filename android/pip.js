@@ -95,13 +95,18 @@ function miniPlayer(hosts, miniEnabled = true) {
     // can report playback. No frame receives the native interface.
     window.addEventListener("message", e => {
       if (!(media instanceof HTMLIFrameElement) || !media.isConnected ||
-          !dialog.open || !allowed.has(e.origin) || e.data?.type !== "wee:state" ||
+          !dialog.open || e.data?.type !== "wee:state" ||
           e.data.controls !== true || typeof e.data.playing !== "boolean") return;
+      // Only the mounted video-only page may send opaque-origin playback signals.
+      const shield = media.getAttribute("sandbox") === "allow-scripts" &&
+        media.src.split("?")[0] === "https://hob32.github.io/MOV732/assets/tv-player.html";
+      if (shield ? (e.origin !== "null" || e.source !== media.contentWindow)
+                 : !allowed.has(e.origin)) return;
       try {
         let source = e.source;
         for (let i = 0; i < 5 && source && source !== window; i++, source = source.parent) {
           if (source !== media.contentWindow) continue;
-          if (e.data.playing) peer = {source:e.source, origin:e.origin};
+          if (e.data.playing) peer = {source:e.source, origin:shield ? "*" : e.origin};
           else if (peer && peer.source !== e.source) return;
           setPlaying(e.data.playing && !e.data.ended && !e.data.failed);
           return;

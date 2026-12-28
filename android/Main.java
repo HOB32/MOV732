@@ -22,6 +22,10 @@ import android.widget.*;
 
 public final class Main extends Activity {
     private static final String HOME = "https://hob32.github.io/MOV732/";
+    private static boolean shieldFrame(Uri uri) {
+        return (HOME + "assets/tv-player.html").equals(
+                uri.buildUpon().clearQuery().fragment(null).build().toString());
+    }
     private final java.util.Set<String> adHosts = new java.util.HashSet<>();
     private final java.util.Set<String> players = new java.util.HashSet<>();
     private final java.util.Set<String> allowedScripts = new java.util.HashSet<>();
@@ -47,7 +51,7 @@ public final class Main extends Activity {
     private static String clientStatus(boolean tv, boolean filtered) {
         // Only the WeeMovies top-level document receives app status.
         return "if (self === top && location.href.startsWith('" + HOME + "')) {"
-            + "window.weeClient={platform:'" + (tv ? "tv" : "android") + "',filtered:" + filtered + ",frameCheck:" + filtered + ",framePolicy:2,playApi:true,backupPlayers:true,sportPlayer:true,sportsChannels:true,castSettings:true};"
+            + "window.weeClient={platform:'" + (tv ? "tv" : "android") + "',filtered:" + filtered + ",frameCheck:" + filtered + ",framePolicy:2,videoShield:true,playApi:true,backupPlayers:true,sportPlayer:true,sportsChannels:true,castSettings:true};"
             + "window.dispatchEvent(new Event('weeclient'));}";
     }
     private boolean outsidePlayerScript(WebResourceRequest request, String host) {
@@ -270,7 +274,7 @@ public final class Main extends Activity {
                 String dest = r.getRequestHeaders().get("Sec-Fetch-Dest");
                 if ((r.isForMainFrame() && !r.getUrl().toString().startsWith(HOME))
                     || (("iframe".equals(dest) || "frame".equals(dest)) &&
-                        !matches(allowedFrames, r.getUrl().getHost())))
+                        !shieldFrame(r.getUrl()) && !matches(allowedFrames, r.getUrl().getHost())))
                     return new WebResourceResponse("text/plain", "utf-8", new ByteArrayInputStream(new byte[0]));
                 String host = r.getUrl().getHost();
                 if (host != null) {
@@ -292,7 +296,7 @@ public final class Main extends Activity {
                     return true;
                 }
                 if (!"https".equals(uri.getScheme())) return true;
-                if (!r.isForMainFrame()) return !matches(allowedFrames, uri.getHost());
+                if (!r.isForMainFrame()) return !shieldFrame(uri) && !matches(allowedFrames, uri.getHost());
                 if (uri.toString().startsWith(HOME)) return false;
                 if (r.hasGesture() && v.getUrl() != null && v.getUrl().startsWith(HOME) &&
                     uri.toString().matches("https://(matchora[.](pro|st|cyou)/embed/(match|channel)/[1-9][0-9]{0,12}|streams[.]esportex[.]site/playn#[a-zA-Z0-9_+=/-]+|www[.]dazn[.]com/en-US/sport/Sport:2x2oqzx60orpoeugkd754ga17|www[.]nfl[.]com/ways-to-watch/|www[.]fifa[.]com/en/dazn|f1tv[.]formula1[.]com/)")) {
@@ -308,7 +312,7 @@ public final class Main extends Activity {
             private void frameFailure(WebView v, WebResourceRequest r) {
                 Uri uri = r.getUrl();
                 if (r.isForMainFrame() || !"https".equals(uri.getScheme()) ||
-                        !matches(allowedFrames, uri.getHost()) || v.getUrl() == null ||
+                        (!shieldFrame(uri) && !matches(allowedFrames, uri.getHost())) || v.getUrl() == null ||
                         !v.getUrl().startsWith(HOME) || isFinishing() || isDestroyed()) return;
                 // Some WebViews omit Sec-Fetch-Dest. Only an exact match to
                 // the mounted URL is accepted in that case.
