@@ -10,9 +10,9 @@ const featured = ["Soccer", "NFL", "Basketball", "Baseball", "Formula 1", "Ameri
 // A provider's "live" status and a successful manifest request say nothing
 // about decoding on this device. Probe direct video serially, without sound.
 const checks = new Map();
-function rememberHealth(url, ok) {
+function rememberHealth(url, ok, preferHls = false) {
   if (checks.size >= 180) checks.delete(checks.keys().next().value);
-  checks.set(url, { ok, until: Date.now() + (ok ? 600000 : 120000) });
+  checks.set(url, { ok, preferHls, until: Date.now() + (ok ? 600000 : 120000) });
 }
 function health(url) {
   const entry = checks.get(url);
@@ -40,7 +40,7 @@ function probe(url, root, done) {
       !document.hidden &&
       !modal.open
     ) {
-      rememberHealth(url, ok);
+      rememberHealth(url, ok, ok && video.dataset.hlsFallback === "true");
       done();
     }
   }
@@ -934,6 +934,9 @@ function sportsPlayer(x) {
 let hlsLibrary;
 function directStream(screen, url, playing, failed, current, checking = false, mixer) {
   const video = document.createElement("video");
+  const mp4 = /\.mp4$/i.test(new URL(url).pathname);
+  let nativeHls = !mp4 && !!video.canPlayType("application/vnd.apple.mpegurl") &&
+    !(health(url) && checks.get(url)?.preferHls);
   video.controls = !checking;
   video.muted = checking;
   if (checking) {
@@ -942,7 +945,10 @@ function directStream(screen, url, playing, failed, current, checking = false, m
     video.addEventListener(
       "canplay",
       () => {
-        if (current()) video.play().catch(failed);
+        const initial = nativeHls;
+        if (current()) video.play().catch(() => {
+          if (current() && initial === nativeHls) onMediaError();
+        });
       },
       { once: true },
     );
@@ -963,12 +969,24 @@ function directStream(screen, url, playing, failed, current, checking = false, m
       if (!video.paused && video.readyState < 2 && !video.seeking) failed();
     }, 20000);
   };
-  video.onerror = failed;
+  // Some mobile browsers advertise HLS and even emit "playing" before
+  // rejecting the media. Try the same URL once through our bundled decoder.
+  function onMediaError() {
+    if (!current()) return;
+    if (!nativeHls || !(window.MediaSource || window.ManagedMediaSource)) {
+      failed();
+      return;
+    }
+    nativeHls = false;
+    video.dataset.hlsFallback = "true";
+    clearTimeout(stall);
+    video.removeAttribute("src");
+    video.load();
+    connect().catch(failed);
+  }
+  video.onerror = onMediaError;
   async function connect() {
-    if (
-      video.canPlayType("application/vnd.apple.mpegurl") ||
-      /\.mp4$/i.test(new URL(url).pathname)
-    ) {
+    if (mp4 || nativeHls) {
       video.src = url;
       return;
     }
