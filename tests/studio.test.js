@@ -1294,6 +1294,114 @@ test("Watch now requires advancing video, excludes unverified links and plays in
     urls[1],
   ]);
 });
+
+test("Sports keeps prefixed match IDs, late channel assignments and schedules missing from the live response",async t=>{
+  const p=await open(t);
+  const headers={"Access-Control-Allow-Origin":"*"};
+  let revision=0;
+  const event=(id,sport,league,home,live,channel)=>({
+    id,home,away:"Visitors",league,sport,live,channel_count:channel?1:0,
+    kickoff:Date.now()/1000+(live?-200:3600),
+    embed_url:"https://matchora.pro/embed/match/"+id,
+    channels:channel?[{id:channel,embed_url:"https://matchora.pro/embed/channel/"+channel,playing:true}]:[],
+  });
+  await p.route("**/sports-feeds.json",r=>r.fulfill({json:[]}));
+  await p.route("https://api.esportex.site/**",r=>r.fulfill({headers,json:{}}));
+  await p.route("https://matchora.st/api/v1/live",r=>r.fulfill({headers,json:{events:[]}}));
+  await p.route("https://matchora.st/api/v1/schedule",r=>r.fulfill({headers,json:{events:[
+    event("esc123","American Football","NFL","Lions",true,"sb-76c9e8dd6c3834a840e3"),
+    event("ls234","Soccer","Cup","City",true,"4904"),
+    event("345","Basketball","NBA","Bulls",true),
+    event("456","Baseball","MLB","Mets "+(++revision),false),
+    event("567","Motorsport","Formula 1","Grand Prix",false),
+    event("ls345?host=bad","Soccer","Fake","Invalid",true,"76"),
+  ]}}));
+  await p.route("https://matchora.pro/**",r=>r.fulfill({contentType:"text/html",body:"<video></video>"}));
+  await p.click("nav [data-page=Sports]");await p.waitForSelector("#liveRefresh:enabled");
+  await p.click('.sportsFilters button:text("Live scores")');
+  assert.equal(await p.locator("#eventList article").count(),3);
+  assert.equal(await p.locator("#eventList button").count(),0);
+  await p.click('#sportPicks button:text-is("NFL")');
+  assert.equal(await p.locator("#eventList article").count(),1);
+  assert.match(await p.innerText("#eventList"),/Lions/);
+  await p.click('.sportsFilters button:text("Upcoming")');
+  await p.click('#sportPicks button:text-is("Baseball")');
+  assert.match(await p.innerText("#eventList"),/Mets 1/);
+  await p.click("#liveRefresh");await p.waitForSelector("#eventList article:has-text('Mets 2')");
+  await p.click('#sportPicks button:text-is("Formula 1")');
+  await p.fill("#sports input","F1");
+  assert.match(await p.innerText("#eventList"),/Grand Prix/);
+  await p.fill("#sports input","");
+  await p.evaluate(()=>window.weeClient={platform:"tv",sportPlayer:true,sportsChannels:true,filtered:true,framePolicy:2});
+  await p.click('#sportPicks button:text-is("NFL")');
+  await p.click('.sportsFilters button:text("Watch now")');
+  await p.click("#eventList button");
+  assert.equal(await p.getAttribute("#screen iframe","src"),"https://matchora.pro/embed/channel/sb-76c9e8dd6c3834a840e3");
+});
+
+test("Sports channel directory separates app feeds and validates every provider address",async t=>{
+  const p=await open(t);await p.setViewportSize({width:360,height:800});
+  const host="https://matchora.st/embed/channel/";
+  await p.route("https://matchora.st/api/v1/channels",r=>r.fulfill({
+    headers:{"Access-Control-Allow-Origin":"*"},json:{channels:[
+      {name:"NFL Channel",feeds:[{embed_url:host+"111"},{embed_url:host+"111"},{embed_url:host+"112",dead:true},{embed_url:host+"113?x=1"}]},
+      {name:"MLB Network",feeds:[{embed_url:"https://matchora.st.example/embed/channel/3"}]},
+      {name:"NBA TV",feeds:[{embed_url:host+"222"}]},
+      {name:"Philadelphia 76ERS (NBA)",feeds:[{embed_url:host+"223"}]},
+      {name:"EPL Arsenal",feeds:[{embed_url:host+"224"}]},
+      {name:"Unrelated TV",feeds:[{embed_url:host+"4"}]},
+    ]}}));
+  await p.route("**/sports-feeds.json",r=>r.fulfill({json:[]}));
+  await p.route("https://api.esportex.site/**",r=>r.fulfill({headers:{"Access-Control-Allow-Origin":"*"},json:{}}));
+  for(const key of ["schedule","live"])await p.route("https://matchora.st/api/v1/"+key,r=>r.fulfill({headers:{"Access-Control-Allow-Origin":"*"},json:{events:[]}}));
+  await p.route(host+"*",r=>r.fulfill({contentType:"text/html",body:"<video></video>"}));
+  await p.click("nav [data-page=Sports]");await p.waitForSelector("#liveRefresh:enabled");
+  await p.getByRole("button",{name:"Channels",exact:true}).click();
+  await p.waitForSelector("#eventList .appOnly");
+  assert.equal(await p.locator("#eventList article").count(),4);
+  await p.fill("#sports input","Premier League");
+  assert.equal(await p.locator("#eventList article").count(),1);
+  assert.match(await p.innerText("#eventList"),/EPL Arsenal/);
+  await p.fill("#sports input","");
+  assert.equal(await p.locator("#eventList button,#sports iframe").count(),0);
+  assert(await p.locator("#sports").evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+  await p.evaluate(()=>window.weeClient={platform:"tv",sportPlayer:true,sportsChannels:true,filtered:true,framePolicy:2});
+  await p.click('#sportPicks button:text-is("NFL")');
+  await p.click("#eventList button");
+  assert.equal(await p.getAttribute("#screen iframe","src"),host+"111");
+  assert.equal(await p.locator(".serverBar button").count(),1);
+  await p.frameLocator("#screen iframe").locator("video").evaluate(() =>
+    top.postMessage({type:"wee:state",failed:true},"https://hob32.github.io"));
+  await p.waitForSelector("#screen iframe",{state:"detached"});
+  await p.click("dialog .close");
+  await p.waitForSelector("#eventList article",{state:"detached"});
+  assert.equal(await p.locator("#eventList .appOnly").count(),0);
+  await p.click("#liveRefresh");
+  await p.waitForSelector("#eventList article button");
+});
+test("Sports verifies more than three feeds in sequence without simultaneous probes",async t=>{
+  const p=await open(t);
+  await p.evaluate(()=>{
+    window.probeCount=0;
+    Object.defineProperty(HTMLVideoElement.prototype,"src",{set(url){
+      if(!this.closest(".streamCheck"))return;
+      window.probeCount=Math.max(window.probeCount,document.querySelectorAll(".streamCheck").length);
+      for(const [key,value] of Object.entries({readyState:4,videoWidth:640,videoHeight:360,paused:false,currentTime:0}))
+        Object.defineProperty(this,key,{value,writable:true});
+      queueMicrotask(()=>{
+        this.dispatchEvent(new Event("timeupdate"));
+        this.currentTime=1;this.dispatchEvent(new Event("timeupdate"));
+      });
+    }});
+  });
+  const direct=Array.from({length:6},(_,i)=>({title:"Court "+i,sport:"Basketball",channel:true,url:"https://stream.example/"+i+".mp4"}));
+  await sportsFixtures(p,{direct});
+  await p.waitForFunction(()=>document.querySelectorAll("#eventList [data-event]").length===6);
+  assert.equal(await p.evaluate(()=>window.probeCount),1);
+  await p.click('#sportPicks button:text-is("Basketball")');
+  assert.equal(await p.locator("#eventList [data-event]").count(),6);
+});
+
 test("Changing sport tabs or leaving Sports cancels the muted probe", async (t) => {
   const p = await open(t);
   await p.evaluate(() =>
