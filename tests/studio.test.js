@@ -1295,6 +1295,49 @@ test("Watch now requires advancing video, excludes unverified links and plays in
   ]);
 });
 
+test("Sports retries a native HLS decoder error once and uses the verified engine in the player", async t => {
+  const p = await open(t);
+  await p.evaluate(() => {
+    window.nativeTries = 0;
+    window.engineTries = [];
+    HTMLVideoElement.prototype.canPlayType = () => "maybe";
+    Object.defineProperty(HTMLVideoElement.prototype, "src", {
+      set() {
+        nativeTries++;
+        queueMicrotask(() => {
+          this.dispatchEvent(new Event("playing"));
+          this.dispatchEvent(new Event("error"));
+        });
+      },
+    });
+  });
+  await p.route("**/assets/hls-light.js", r => r.fulfill({
+    contentType: "application/javascript",
+    body: `window.Hls = class {
+      static isSupported() { return true }
+      static Events = {ERROR:"error"};
+      on() {}
+      destroy() {}
+      loadSource(url) { window.engineTries.push(url) }
+      attachMedia(v) {
+        if(!v.closest(".streamCheck")) return;
+        for(const [key,value] of Object.entries({readyState:4,videoWidth:640,videoHeight:360,paused:false,currentTime:0}))
+          Object.defineProperty(v,key,{value,writable:true});
+        v.dispatchEvent(new Event("timeupdate"));
+        v.currentTime=1;
+        v.dispatchEvent(new Event("timeupdate"));
+      }
+    }`,
+  }));
+  const url = "https://stream.example/f1.m3u8";
+  await sportsFixtures(p, {direct:[{title:"Test race", sport:"Formula 1", channel:true, url}]});
+  await p.click("#eventList [data-event]");
+  await p.waitForFunction(() => engineTries.length === 2);
+  await p.locator("#screen video").evaluate(v => v.dispatchEvent(new Event("error")));
+  await p.waitForSelector("#screen video", {state:"detached"});
+  assert.deepEqual(await p.evaluate(() => [nativeTries, engineTries]), [1, [url, url]]);
+});
+
 test("Sports keeps prefixed match IDs, late channel assignments and schedules missing from the live response",async t=>{
   const p=await open(t);
   const headers={"Access-Control-Allow-Origin":"*"};
