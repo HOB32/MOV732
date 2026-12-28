@@ -159,6 +159,17 @@ function playerOverlay(screen) {
       { type: "wee:control", command, ...fields },
       peer.target,
     );
+  const plus=playerPlus.mount(screen,seek,command,send);
+  function command(action,at) {
+    if(disposed || !(video||peer))return;
+    if(action==="toggle")return toggle();
+    if(action==="seek")return jump(at);
+    if(action==="back10"||action==="forward10")return jump(position+(action==="back10"?-10:10));
+    if(action!=="pause"&&action!=="play")return;
+    if(!video)send(action);
+    else if(action==="pause")video.pause();
+    else video.play().catch(wake);
+  }
   function closeMenus(keep) {
     let changed = false;
     for (const { button, panel } of menus) {
@@ -189,6 +200,7 @@ function playerOverlay(screen) {
     );
   }
   function visible(show) {
+    if(!show)plus.off();
     if (screen.classList.contains("controlsHidden") === !show) return;
     if (
       !show &&
@@ -258,6 +270,7 @@ function playerOverlay(screen) {
     seek.setAttribute("aria-valuetext", label + " of " + total);
   }
   function sync(data) {
+    plus.update(data);
     if (typeof data.playing === "boolean")
       updatePlaying(data.playing && !data.ended);
     if (
@@ -356,6 +369,7 @@ function playerOverlay(screen) {
     clearTimeout(timer);
     modal.close();
     modal.classList.add("tvDock");
+    modal.dataset.corner=studio.get("corner","auto");
     screen.inert = true;
     modal.show();
     ($("nav .active") || $("#search"))?.focus({preventScroll:true});
@@ -441,6 +455,7 @@ function playerOverlay(screen) {
       ...Array.from(settings.children).filter((el) => !el.matches("summary")),
     );
     settings.append(body);
+    plus.install(body);
     full.before(settings);
     settings.ontoggle = () => {
       if (next.open) closeMenus(next);
@@ -464,6 +479,7 @@ function playerOverlay(screen) {
     screen.classList.remove("externalFrame");
     updatePlaying(false);
     configure();
+    plus.bind(el);
     footer.prepend(actions);
     layout();
     wake();
@@ -520,6 +536,7 @@ function playerOverlay(screen) {
         screen.classList.add("customPlayback");
         send("overlay", { enabled: true });
       }
+      plus.bind(null,true,peer.overlay);
       wake();
     }
     sync(e.data);
@@ -734,7 +751,7 @@ function playerOverlay(screen) {
     else pauseHiddenTV();
   });
   if (tv) on(document, "focusin", (event) => {
-    if (!docked() || modal.contains(event.target)) return;
+    if (!docked() || modal.contains(event.target) || modal.dataset.corner!=="auto") return;
     if (frontDialog()) {
       modal.classList.remove("dockLeft");
       return;
@@ -762,6 +779,7 @@ function playerOverlay(screen) {
   observer.observe(screen, { childList: true });
   function dispose() {
     disposed = true;
+    plus.destroy();
     if (dockBar) {
       closeTVDetails();
       modal.classList.remove("tvDock", "dockLeft");
@@ -782,6 +800,8 @@ function playerOverlay(screen) {
   actions.hidden = timeline.hidden = true;
   layout();
   return {
+    command,
+    state:()=>({ready:!!(video||peer),playing,position,duration,id:screen.dataset.titleId,episode:screen.dataset.episode||""}),
     attach,
     reset,
     replace,
