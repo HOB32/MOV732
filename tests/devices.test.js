@@ -188,6 +188,7 @@ test("Android re-arms PiP after resume and keeps it armed while buffering", asyn
   await p.evaluate(() => embedPlayer({id:"522931",title:"Test film"}));
   const v = p.frameLocator("#screen iframe").locator("#v");
   await v.waitFor({state:"attached"});
+  assert.equal(await p.locator(".tvMinimise").count(), 0);
   assert.equal(await p.locator("#screen .miniTools").count(), 1);
   const event = name => v.evaluate((_,event) =>
     top.postMessage({type:"PLAYER_EVENT",data:{event}}, "https://hob32.github.io"), name);
@@ -216,6 +217,46 @@ test("Android re-arms PiP after resume and keeps it armed while buffering", asyn
   await p.waitForFunction(() => messages.at(-1) === "off");
   assert.deepEqual(await p.evaluate(() => messages.filter(s=>s.startsWith("screen:"))),
     ["screen:on","screen:off"]);
+});
+
+test("TV mini player keeps the frame through navigation, search and title details", async t => {
+  const p = await open(t, true);
+  await p.evaluate(() => embedPlayer({id:"522931",title:"Test film"}));
+  const v = p.frameLocator("#screen iframe").locator("#v");
+  await v.evaluate(video => {
+    video.dataset.session = "first";
+    video.dispatchEvent(new Event("playing"));
+  });
+  await p.waitForFunction(() => messages.includes("screen:on"));
+  await p.locator("#screen").focus();
+  await p.keyboard.press("ArrowUp");
+  await p.waitForSelector(".tvMinimise:focus");
+  await p.keyboard.press("Enter");
+  await p.waitForSelector("dialog.tvDock[open] .tvRestore");
+  assert.equal(await p.locator("nav .active").evaluate(el => el === document.activeElement),true);
+  assert.notEqual(await p.evaluate(() => getComputedStyle(document.body).overflowY), "hidden");
+  await p.click('nav [data-page="Movies"]');
+  await p.evaluate(() => dispatchEvent(new Event("wee:search")));
+  await p.waitForSelector(".query input:focus");
+  await p.click('nav [data-page="Home"]');
+  const first = p.locator(".rail.ranked .card").first();
+  await first.focus();
+  await p.keyboard.press("Enter");
+  await p.waitForSelector("dialog.tvDetails[open] .titleBody");
+  const panel = await p.locator(".tvDetails").boundingBox();
+  const picture = await p.locator(".tvDock #screen").boundingBox();
+  assert.ok(panel.x + panel.width < picture.x);
+  await p.keyboard.press("Escape");
+  await p.waitForSelector(".tvDetails",{state:"detached"});
+  await p.evaluate(() => weeBack());
+  await p.waitForSelector("dialog[open]:not(.tvDock) .tvMinimise:focus");
+  assert.equal(await v.getAttribute("data-session"),"first");
+  assert.equal(await p.evaluate(() => messages.some(m => m.startsWith("on:"))),false);
+  await p.click(".tvMinimise");
+  await p.click(".tvStop");
+  await p.waitForSelector("#screen",{state:"detached"});
+  await p.waitForFunction(() => messages.at(-1) === "screen:off");
+  assert.equal(await p.locator(".tvDock,.tvDetails").count(),0);
 });
 
 test("Android mini player tracks only active media, keeps the frame and restores controls", async t => {

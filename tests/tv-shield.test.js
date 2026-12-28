@@ -1167,9 +1167,9 @@ test("Android protected video arms PiP and wake signals, excluding other opaque 
   ]);
 });
 
-test("Android protected playback arms auto PiP and renders moving video in the mini player", async (t) => {
+async function movingPlayer(t, userAgent) {
   // Replace only the provider script. Let the browser generate all media events.
-  const { p } = await launch(t, "Android 14", {
+  const { p } = await launch(t, userAgent, {
     hasTouch: true,
     playerScript: `
       const canvas = document.createElement("canvas");
@@ -1191,8 +1191,62 @@ test("Android protected playback arms auto PiP and renders moving video in the m
       requestAnimationFrame(draw);
       video.play();`,
   });
-  if (!(await p.evaluate(() => !!HTMLCanvasElement.prototype.captureStream)))
-    return t.skip("This browser build lacks canvas video capture");
+  if (!(await p.evaluate(() => !!HTMLCanvasElement.prototype.captureStream))) {
+    t.skip("This browser build lacks canvas video capture");
+    return;
+  }
+  return p;
+}
+
+test("TV browser mini player preserves actual video from fullscreen, pauses, restores and replaces", async (t) => {
+  const p = await movingPlayer(t, "Mozilla/5.0 (SMART-TV; Tizen 7.0)");
+  if (!p) return;
+  await p.evaluate(() => embedPlayer({ id: "27205", title: "Test film" }));
+  const v = p.frameLocator("#screen iframe").locator("video[slot=screen]");
+  await p.waitForSelector('.screenPlay[aria-label="Pause"]');
+  await v.evaluate(el => el.dataset.session = "first");
+  await p.click(".screenFullscreen");
+  await p.waitForFunction(() => document.fullscreenElement || document.querySelector("#screen.screenExpanded"));
+  await p.click(".tvMinimise");
+  await p.waitForSelector(".tvDock .tvRestore");
+  const before = await v.evaluate(el => el.currentTime);
+  for (const width of [854, 1280, 1920]) {
+    const height = Math.round(width * 9/16);
+    await p.setViewportSize({width, height});
+    const box = await v.boundingBox();
+    assert.ok(box.x > width/2 && box.x + box.width <= width && box.y + box.height <= height);
+    assert.ok(Math.abs(box.width / box.height - 16/9) < 0.025);
+  }
+  await p.click(".tvToggle");
+  await p.waitForSelector('.tvToggle[aria-label="Play"]');
+  assert.ok(await v.evaluate(el => el.paused && el.currentTime > 0));
+  await p.click(".tvToggle");
+  await p.waitForSelector('.tvToggle[aria-label="Pause"]');
+  assert.ok(await v.evaluate((el, at) => !el.paused && el.currentTime > at, before));
+  await p.click(".tvRestore");
+  await p.waitForSelector("dialog.theatre:not(.tvDock) .tvMinimise");
+  assert.equal(await v.getAttribute("data-session"),"first");
+  await p.click(".tvMinimise");
+  await p.evaluate(() => {
+    Object.defineProperty(document, "hidden", {value:true, configurable:true});
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await p.waitForSelector('.tvToggle[aria-label="Play"]');
+  assert.ok(await v.evaluate(el => el.paused));
+  await p.evaluate(() => {
+    delete document.hidden;
+    document.dispatchEvent(new Event("visibilitychange"));
+    embedPlayer({id:"522931",title:"Next film"});
+  });
+  await p.waitForSelector('.screenPlay[aria-label="Pause"]');
+  assert.equal(await p.locator("#screen iframe").count(),1);
+  assert.equal(await v.getAttribute("data-session"),null);
+  assert.equal(await p.locator("dialog.tvDock").count(),0);
+});
+
+test("Android protected playback arms auto PiP and renders moving video in the mini player", async (t) => {
+  const p = await movingPlayer(t, "Android 14");
+  if (!p) return;
   await p.setViewportSize({ width: 390, height: 844 });
   await installAndroidBridge(p);
   await p.evaluate(() => embedPlayer({ id: "27205", title: "Test film" }));

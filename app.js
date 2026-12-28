@@ -703,7 +703,7 @@ function surprise() {
   const similar = history.find((h) =>
     h.genres.some((g) => pick.genres.includes(g)),
   );
-  modal
+  frontDialog()
     .querySelector(".body")
     .insertAdjacentHTML(
       "afterbegin",
@@ -1739,7 +1739,7 @@ function backToActors() {
 window.addEventListener("popstate", () => {
   const route = actorRoute();
   if (!route && page !== "Actors") return;
-  if (modal.open) modal.close();
+  frontDialog()?.close();
   render(route ? "Actors" : "Home", true);
 });
 async function actorScreen() {
@@ -2808,6 +2808,7 @@ function mountPlayback(t, video, actions) {
     )
       return;
     cancelCountdown();
+    screen.playbackUI.restorePlayer();
     if (video) video.pause();
     else if (peer) post("pause");
     else actions.stop?.();
@@ -2858,6 +2859,7 @@ function cancelCountdown() {
 }
 function countdown(next, episode, automatic = playbackPrefs().binge) {
   if (!next || next.disabled || !next.isConnected || $("#upNext")) return;
+  $("#screen").playbackUI.restorePlayer();
   const box = document.createElement("div");
   box.id = "upNext";
   box.innerHTML =
@@ -3231,14 +3233,32 @@ function installCast(t, episode) {
     $("#doneCast").focus();
   };
 }
-function openDialog(html) {
-  stopRoom();
+function openDialog(html, titleOnly = false) {
   dismissQuick();
-  stopPlayer();
-  modal.querySelector("#screen")?.playbackUI?.dispose();
-  modal.innerHTML =
+  const content =
     `<button class="round close" aria-label="Close" data-close>${icon("close")}</button>` +
     html;
+  if (titleOnly && modal.classList.contains("tvDock")) {
+    let preview = frontDialog();
+    if (!preview) {
+      preview = document.createElement("dialog");
+      preview.className = "tvDetails";
+      preview.setAttribute("aria-label", "Title details");
+      preview.onclose = () => preview.remove();
+      preview.onclick = closeOutside;
+      modal.after(preview);
+    }
+    preview.innerHTML = content;
+    if (!preview.open) preview.showModal();
+    preview.scrollTop = 0;
+    (preview.querySelector(".actions button") || preview.querySelector(".close")).focus({preventScroll:true});
+    return preview;
+  }
+  stopRoom();
+  if (modal.classList.contains("tvDock")) modal.close();
+  stopPlayer();
+  modal.querySelector("#screen")?.playbackUI?.dispose();
+  modal.innerHTML = content;
   modal.classList.remove("theatre");
   if (modal.querySelector(".cinema") && !window.weeProtected) {
     const head = modal.querySelector(".filmhead");
@@ -3262,6 +3282,7 @@ function openDialog(html) {
   const screen = modal.querySelector(".cinema #screen");
   if (screen) screen.playbackUI = playerOverlay(screen);
   modal.scrollTop = 0;
+  return modal;
 }
 const external = (url, label) =>
   `<a target="_blank" rel="noopener" class="primary" href="${esc(url)}">${label} ↗</a>`;
@@ -3357,7 +3378,7 @@ async function showEpisodes(t, panel) {
   select.onchange = update;
   update();
 }
-function titlePanels(t) {
+function titlePanels(t, modal) {
   const body = modal.querySelector(".titleBody");
   const overview = body.querySelector(".overview");
   const actions = body.querySelector(".actions");
@@ -3419,11 +3440,12 @@ function titlePanels(t) {
 
 function details(t) {
   if (!t || !allowed(t)) return;
-  openDialog(
+  const panel = openDialog(
     `<div class="art" style="background-image:linear-gradient(transparent 32%,#141416),${t.back || t.poster ? `url('${esc(t.back || t.poster)}')` : "none"}"></div><div class="body titleBody"><h2>${esc(t.title)}</h2>${meta(t)}${actions(t)}<div class="overview"><p>${esc(t.summary)}</p></div></div>`,
+    true,
   );
-  addFilePicker(t);
-  const local = modal.querySelector(".local");
+  addFilePicker(t, null, panel);
+  const local = panel.querySelector(".local");
   if (!playable(t) && !t.full) {
     const alternate = document.createElement("button");
     alternate.className = "files";
@@ -3457,7 +3479,7 @@ function details(t) {
       : "Public domain · Internet Archive";
     local.after(credit);
   }
-  titlePanels(t);
+  titlePanels(t, panel);
 }
 function startEmbed(target) {
   if (
@@ -4553,13 +4575,13 @@ function openSearch() {
 }
 $("#search").onclick = openSearch;
 window.addEventListener("wee:search", () => {
-  if (television() && !modal.open && !window.weeProtected) openSearch();
+  if (television() && !frontDialog() && !window.weeProtected) openSearch();
 });
 
 // TV air mice send mouse events. Leave touch scrolling and remote clicks native.
 let shelfDrag = null;
 document.addEventListener("pointerdown", (e) => {
-  if (!television() || e.pointerType !== "mouse" || e.button !== 0 || modal.open) return;
+  if (!television() || e.pointerType !== "mouse" || e.button !== 0 || frontDialog()) return;
   const row = e.target.closest(".rail, .categories");
   if (!row || row.scrollWidth <= row.clientWidth) return;
   shelfDrag = {row, id:e.pointerId, x:e.clientX, y:e.clientY, left:row.scrollLeft};
@@ -4628,7 +4650,7 @@ hero.addEventListener(
 );
 document.addEventListener("keydown", (e) => {
   if (
-    modal.open ||
+    frontDialog() ||
     window.weeProtected ||
     e.target.matches("input,textarea,select")
   )
@@ -4671,17 +4693,19 @@ modal.onclose = () => {
     refreshWatching();
   }
 };
-modal.onclick = (e) => {
-  if (e.target !== modal) return;
-  const r = modal.getBoundingClientRect();
+function closeOutside(e) {
+  const dialog = e.currentTarget;
+  if (e.target !== dialog) return;
+  const r = dialog.getBoundingClientRect();
   if (
     e.clientX < r.left ||
     e.clientX > r.right ||
     e.clientY < r.top ||
     e.clientY > r.bottom
   )
-    modal.close();
-};
+    dialog.close();
+}
+modal.onclick = closeOutside;
 document.addEventListener("click", (e) => {
   let b = e.target.closest("button");
   if (!b) return;
@@ -4712,7 +4736,7 @@ document.addEventListener("click", (e) => {
     return;
   }
   if (d.page) {
-    modal.close();
+    frontDialog()?.close();
     if (d.page === "Actors")
       visitActors(
         null,
@@ -4722,7 +4746,7 @@ document.addEventListener("click", (e) => {
       );
     else render(d.page);
   }
-  if ("close" in d) modal.close();
+  if ("close" in d) b.closest("dialog")?.close();
   if (d.slide !== undefined) {
     const control = b.classList.contains("dot")
       ? ".dot.on"
@@ -4748,11 +4772,12 @@ document.addEventListener("click", (e) => {
   if (d.embed) startEmbed(titles.get(d.embed));
   if (d.choose) {
     if (!b.closest(".titleBody")) details(titles.get(d.choose));
-    const tab = modal.querySelector(".detailTabs button:nth-child(2)");
+    const panel = frontDialog();
+    const tab = panel.querySelector(".detailTabs button:nth-child(2)");
     tab.click();
     tab.focus({ preventScroll: true });
-    modal.scrollTop +=
-      tab.getBoundingClientRect().top - modal.getBoundingClientRect().top - 64;
+    panel.scrollTop +=
+      tab.getBoundingClientRect().top - panel.getBoundingClientRect().top - 64;
   }
   if (d.trailer) trailer(titles.get(d.trailer));
   if (d.save) {
@@ -4780,7 +4805,7 @@ function stopPlayer() {
   disposePlayer?.();
   disposePlayer = null;
 }
-function addFilePicker(t, container) {
+function addFilePicker(t, container, panel = modal) {
   const chooser = document.createElement("input");
   chooser.type = "file";
   chooser.accept = "video/mp4,video/webm,video/ogg,.m4v,.mkv";
@@ -4824,7 +4849,7 @@ function addFilePicker(t, container) {
       "beforeend",
       "<small>Select multiple files named S01E01, S01E02, etc. to group them by season.</small>",
     );
-  modal.querySelector(".overview > p").after(area);
+  panel.querySelector(".overview > p").after(area);
 }
 function playTitle(t, local) {
   const tracks = local || t.episodes || [{ src: t.stream }];
@@ -5427,9 +5452,11 @@ const standalone = () =>
   matchMedia(
     "(display-mode: standalone), (display-mode: window-controls-overlay), (display-mode: minimal-ui)",
   ).matches;
+const tvBrowserMode = new URLSearchParams(location.search).get("tv") === "1";
 const television = () =>
   window.weeClient?.platform === "tv" ||
-  /WeeMoviesTV|Smart[ -]?TV|Android[ -]?TV|Google[ -]?TV|TV[ -]?Bro|Tizen|Web[0O]S|HbbTV|NetCast|Viera|BRAVIA|\bAFT[A-Z0-9]+\b|Silk\/.*\bTV\b/i.test(navigator.userAgent);
+  (!window.weeClient && tvBrowserMode) ||
+  /WeeMoviesTV|Smart[ -]?TV|Android[ -]?TV|Google[ -]?TV|TV[ -]?Bro|Tizen|Web[0O]S|HbbTV|NetCast|Viera|BRAVIA|VIDAA|NetTV|\bAFT[A-Z0-9]+\b|Silk\/.*\bTV\b/i.test(navigator.userAgent);
 const liteMode = () =>
   matchMedia("(prefers-reduced-motion: reduce)").matches ||
   navigator.connection?.saveData ||
@@ -5563,7 +5590,7 @@ function installPanel() {
       ${windows ? exe + apk : apk + exe}
       <details class="deviceOptions"><summary>Other devices</summary>
       ${ios ? "" : "<h3>iPhone &amp; iPad</h3><p>In Safari, tap Share, then Add to Home Screen.</p>"}
-      <h3>TV browser</h3><p>Bookmark hob32.github.io/MOV732/ in your browser.</p>
+      <h3>TV browser</h3><p>Bookmark weemovies.online/?tv=1. Select Mini player to keep watching while you browse WeeMovies. Press Back to return to the video.</p>
       ${!android && !ios && !tv && !shieldReady() ? `<h3>Optional desktop extension</h3><p>For Chrome or Edge, <a href="${releaseBase}WeeMovies-Shield.zip">download the Shield extension</a>, unzip it, then load the unpacked folder from the extensions page in Developer mode.</p>` : ""}
       </details>`
     }
@@ -5589,6 +5616,12 @@ if (location.protocol === "https:" && "serviceWorker" in navigator)
     .register("./sw.js", { updateViaCache: "none" })
     .catch(() => {});
 function weeBack() {
+  if (modal.classList.contains("tvDock")) {
+    const preview = frontDialog();
+    if (preview) preview.close();
+    else modal.querySelector("#screen")?.playbackUI?.restorePlayer();
+    return true;
+  }
   if (modal.open) {
     if (modal.querySelector("#screen")?.playbackUI?.back()) return true;
     if (closeCast()) return true;
@@ -5618,7 +5651,8 @@ function weeBack() {
 document.addEventListener("keydown", (e) => {
   if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
   const el = document.activeElement;
-  if (television() && !modal.open && !window.weeProtected) {
+  const foreground = frontDialog();
+  if (television() && !foreground && !window.weeProtected) {
     if (e.key === "BrowserSearch" || e.key === "Search") {
       e.preventDefault();
       openSearch();
@@ -5649,7 +5683,7 @@ document.addEventListener("keydown", (e) => {
     return;
   }
   if (
-    modal.open &&
+    foreground &&
     !document.fullscreenElement &&
     (e.key === "Escape" || e.key === "GoBack") &&
     ($("#castPanel") || modal.classList.contains("theatre"))
@@ -5658,7 +5692,8 @@ document.addEventListener("keydown", (e) => {
     if (!e.repeat) weeBack();
     return;
   }
-  if ((e.key === "Escape" || e.key === "GoBack") && !modal.open) {
+  if ((e.key === "Escape" || e.key === "GoBack") &&
+      (!foreground || modal.classList.contains("tvDock"))) {
     if (weeBack()) e.preventDefault();
     return;
   }
@@ -5672,7 +5707,7 @@ document.addEventListener("keydown", (e) => {
     return;
   if (
     television() &&
-    !modal.open &&
+    !foreground &&
     el.closest(".rail") &&
     el.matches(".card") &&
     ["ArrowLeft", "ArrowRight"].includes(e.key)
@@ -5716,21 +5751,21 @@ document.addEventListener("keydown", (e) => {
       return;
     }
   }
-  const parent = modal.open
-    ? $(".idleCheck") || $("#upNext") || modal
+  const parent = foreground
+    ? $(".idleCheck") || $("#upNext") || foreground
     : document;
   const targets = [
     ...parent.querySelectorAll(
       "button:not(:disabled),a[href],select:not(:disabled),input:not(:disabled),iframe,video,summary",
     ),
   ].filter((x) => x.getClientRects().length && getComputedStyle(x).visibility !== "hidden" &&
-    !x.matches("#screen.customPlayback > :is(iframe,video)"));
+    !x.closest(".tvDock #screen") && !x.matches("#screen.customPlayback > :is(iframe,video)"));
   const horizontal = ["ArrowLeft", "ArrowRight"].includes(e.key);
   const sign = ["ArrowUp", "ArrowLeft"].includes(e.key) ? -1 : 1;
   let best,
     score = Infinity;
   if (el === document.body)
-    best = television() && !modal.open ? $("nav .active") : targets[0];
+    best = television() && !foreground ? $("nav .active") : targets[0];
   else if (
     horizontal &&
     ((el.matches(".card") && el.closest(".rail")) || el.closest(".categories"))

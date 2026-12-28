@@ -939,7 +939,8 @@
           video.currentTime = data.position;
           time(true);
         }
-      } else if (data.command === "pause") {
+      } else if (data.command === "pause" || (data.command === "pauseHidden" &&
+          !document.pictureInPictureElement && video.webkitPresentationMode !== "picture-in-picture")) {
         tried = true;
         video.pause();
       } else if (data.command === "play") {
