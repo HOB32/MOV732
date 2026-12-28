@@ -11,7 +11,7 @@ const links=(()=>{
   function unpair(){
     const r=active;
     if(!r?.approved)return disconnect();
-    r.approved=false;
+    r.ending=true;
     clearInterval(r.pulse);
     Promise.race([r.send({type:"bye",token:r.token}),new Promise(done=>setTimeout(done,1200))])
       .finally(()=>{if(active===r)disconnect()});
@@ -20,7 +20,7 @@ const links=(()=>{
     if(!active)return;
     const r=active;active=null;
     clearInterval(r.pulse); clearTimeout(r.timeout);
-    r.closed=true;r.cleanup?.();
+    r.closed=true;r.detach?.();r.cleanup?.();updatePlayerButton();
     r.channel && db.removeChannel(r.channel);
     $("#sessionTag")?.remove();
     r.box?.querySelectorAll(".endSharing").forEach(n=>n.remove());
@@ -44,19 +44,20 @@ const links=(()=>{
     },{once:true});
     const key=await crypto.subtle.importKey("raw",decode(raw),"AES-GCM",false,["encrypt","decrypt"]);
     if(active!==r)return;
-    const room=r.channel=db.channel("wee-screen-"+id,{config:{broadcast:{self:false,ack:true}}});
+    const name="wee-screen-"+id;
     const received=new Set();
     r.send=async packet=>{
-      if(active!==r||!r.ready)return false;
+      const room=r.channel;
+      if(active!==r||!r.ready||!room)return false;
       try{
         const nonce=crypto.getRandomValues(new Uint8Array(12));
         const data=new TextEncoder().encode(JSON.stringify({...packet,time:Date.now()}));
         const cipher=new Uint8Array(await crypto.subtle.encrypt({name:"AES-GCM",iv:nonce},key,data));
-        if(active!==r)return false;
+        if(active!==r||!r.ready||r.channel!==room)return false;
         return await room.send({type:"broadcast",event:"packet",payload:{n:encode(nonce),d:encode(cipher)}})==="ok";
       }catch{return false}
     };
-    room.on("broadcast",{event:"packet"},async ({payload})=>{
+    async function read({payload}){
       if(active!==r||typeof payload?.d!=="string"||payload.d.length>32000||typeof payload.n!=="string"||payload.n.length!==16||received.has(payload.n))return;
       try{
         const plain=await crypto.subtle.decrypt({name:"AES-GCM",iv:decode(payload.n)},key,decode(payload.d));
@@ -65,15 +66,73 @@ const links=(()=>{
         received.add(payload.n);if(received.size>300)received.delete(received.values().next().value);
         await receive(packet,r);
       }catch{/* Ignore invalid packets and expired invites. */}
-    }).subscribe(state=>{
+    }
+    const remoteRoom=label==="Phone"||label==="Pairing";
+    function subscribe(){
       if(active!==r)return;
-      r.ready=state==="SUBSCRIBED";
-      if(r.ready){
-        tag(label);status.textContent="Connected";
-        ready?.(r);
-      }else status.textContent="Connection interrupted. Reopen the invitation to retry.";
-    });
-    r.timeout=setTimeout(()=>{if(active===r){status.textContent="Session expired.";disconnect()}},lifetime);
+      const room=r.channel=db.channel(name,{config:{broadcast:{self:false,ack:true}}});
+      room.on("broadcast",{event:"packet"},packet=>{if(room===r.channel)return read(packet)}).subscribe(state=>{
+        if(active!==r||room!==r.channel)return;
+        r.ready=state==="SUBSCRIBED";
+        if(r.ready){
+          clearTimeout(r.retry);r.failures=0;
+          if(!remoteRoom||r.controller||r.approved)tag(r.approved?"Phone paired":label);
+          if(!remoteRoom)status.textContent="Connected";
+          ready?.(r);
+        }else if(remoteRoom){
+          r.network?.(false);
+          if(!r.controller&&!r.approved)status.textContent="Reconnecting…";
+          // Give the SDK a chance to resume before replacing a closed channel.
+          clearTimeout(r.retry);
+          r.retry=setTimeout(r.rejoin,Math.min(30000,4000*2**(r.failures||0)));
+        }else status.textContent="Connection interrupted. Reopen the invitation to retry.";
+      });
+    }
+    if(remoteRoom){
+      r.rejoin=async()=>{
+        if(active!==r||r.rejoining||!navigator.onLine)return;
+        r.rejoining=true;clearTimeout(r.retry);
+        r.failures=(r.failures||0)+1;
+        const old=r.channel;r.channel=null;r.ready=false;
+        r.network?.(false);
+        try{if(old)await db.removeChannel(old)}catch{/* This socket may have gone away during sleep. */}
+        r.rejoining=false;
+        subscribe();
+      };
+      const wake=()=>{
+        if(active!==r||document.hidden)return;
+        if(Date.now()>=r.expires)return r.expire();
+        if(!r.ready)r.rejoin();
+        else r.network?.(true);
+      };
+      const offline=()=>{
+        r.ready=false;r.network?.(false);
+        if(!r.approved&&!r.controller)status.textContent="Offline. Waiting for the network…";
+      };
+      document.addEventListener("visibilitychange",wake);
+      window.addEventListener("pageshow",wake);
+      window.addEventListener("online",wake);
+      window.addEventListener("offline",offline);
+      r.detach=()=>{
+        clearTimeout(r.retry);clearInterval(r.countdown);
+        document.removeEventListener("visibilitychange",wake);
+        window.removeEventListener("pageshow",wake);
+        window.removeEventListener("online",wake);
+        window.removeEventListener("offline",offline);
+      };
+    }
+    r.expire=()=>{
+      if(active!==r)return;
+      status.textContent="Session expired.";
+      r.onExpire?.();
+      disconnect();
+    };
+    r.extend=ms=>{
+      clearTimeout(r.timeout);
+      r.expires=Date.now()+ms;r.timeout=setTimeout(r.expire,ms);
+    };
+    r.extend(lifetime);
+    subscribe();
     return r;
   }
   const invite=()=>crypto.randomUUID()+"."+secret();
@@ -256,53 +315,141 @@ const links=(()=>{
       };
       return;
     }
-    const box=panel("WeeRemote", "Scan this code with your phone camera, then approve the matching number here. Only pair devices you control.",
-      '<p role="status">Connecting…</p><div class="buttons"><button class="secondary" id="pairEnd">Cancel</button></div>');
+    pairScreen();
+  }
+  // In the player, use a separate top-layer dialog so playback and fullscreen survive pairing.
+  function pairScreen(){
+    if(viewer.kids||active?.approved||active?.controller)return;
+    const html='<div class="wrPairBody"><div class="wrQR"></div><div class="wrInstructions">'+
+      '<h2>Pair your phone</h2><p class="stLead">Scan with your phone camera. Check the four digits match before you allow control.</p>'+
+      '<p role="status">Connecting…</p><div class="buttons"><button class="secondary" id="pairEnd">Cancel</button></div>'+
+      '<details><summary>Pair using a private link</summary></details></div></div>';
+    let box,dialog;
+    if(current()&&modal.open&&!modal.classList.contains("tvDock")){
+      dialog=document.querySelector("dialog.wrPairDialog")||document.createElement("dialog");
+      dialog.className="wrPairDialog";
+      dialog.setAttribute("aria-label","WeeRemote");
+      dialog.innerHTML='<div class="studio body wrPair">'+html+'</div>';
+      box=dialog.firstElementChild;
+      if(!dialog.open){
+        document.body.append(dialog);dialog.onclick=closeOutside;
+        dialog.onkeydown=e=>{
+          if(["Escape","GoBack","BrowserBack"].includes(e.key)){
+            e.preventDefault();e.stopPropagation();
+            if(!e.repeat)dialog.close();
+          }else if(["Select","OK"].includes(e.key)&&e.target.matches("button,summary")){
+            e.preventDefault();e.stopPropagation();
+            if(!e.repeat)e.target.click();
+          }
+        };
+        dialog.addEventListener("close",()=>dialog.remove(),{once:true});
+        dialog.showModal();
+      }
+    }else{
+      box=panel("WeeRemote","",html,"wrPair");
+      dialog=box.closest("dialog");
+    }
     const code=invite(),url=joinURL("control",code);
-    qr(box,url);
-    const more=document.createElement("details");
-    more.innerHTML="<summary>Pair using a private link</summary>";
-    box.append(more);copy(more,url);
-    box.querySelector("#pairEnd").onclick=()=>{disconnect();frontDialog()?.close()};
+    const status=box.querySelector("[role=status]"),cancel=box.querySelector("#pairEnd");
+    const slot=box.querySelector(".wrQR");
+    copy(box.querySelector("details"),url);
+    cancel.onclick=()=>{disconnect();dialog.close()};
+    cancel.focus({preventScroll:true});
+    const expires=()=>{
+      slot.replaceChildren();box.querySelector("details").remove();
+      box.querySelector(".approve")?.remove();
+      status.textContent="Pairing code expired.";
+      const retry=document.createElement("button");retry.className="primary";
+      retry.textContent="New code";retry.onclick=pairScreen;
+      cancel.before(retry);if(dialog.open)retry.focus({preventScroll:true});
+    };
+    function waiting(r){
+      if(r.approved||r.closed||!r.ready)return;
+      const seconds=Math.ceil((r.expires-Date.now())/1000);
+      if(seconds<=0)return r.expire();
+      if(r.candidate&&Date.now()-r.candidate.seen>18000){
+        r.candidate=null;box.querySelector(".approve")?.remove();
+      }
+      status.textContent=r.candidate?"Check the number on your phone":"Waiting for a phone · "+Math.floor(seconds/60)+":"+String(seconds%60).padStart(2,"0");
+    }
+    function allow(r){
+      return r.send({type:"allow",pin:r.pin,token:r.token,protocol:2});
+    }
     connect(code,"Pairing",box,(msg,r)=>{
-      if(msg.type==="hello"&&/^[\w-]{43}$/.test(msg.token)&&box.closest("dialog[open]")&&!r.approved&&/^[0-9]{4}$/.test(msg.pin)){
-        let b=box.querySelector(".approve");
-        if(!b){b=document.createElement("button");b.className="primary approve";box.querySelector(".buttons").prepend(b)}
+      if(viewer.kids||r.ending)return;
+      if(msg.type==="hello"&&/^[\w-]{43}$/.test(msg.token)&&/^[0-9]{4}$/.test(msg.pin)){
+        // A phone will repeat its hello if the approval was lost in transit.
+        if(r.approved){
+          if(msg.token===r.token&&msg.pin===r.pin)allow(r);
+          else r.send({type:"busy",token:msg.token});
+          return;
+        }
+        if(!dialog.open||!box.isConnected||Date.now()>=r.expires)return;
+        if(r.candidate){
+          if(r.candidate.token===msg.token&&r.candidate.pin===msg.pin)r.candidate.seen=Date.now();
+          else r.send({type:"busy",token:msg.token});
+          return;
+        }
+        r.candidate={token:msg.token,pin:msg.pin,seen:Date.now()};
+        waiting(r);
+        const b=document.createElement("button");b.className="primary approve";cancel.before(b);
         b.textContent="Allow phone "+msg.pin;
         b.onclick=()=>{
-          r.approved=true;
-          r.token=msg.token;r.send({type:"allow",pin:msg.pin,token:r.token});
+          if(active!==r||r.approved||!r.ready||r.candidate?.token!==msg.token||Date.now()>=r.expires)return;
+          r.approved=true;r.pin=msg.pin;r.token=msg.token;
+          clearInterval(r.countdown);r.onExpire=null;r.extend(7200000);
           companion.attachTV(r);
-          clearTimeout(r.timeout);r.timeout=setTimeout(disconnect,7200000);
-          tag("Phone paired");frontDialog()?.close();
+          allow(r);
+          tag("Phone paired");updatePlayerButton();dialog.close();
+          // The session no longer needs a scannable link in the closed dialog.
+          box.replaceChildren();
         };
-        b.focus();
+        b.focus({preventScroll:true});
+        return;
       }
-      if(!r.approved||viewer.kids||msg.type!=="remote"||msg.token!==r.token)return;
-      if(["play","pause","toggle","back10","forward10"].includes(msg.action))current()?.command?.(msg.action);
-      if(msg.action==="send"&&receiveTitle(msg.value,true))receiveTitle(msg.value);
-      if(msg.action==="end")disconnect();
-      else companion.receive(r,msg);
-    },r=>{box.querySelector("[role=status]").textContent="Waiting for a phone · 5 minutes"},300000);
+      if(!r.approved||msg.type!=="remote"||msg.token!==r.token)return;
+      if(msg.action==="end"){disconnect();return}
+      companion.receive(r,msg);
+    },r=>{
+      if(r.approved){r.push(true);return}
+      if(!r.countdown){
+        qr(slot,url);r.countdown=setInterval(()=>waiting(r),1000);
+        r.onExpire=expires;
+      }
+      waiting(r);
+    },300000);
   }
   function phone(code){
     const pin=String(1000+crypto.getRandomValues(new Uint16Array(1))[0]%9000),token=secret();
-    const area=panel("WeeRemote","Approve phone "+pin+" on the TV to start.",'<p role="status">Connecting…</p>');
+    const area=panel("WeeRemote","Check this number on your TV before you approve.",'<div class="wrPin">'+pin+'</div><p role="status">Connecting…</p><button class="secondary wrCancel">Cancel</button>',"wrPending");
+    const cancel=area.querySelector(".wrCancel"),note=area.querySelector("[role=status]");
+    const again=message=>{
+      note.textContent=message;area.querySelector(".wrPin").hidden=true;
+      cancel.textContent="Pair again";cancel.onclick=()=>remote();
+    };
+    cancel.onclick=()=>{disconnect();area.closest("dialog")?.close()};
     connect(code,"Phone",area,(packet,r)=>{
-      if(packet.token!==token)return;
+      if(packet.token!==token||viewer.kids)return;
       if(packet.type==="bye"){disconnect();return}
       if(r.controller){
         if(packet.type==="screen")companion.status(r,packet);
         return;
       }
-      if(packet.type!=="allow"||packet.pin!==pin)return;
+      if(packet.type==="busy"){again("Another phone is pairing. Ask the TV to start a new pairing.");disconnect();return}
+      if(packet.type!=="allow"||packet.pin!==pin||!area.closest("dialog[open]")||Date.now()>=r.expires)return;
       clearInterval(r.pulse);
-      r.controller=true;r.token=token;tag("TV paired");companion.controller(r);
+      r.controller=true;r.token=token;r.protocol=packet.protocol;r.onExpire=null;r.extend(7200000);
+      tag("TV paired");companion.watch(r);companion.controller(r);
     },r=>{
-      if(r.controller){r.send({type:"remote",token,action:"refresh"});return}
-      const hello=()=>r.send({type:"hello",pin,token});
-      hello();clearInterval(r.pulse);r.pulse=setInterval(hello,5500);
-    },7200000);
+      if(r.controller){r.network(true);return}
+      const hello=()=>{
+        if(!r.ready||r.closed)return;
+        note.textContent=Date.now()-r.created>15000?"Still waiting. Check that your TV shows the same code, or scan a new one.":"Waiting for approval on the TV…";
+        r.send({type:"hello",pin,token});
+      };
+      r.onExpire=()=>again("No reply from the TV. Scan a fresh code.");
+      hello();clearInterval(r.pulse);r.pulse=setInterval(hello,4500);
+    },300000);
   }
   // Fresh, separate sign-in for the television. The password goes only to
   // Supabase Auth. Never copy the phone's existing session to the TV.
@@ -385,9 +532,13 @@ const links=(()=>{
     window.addEventListener("hashchange",startInvite);
     document.addEventListener("click",e=>{
       const send=e.target.closest("[data-tvsend]");
-      if(send&&active?.controller)active.send({type:"remote",action:"send",value:send.dataset.tvsend,token:active.token}).then(ok=>{send.textContent=ok?"Check your TV":"Unable to send"});
+      if(send&&active?.controller)companion.send(active,"send",{value:send.dataset.tvsend}).then(ok=>{send.textContent=ok?"Check your TV":"Unable to send"});
       if(e.target.closest("[data-tvlogin]"))login();
     });
+  }
+  function updatePlayerButton(){
+    const button=document.querySelector(".settingsBody .wrPairAction");
+    if(button)button.textContent=active?.approved?"Disconnect phone":"Pair phone";
   }
   function player(screen){
     if(active?.controller){
@@ -397,6 +548,12 @@ const links=(()=>{
       button.onclick=()=>companion.transfer(r,screen,button);
       screen.querySelector(".settingsBody")?.append(button);
       return;
+    }
+    if(!viewer.kids&&!active?.party&&(television()||!matchMedia("(pointer:coarse)").matches)){
+      const button=document.createElement("button");button.className="wrPairAction";
+      button.onclick=()=>active?.approved?unpair():pairScreen();
+      screen.querySelector(".settingsBody")?.append(button);
+      updatePlayerButton();return;
     }
     if(!active || !(active.party||active.approved))return;
     const b=document.createElement("button");b.className="endSharing";
