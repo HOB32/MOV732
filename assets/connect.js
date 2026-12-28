@@ -1,5 +1,5 @@
-// Invite-only sessions. Fragments are removed before the UI opens. Only room
-// identifiers go to Realtime. The independent key stays on paired devices.
+// Invite-only sessions. Fragments are removed before the UI opens.
+// Private invitations are scanned locally or sealed to the approved phone.
 const links=(()=>{
   const {panel,button,compact,grid}=studio;
   const encode=bytes=>btoa(String.fromCharCode(...bytes)).replaceAll("+","-").replaceAll("/","_").replaceAll("=","");
@@ -20,7 +20,7 @@ const links=(()=>{
     if(!active)return;
     const r=active;active=null;
     clearInterval(r.pulse); clearTimeout(r.timeout);
-    r.closed=true;r.detach?.();r.cleanup?.();updatePlayerButton();
+    r.closed=true;r.closeLobby?.();r.detach?.();r.cleanup?.();updatePlayerButton();
     r.channel && db.removeChannel(r.channel);
     $("#sessionTag")?.remove();
     r.box?.querySelectorAll(".endSharing").forEach(n=>n.remove());
@@ -292,6 +292,112 @@ const links=(()=>{
   }
   function matchLanguageForRoom(t){return !preferredLanguage || t.language===preferredLanguage}
 
+  const digits=n=>String(crypto.getRandomValues(new Uint32Array(1))[0]%10**n).padStart(n,"0");
+  const inviteFormat=/^[a-f0-9-]{36}\.[\w-]{43}$/;
+  // The six digits locate a temporary lobby. They never become a key.
+  // A manual request has its own non-exportable phone key. Only after TV
+  // approval can that phone open the invitation used by the normal QR flow.
+  const wrapping={name:"RSA-OAEP",hash:"SHA-256"};
+  function lobby(r,number,receive,ready){
+    const room=db.channel("wee-pair-"+number,{config:{broadcast:{self:false,ack:true}}});
+    let online=false,closed=false;
+    const live=()=>!closed && active===r && Date.now()<r.expires;
+    const send=payload=>{
+      if(online && live())room.send({type:"broadcast",event:"pair",payload}).catch(()=>{});
+    };
+    r.closeLobby=()=>{
+      closed=true;clearTimeout(r.grace);
+      r.closeLobby=null;
+      db.removeChannel(room);
+    };
+    room.on("broadcast",{event:"pair"},({payload})=>{
+      if(live() && payload && typeof payload==="object")receive(payload,send).catch(()=>{});
+    }).subscribe(state=>{
+      online=state==="SUBSCRIBED";
+      if(online && live())ready?.(send);
+    });
+    return send;
+  }
+  function offerCode(r,number,request){
+    let pending;
+    lobby(r,number,async (msg,send)=>{
+      if(viewer.kids || r.ending || typeof msg.ask!=="string" || !/^[\w-]{392}$/.test(msg.ask))return;
+      const busy=()=>send({to:msg.ask,busy:true});
+      if(r.approved || r.candidate){
+        if(pending?.key!==msg.ask || pending.token!==(r.token||r.candidate.token))return busy();
+      }else if(pending && pending.key!==msg.ask && Date.now()-pending.seen<6000)return busy();
+      if(!pending || pending.key!==msg.ask){
+        const p=pending={key:msg.ask,pin:digits(4),proof:secret(),token:secret(),seen:Date.now()};
+        try{
+          const key=await crypto.subtle.importKey("spki",decode(p.key),wrapping,false,["encrypt"]);
+          if(key.algorithm.modulusLength!==2048)throw Error();
+          p.seal=async data=>encode(new Uint8Array(await crypto.subtle.encrypt(
+            {name:wrapping.name},key,new TextEncoder().encode(JSON.stringify(data)))));
+          p.challenge=await p.seal({pin:p.pin,proof:p.proof});
+        }catch{if(pending===p)pending=null;return}
+        if(pending!==p)return;
+      }
+      const p=pending;
+      if(!p.challenge)return;
+      if(msg.proof!==p.proof){
+        if(!r.approved)send({to:p.key,box:p.challenge});
+        return;
+      }
+      p.seen=Date.now();
+      const grant=async()=>{
+        if(!r.approved || r.token!==p.token)return;
+        const box=await p.seal({pin:p.pin,code:r.code,token:p.token});
+        send({to:p.key,box});
+      };
+      if(r.approved)return grant();
+      if(r.ready)request({type:"hello",token:p.token,pin:p.pin},r,grant);
+    });
+  }
+  async function findScreen(number){
+    if(viewer.kids || active?.controller || active?.approved)return;
+    disconnect();
+    const area=panel("WeeRemote","Check the four digits match before approving on your TV.",
+      '<div class="wrPin" hidden></div><p role="status">Finding your TV…</p><button class="secondary wrCancel">Cancel</button>',"wrPending");
+    const note=area.querySelector("[role=status]"),cancel=area.querySelector(".wrCancel"),pin=area.querySelector(".wrPin");
+    const r=active={box:area,expires:Date.now()+300000};
+    const dialog=area.closest("dialog");
+    dialog.addEventListener("close",()=>{if(active===r)disconnect()},{once:true});
+    cancel.onclick=()=>{disconnect();dialog.close()};
+    function fail(message){
+      if(active!==r)return;
+      disconnect();pin.hidden=true;note.textContent=message;
+      cancel.textContent="Try again";cancel.onclick=()=>remote();
+    }
+    r.timeout=setTimeout(()=>fail("No TV found. Check the six digits or get a new code."),18000);
+    if(!db?.channel||!crypto.subtle)return fail("Use the camera to scan the QR code on your TV.");
+    try{
+      const keys=await crypto.subtle.generateKey({...wrapping,modulusLength:2048,
+        publicExponent:new Uint8Array([1,0,1])},false,["encrypt","decrypt"]);
+      const ask=encode(new Uint8Array(await crypto.subtle.exportKey("spki",keys.publicKey)));
+      if(active!==r)return;
+      let proof;
+      const hello=send=>send(proof?{ask,proof}:{ask});
+      const send=lobby(r,number,async (msg,reply)=>{
+        if(msg.to!==ask || viewer.kids)return;
+        if(msg.busy)return fail("Another phone is pairing. Ask the TV to start a new pairing.");
+        if(typeof msg.box!=="string" || !/^[\w-]{342}$/.test(msg.box))return;
+        const payload=await crypto.subtle.decrypt({name:wrapping.name},keys.privateKey,decode(msg.box));
+        const data=JSON.parse(new TextDecoder().decode(payload));
+        if(active!==r || !dialog.open || !area.isConnected || !/^\d{4}$/.test(data?.pin))return;
+        if(!proof && /^[\w-]{43}$/.test(data.proof)){
+          proof=data.proof;pin.textContent=data.pin;pin.hidden=false;
+          note.textContent="Waiting for approval on the TV…";
+          clearTimeout(r.timeout);
+          r.timeout=setTimeout(()=>fail("Pairing expired. Get a new code from your TV."),r.expires-Date.now());
+          hello(reply);
+        }else if(proof && data.pin===pin.textContent && inviteFormat.test(data.code) && /^[\w-]{43}$/.test(data.token)){
+          phone(data.code,data.pin,data.token);
+        }
+      },hello);
+      r.pulse=setInterval(()=>hello(send),2500);
+    }catch{fail("Couldn’t connect. Try scanning the TV’s QR code.")}
+  }
+
   function remote(asScreen=false){
     if(viewer.kids)return;
     if(active?.controller)return companion.controller(active);
@@ -301,17 +407,19 @@ const links=(()=>{
       return;
     }
     if(!asScreen&&!television()&&(matchMedia("(pointer:coarse)").matches||innerWidth<640)){
-      const instructions=panel("WeeRemote","Open Pair phone on the TV, then scan the QR code using your phone camera. Check the matching number on the TV.",
-        '<form class="stForm"><label>Or paste the private pairing link<input type="url" required placeholder="https://weemovies.online/#join/…" autocomplete="off"></label><button class="primary">Connect to TV</button><p role="status"></p></form><button class="secondary wrDisplay">Use this device as the screen</button>');
+      const instructions=panel("WeeRemote","Choose Pair phone on your TV. Scan the QR code or enter the six digits below.",
+        '<form class="stForm wrJoin"><label>TV code<input type="text" inputmode="numeric" required placeholder="123 456" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="160" enterkeyhint="go"></label><small>Already have a private link? Paste it here.</small><button class="primary">Connect to TV</button><p role="status"></p></form><button class="secondary wrDisplay">Use this device as the screen</button>');
       instructions.querySelector(".wrDisplay").onclick=()=>remote(true);
       instructions.querySelector("form").onsubmit=e=>{
         e.preventDefault();
         const url=instructions.querySelector("input").value.trim();
+        const short=url.replace(/^weemovies\.online\/#/i,"").replace(/^#/,"");
+        if(/^\d{3}[\s-]?\d{3}$/.test(short))return findScreen(short.replace(/\D/g,""));
         const prefix=base()+"#join/control/";
-        if(!url.startsWith(prefix)||!/^[a-f0-9-]{36}\.[\w-]{43}$/.test(url.slice(prefix.length))){
-          instructions.querySelector("[role=status]").textContent="Use the full link displayed by your TV.";return;
-        }
-        phone(url.slice(prefix.length));
+        if(url.startsWith(base()+"#") && /^\d{6}$/.test(url.slice(base().length+1)))
+          return findScreen(url.slice(-6));
+        if(url.startsWith(prefix) && inviteFormat.test(url.slice(prefix.length)))return phone(url.slice(prefix.length));
+        instructions.querySelector("[role=status]").textContent="Enter the six digits on your TV or paste its WeeMovies link.";
       };
       return;
     }
@@ -320,8 +428,10 @@ const links=(()=>{
   // In the player, use a separate top-layer dialog so playback and fullscreen survive pairing.
   function pairScreen(){
     if(viewer.kids||active?.approved||active?.controller)return;
+    const number=digits(6);
     const html='<div class="wrPairBody"><div class="wrQR"></div><div class="wrInstructions">'+
-      '<h2>Pair your phone</h2><p class="stLead">Scan with your phone camera. Check the four digits match before you allow control.</p>'+
+      '<h2>Pair your phone</h2><p class="stLead">Scan the QR code or enter these six digits in WeeRemote.</p>'+
+      '<div class="wrDigits">'+number.slice(0,3)+' '+number.slice(3)+'</div>'+
       '<p role="status">Connecting…</p><div class="buttons"><button class="secondary" id="pairEnd">Cancel</button></div>'+
       '<details><summary>Pair using a private link</summary></details></div></div>';
     let box,dialog;
@@ -352,11 +462,12 @@ const links=(()=>{
     const code=invite(),url=joinURL("control",code);
     const status=box.querySelector("[role=status]"),cancel=box.querySelector("#pairEnd");
     const slot=box.querySelector(".wrQR");
-    copy(box.querySelector("details"),url);
+    copy(box.querySelector("details"),base()+"#"+number);
     cancel.onclick=()=>{disconnect();dialog.close()};
     cancel.focus({preventScroll:true});
     const expires=()=>{
       slot.replaceChildren();box.querySelector("details").remove();
+      box.querySelector(".wrDigits").remove();box.querySelector(".stLead").textContent="Start again to connect your phone.";
       box.querySelector(".approve")?.remove();
       status.textContent="Pairing code expired.";
       const retry=document.createElement("button");retry.className="primary";
@@ -370,17 +481,20 @@ const links=(()=>{
       if(r.candidate&&Date.now()-r.candidate.seen>18000){
         r.candidate=null;box.querySelector(".approve")?.remove();
       }
+      box.querySelector(".wrDigits").hidden=!!r.candidate;
+      box.querySelector("details").hidden=!!r.candidate;
+      box.querySelector(".stLead").textContent=r.candidate?"Only allow control if these four digits match your phone.":"Scan the QR code or enter these six digits in WeeRemote.";
       status.textContent=r.candidate?"Check the number on your phone":"Waiting for a phone · "+Math.floor(seconds/60)+":"+String(seconds%60).padStart(2,"0");
     }
     function allow(r){
       return r.send({type:"allow",pin:r.pin,token:r.token,protocol:2});
     }
-    connect(code,"Pairing",box,(msg,r)=>{
+    function receive(msg,r,grant){
       if(viewer.kids||r.ending)return;
       if(msg.type==="hello"&&/^[\w-]{43}$/.test(msg.token)&&/^[0-9]{4}$/.test(msg.pin)){
         // A phone will repeat its hello if the approval was lost in transit.
         if(r.approved){
-          if(msg.token===r.token&&msg.pin===r.pin)allow(r);
+          if(msg.token===r.token&&msg.pin===r.pin){r.closeLobby?.();allow(r)}
           else r.send({type:"busy",token:msg.token});
           return;
         }
@@ -399,7 +513,10 @@ const links=(()=>{
           r.approved=true;r.pin=msg.pin;r.token=msg.token;
           clearInterval(r.countdown);r.onExpire=null;r.extend(7200000);
           companion.attachTV(r);
-          allow(r);
+          if(grant){
+            r.grace=setTimeout(()=>{if(active===r && r.closeLobby)disconnect()},30000);
+            grant().catch(()=>{if(active===r)disconnect()});
+          }else{r.closeLobby?.();allow(r)}
           tag("Phone paired");updatePlayerButton();dialog.close();
           // The session no longer needs a scannable link in the closed dialog.
           box.replaceChildren();
@@ -410,17 +527,18 @@ const links=(()=>{
       if(!r.approved||msg.type!=="remote"||msg.token!==r.token)return;
       if(msg.action==="end"){disconnect();return}
       companion.receive(r,msg);
-    },r=>{
+    }
+    connect(code,"Pairing",box,receive,r=>{
       if(r.approved){r.push(true);return}
       if(!r.countdown){
+        offerCode(r,number,receive);
         qr(slot,url);r.countdown=setInterval(()=>waiting(r),1000);
         r.onExpire=expires;
       }
       waiting(r);
     },300000);
   }
-  function phone(code){
-    const pin=String(1000+crypto.getRandomValues(new Uint16Array(1))[0]%9000),token=secret();
+  function phone(code,pin=digits(4),token=secret()){
     const area=panel("WeeRemote","Check this number on your TV before you approve.",'<div class="wrPin">'+pin+'</div><p role="status">Connecting…</p><button class="secondary wrCancel">Cancel</button>',"wrPending");
     const cancel=area.querySelector(".wrCancel"),note=area.querySelector("[role=status]");
     const again=message=>{
@@ -511,6 +629,10 @@ const links=(()=>{
       if(hash==="#live")return companion.guide();
       if(!viewer.kids)remote();
       return;
+    }
+    if(/^#\d{6}$/.test(hash)){
+      history.replaceState(null,"",location.pathname+location.search);
+      return findScreen(hash.slice(1));
     }
     if(!hash.startsWith("#join/"))return;
     history.replaceState(null,"",location.pathname+location.search);

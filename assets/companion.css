@@ -66,6 +66,10 @@ dialog.wrPairDialog,dialog:has(>.wrPair){width:min(94vw,890px);background:#12131
 .wrInstructions details summary{padding:10px 0;color:#acaebc;font-size:14px}
 .wrInstructions .stInline{flex-wrap:wrap}
 .wrInstructions .stInline input{min-width:100px;width:100%;font-size:16px}
+.wrDigits{font-size:clamp(36px,4.5vw,56px);font-weight:750;font-variant-numeric:tabular-nums;letter-spacing:.07em;white-space:nowrap}
+.wrJoin input{font-size:24px;letter-spacing:.07em;font-variant-numeric:tabular-nums}
+.wrJoin small{color:#c4c7d2;margin-top:-4px}
+.wrInstructions [hidden],.wrPending .wrPin[hidden]{display:none}
 dialog:has(>.wrPending){width:min(94vw,440px)}
 .wrPending .wrPin{font-variant-numeric:tabular-nums;font-size:clamp(45px,13vw,68px);font-weight:800;letter-spacing:.17em;text-indent:.17em;text-align:center;padding:13px 0;border-radius:16px;background:#262730}
 .wrPending .wrCancel{width:100%;justify-content:center;margin-top:12px}
