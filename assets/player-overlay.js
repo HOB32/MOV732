@@ -1,3 +1,17 @@
+// Keep the original dialog and video mounted. Reparenting an iframe would
+// navigate it again, losing the selected episode, audio track and playhead.
+function frontDialog() {
+  if (modal.classList.contains("tvDock")) return document.querySelector("dialog.tvDetails[open]");
+  return modal.open ? modal : null;
+}
+function closeTVDetails() {
+  const details = document.querySelector("dialog.tvDetails");
+  if (details) {
+    details.close();
+    details.remove();
+  }
+}
+
 // One fullscreen surface survives changes of episode, server and media element.
 // Only the active player's validated message channel can drive its controls.
 function playerOverlay(screen) {
@@ -94,6 +108,31 @@ function playerOverlay(screen) {
   );
   const full = find(".screenFullscreen"),
     play = find(".screenPlay");
+  const tv = television() && !window.weeProtected;
+  let dockButton, dockBar, dockPlay;
+  const docked = () => modal.classList.contains("tvDock");
+  if (tv) {
+    const anchor = head.querySelector(".theatreToggle,.close");
+    anchor.insertAdjacentHTML("beforebegin", btn("tvMinimise", "Mini player", "mini"));
+    dockButton = find(".tvMinimise");
+    dockButton.insertAdjacentHTML("beforeend", "<span>Mini player</span>");
+    dockButton.onclick = minimise;
+    dockBar = document.createElement("div");
+    dockBar.className = "tvDockBar";
+    dockBar.innerHTML =
+      btn("tvRestore", "Return to player", "expand") +
+      btn("tvToggle", "Pause", "pause") +
+      btn("tvStop", "Close mini player", "close");
+    const restore = dockBar.querySelector(".tvRestore");
+    const title = document.createElement("span");
+    title.textContent = head.querySelector("h2")?.textContent || "Return to player";
+    restore.append(title);
+    restore.onclick = restorePlayer;
+    dockPlay = dockBar.querySelector(".tvToggle");
+    dockPlay.onclick = toggle;
+    dockBar.querySelector(".tvStop").onclick = () => modal.close();
+    modal.append(dockBar);
+  }
   const reveal = document.createElement("button");
   reveal.className = "screenReveal";
   reveal.setAttribute("aria-label", "Show player controls");
@@ -175,19 +214,26 @@ function playerOverlay(screen) {
     }, 3000);
   }
   function wake() {
-    if (disposed) return;
+    if (disposed || docked()) return;
     visible(true);
     schedule();
   }
   function updatePlaying(next) {
+    if (next && tv && document.hidden) pauseHiddenTV();
     const ready = !!(video || peer);
     actions.hidden = !ready;
+    if (dockPlay) dockPlay.hidden = !ready;
     if (playing === next && play.hasAttribute("data-ready")) return;
     playing = next;
     play.dataset.ready = "true";
     play.title = playing ? "Pause" : "Play";
     play.setAttribute("aria-label", play.title);
     play.innerHTML = icon(playing ? "pause" : "play", 24);
+    if (dockPlay) {
+      dockPlay.title = play.title;
+      dockPlay.setAttribute("aria-label", play.title);
+      dockPlay.innerHTML = play.innerHTML;
+    }
     wake();
   }
   function timeText(time) {
@@ -297,6 +343,34 @@ function playerOverlay(screen) {
     if (!disposed) fullChanged();
   }
   full.onclick = toggleFull;
+  async function minimise() {
+    if (disposed || docked() || !find(":scope > :is(video,iframe)")) return;
+    closeMenus();
+    const wasFull = expanded();
+    if (wasFull) await toggleFull();
+    if (disposed || !modal.open || nativeFull() || docked()) return;
+    // Switch from modal to modeless without removing the media from the DOM.
+    if (wasFull && !modal.classList.contains("theatre"))
+      head.querySelector(".theatreToggle")?.click();
+    visible(false);
+    clearTimeout(timer);
+    modal.close();
+    modal.classList.add("tvDock");
+    screen.inert = true;
+    modal.show();
+    ($("nav .active") || $("#search"))?.focus({preventScroll:true});
+  }
+  function restorePlayer() {
+    if (disposed || !docked() || !modal.open) return;
+    closeTVDetails();
+    modal.close();
+    modal.classList.remove("tvDock", "dockLeft");
+    screen.inert = false;
+    modal.showModal();
+    layout();
+    wake();
+    dockButton.focus({preventScroll:true});
+  }
   on(document, "fullscreenchange", fullChanged);
   on(document, "webkitfullscreenchange", fullChanged);
   function back() {
@@ -418,7 +492,12 @@ function playerOverlay(screen) {
   function replace(node) {
     find(":scope > :is(video,iframe,.playSurface,p)")?.remove();
     if (!node) return;
-    if (!node.matches("video,iframe")) node.classList.add("playSurface");
+    const isMedia = node.matches("video,iframe");
+    if (dockButton) dockButton.hidden = !isMedia;
+    if (!isMedia) {
+      restorePlayer();
+      node.classList.add("playSurface");
+    }
     screen.prepend(node);
     screen.classList.toggle(
       "externalFrame",
@@ -470,7 +549,8 @@ function playerOverlay(screen) {
     }
     if (key === "Enter" || key.startsWith("Arrow")) {
       if (!hidden && key === "Enter") toggle();
-      const focus = actions.hidden ? full : play;
+      const focus = key === "ArrowUp" && dockButton && !dockButton.hidden
+        ? dockButton : actions.hidden ? full : play;
       focus.focus({ preventScroll: true });
       return true;
     }
@@ -484,6 +564,7 @@ function playerOverlay(screen) {
       return;
     }
     if (data?.type !== "wee:interaction") return;
+    if (docked()) return;
     if (data.action === "move") {
       wake();
       return;
@@ -507,6 +588,16 @@ function playerOverlay(screen) {
         e.ctrlKey
       )
         return;
+      if (docked()) {
+        if (e.key === "MediaPlayPause") {
+          e.preventDefault();
+          toggle();
+        } else if (["Select", "OK"].includes(e.key) && dockBar.contains(e.target)) {
+          e.preventDefault();
+          e.target.click();
+        }
+        return;
+      }
       if (e.key === "Escape" || e.key === "GoBack") {
         if (back()) {
           e.preventDefault();
@@ -640,7 +731,29 @@ function playerOverlay(screen) {
   reveal.onpointerenter = wake;
   on(document, "visibilitychange", () => {
     if (!document.hidden) wake();
+    else pauseHiddenTV();
   });
+  if (tv) on(document, "focusin", (event) => {
+    if (!docked() || modal.contains(event.target)) return;
+    if (frontDialog()) {
+      modal.classList.remove("dockLeft");
+      return;
+    }
+    // Keep the poster selected by the remote clear of the picture.
+    const box = modal.getBoundingClientRect();
+    const item = event.target.getBoundingClientRect();
+    if (item.right > box.left && item.left < box.right &&
+        item.bottom > box.top && item.top < box.bottom)
+      modal.classList.toggle("dockLeft", item.left + item.right > innerWidth);
+  });
+  // Home on a TV can background the WebView while audio is still running.
+  // Don't interrupt a browser's own video PiP session.
+  function pauseHiddenTV() {
+    if (!tv || !document.hidden || document.pictureInPictureElement ||
+        video?.webkitPresentationMode === "picture-in-picture") return;
+    if (video) video.pause();
+    else if (peer) send(peer.overlay ? "pauseHidden" : "pause");
+  }
   const observer = new MutationObserver(() => {
     if (!screen.isConnected) return;
     if (!menuOpen() && playing && !screen.classList.contains("controlsHidden"))
@@ -649,6 +762,11 @@ function playerOverlay(screen) {
   observer.observe(screen, { childList: true });
   function dispose() {
     disposed = true;
+    if (dockBar) {
+      closeTVDetails();
+      modal.classList.remove("tvDock", "dockLeft");
+      dockBar.remove();
+    }
     clearTimeout(timer);
     cleanup.abort();
     sourceEvents?.abort();
@@ -670,6 +788,7 @@ function playerOverlay(screen) {
     release,
     dispose,
     back,
+    restorePlayer,
     wake,
     updatePlaying,
   };
