@@ -197,14 +197,10 @@
       const item = { id, audio, button, quality: parseInt(match[3], 10) || 0 };
       let family = sources.get(id);
       if (!family) sources.set(id, (family = new Map()));
-      const previous = family.get(audio);
-      // Prefer a TV-friendly rendition. Multiple resolutions aren't backups.
-      if (
-        !previous ||
-        (item.quality <= 1080 &&
-          (previous.quality > 1080 || item.quality > previous.quality))
-      )
-        family.set(audio, item);
+      // Keep each resolution. Copies of one menu item are not new servers.
+      let variants = family.get(audio);
+      if (!variants) family.set(audio, (variants = new Map()));
+      if (!variants.has(item.quality)) variants.set(item.quality, item);
       if (button.classList.contains("active")) selected = item;
     }
     return { sources, selected };
@@ -213,23 +209,183 @@
     let previous = "",
       started = false,
       switching = null,
+      keepPaused = false,
       restore = 0;
-    function choose(id, audio) {
+    let requested = "auto",
+      lastMenu = "";
+    const panel = document.querySelector("#ap-quality-options");
+    let engine;
+    // Use the bundled HLS library's public level API for the video we display.
+    // A provider menu can mark the previous level active until the next segment.
+    function connectHls() {
+      const Base = window.Hls;
+      if (!Base?.Events) return;
+      const events = Base.Events;
+      window.Hls = class PlayerHls extends Base {
+        constructor(...args) {
+          super(...args);
+          this.on(events.MEDIA_ATTACHED, (_, data) => {
+            if (data.media !== video) return;
+            engine = this;
+            lastMenu = "";
+          });
+          this.on(events.MANIFEST_PARSED, () => {
+            if (engine === this) updateQuality(true);
+          });
+          this.on(events.LEVEL_SWITCHED, () => {
+            if (engine === this) updateQuality();
+          });
+          this.on(events.MEDIA_DETACHING, () => {
+            if (engine === this) {
+              engine = null;
+              lastMenu = "";
+            }
+          });
+        }
+      };
+    }
+    function renditions() {
+      const choices = new Map();
+      let active = 0;
+      for (const button of panel?.querySelectorAll(
+        ":scope > button.ap-menu-option",
+      ) || []) {
+        const label = button.textContent.trim();
+        if (button.disabled || !/^(?:Auto|[1-8]\d{2,3}p)$/i.test(label))
+          continue;
+        const height = parseInt(label, 10) || 0;
+        if (height > 8640) continue;
+        choices.set(height, button);
+        if (button.classList.contains("active")) active = height;
+      }
+      return { choices, active };
+    }
+    function target(variants) {
+      const heights = [...variants.keys()].sort((a, b) => b - a);
+      if (requested === "best") return heights[0];
+      if (variants.has(requested)) return requested;
+      if (variants.has(0)) return 0;
+      return heights.find((n) => n <= 1080) || heights.at(-1);
+    }
+    function choose(id, audio, qualityChange = false) {
       const { sources, selected } = sourceMenu(menu);
       const family = sources.get(id);
-      const item =
+      const variants =
         family &&
         (family.get(audio) ||
           family.get("English") ||
           family.get("Original") ||
           family.values().next().value);
-      if (!item) return notify({ type: "wee:tv-unavailable" });
-      if (selected?.id === id && selected.audio === item.audio) return;
-      if (!switching && !restore) restore = video.currentTime || 0;
+      if (!variants) return notify({ type: "wee:tv-unavailable" });
+      const item = variants.get(target(variants));
+      if (
+        selected?.id === id &&
+        selected.audio === item.audio &&
+        selected.quality === item.quality
+      )
+        return;
+      if (!switching && !restore) {
+        restore = video.currentTime || 0;
+        keepPaused =
+          qualityChange &&
+          video.paused &&
+          video.readyState >= 2 &&
+          !video.ended &&
+          restore > 0;
+      }
       switching = item;
+      lastMenu = "";
+      if (qualityChange) notify({ type: "wee:tv-changing" });
       display(false);
       item.button.click();
     }
+    function updateQuality(apply = false) {
+      if (switching || stopped) return;
+      const { sources, selected } = sourceMenu(menu);
+      if (!selected) return;
+      const variants = sources.get(selected.id).get(selected.audio);
+      const { choices, active } = renditions();
+      // A progressive source can have several file choices. Ignore the HLS
+      // menu left behind by the previous source when changing to a file.
+      const files = variants.size > 1;
+      if (!files && engine?.levels?.length) {
+        const levels = [
+          ...new Set(
+            engine.levels
+              .map((level) => level.height)
+              .filter((h) => Number.isInteger(h) && h > 0),
+          ),
+        ].sort((a, b) => b - a);
+        const key = "hls:" + levels.join(",");
+        if (levels.length && (apply || lastMenu !== key)) {
+          lastMenu = key;
+          const height = requested === "best" ? levels[0] : requested;
+          const index = engine.levels.findIndex(
+            (level) => level.height === height,
+          );
+          if (index !== engine.manualLevel) {
+            engine.capLevelToPlayerSize = index < 0;
+            engine.currentLevel = index;
+          }
+        }
+        notify({
+          type: "wee:media",
+          levels,
+          auto: true,
+          selected: engine.autoLevelEnabled
+            ? 0
+            : engine.levels[engine.manualLevel]?.height || 0,
+          height: video.videoHeight,
+        });
+        return;
+      }
+      const menuLevels = files ? variants : choices;
+      const levels = [...menuLevels.keys()]
+        .filter((h) => h > 0)
+        .sort((a, b) => b - a);
+      const key = JSON.stringify([selected.id, selected.audio, levels]);
+      const automatic = !files && (choices.has(0) || !selected.quality);
+      if (apply || lastMenu !== key) {
+        lastMenu = key;
+        if (files && selected.quality !== target(variants))
+          return choose(selected.id, selected.audio, true);
+        if (!files && choices.size) {
+          const height = target(choices);
+          if (height !== active && choices.has(height))
+            choices.get(height).click();
+        }
+      }
+      notify({
+        type: "wee:media",
+        levels,
+        auto: automatic,
+        selected: files
+          ? selected.quality
+          : choices.size
+            ? renditions().active
+            : selected.quality,
+        height: video.videoHeight || (!automatic ? selected.quality : 0),
+      });
+    }
+    function setQuality(value) {
+      if (
+        value !== "auto" &&
+        value !== "best" &&
+        !(Number.isInteger(value) && value >= 100 && value <= 8640)
+      )
+        return;
+      requested = value;
+      updateQuality(true);
+    }
+    if (panel)
+      new MutationObserver(() => updateQuality()).observe(panel, {
+        subtree: true,
+        childList: true,
+        characterData: true,
+        attributes: true,
+        attributeFilter: ["class", "disabled"],
+      });
+    video.addEventListener("resize", () => updateQuality());
     function update() {
       const { sources, selected } = sourceMenu(menu);
       if (!selected) {
@@ -239,12 +395,23 @@
       }
       if (
         switching &&
-        (selected.id !== switching.id || selected.audio !== switching.audio)
+        (selected.id !== switching.id ||
+          selected.audio !== switching.audio ||
+          selected.quality !== switching.quality)
       )
         return;
-      const list = families.flatMap((_, id) =>
-        sources.has(id) ? [{ id, audio: [...sources.get(id).keys()] }] : [],
-      );
+      const list = families.flatMap((_, id) => {
+        const family = sources.get(id);
+        if (!family) return [];
+        const variants =
+          family.get(selected.audio) ||
+          family.get("English") ||
+          family.get("Original") ||
+          family.values().next().value;
+        return [
+          { id, audio: [...family.keys()], max: Math.max(...variants.keys()) },
+        ];
+      });
       const state = {
         type: "wee:tv-sources",
         list,
@@ -265,7 +432,10 @@
         )
           return choose(selected.id);
       }
-      if (!switching && video.readyState >= 2) display(true);
+      if (!switching && video.readyState >= 2) {
+        display(true);
+        updateQuality();
+      }
     }
     const observer = new MutationObserver(update);
     observer.observe(menu, {
@@ -279,7 +449,7 @@
       switching = null;
       update();
     });
-    video.addEventListener("playing", () => {
+    function restorePosition() {
       // Some sources reset their playhead after metadata has loaded.
       if (switching || !restore) return;
       const position = restore;
@@ -289,6 +459,23 @@
         Math.abs(video.currentTime - position) > 0.75
       )
         video.currentTime = position;
+    }
+    video.addEventListener("playing", () => {
+      if (switching) return;
+      restorePosition();
+      if (keepPaused) {
+        keepPaused = false;
+        video.pause();
+      }
+    });
+    video.addEventListener("canplay", () => {
+      if (keepPaused && video.paused) restorePosition();
+    });
+    video.addEventListener("pointerdown", () => {
+      keepPaused = false;
+    });
+    video.addEventListener("keydown", () => {
+      keepPaused = false;
     });
     video.addEventListener("canplay", update);
     window.addEventListener("message", (event) => {
@@ -301,8 +488,9 @@
       choose(event.data.id, event.data.audio);
     });
     update();
+    return { setQuality, updateQuality, connectHls };
   }
-  function trackVideo(video, offer) {
+  function trackVideo(video, offer, sources) {
     let last = 0,
       interacted = false,
       tried = false;
@@ -321,11 +509,50 @@
           !video.disablePictureInPicture) ||
         video.webkitSupportsPresentationMode?.("picture-in-picture")
       );
+    let locked = false,
+      preferences;
+    function audioState() {
+      notify({
+        type: "wee:media",
+        volume: Math.round(video.volume * 100),
+        muted: video.muted,
+        locked,
+        rate: video.playbackRate,
+      });
+    }
+    function mix(data) {
+      if (
+        ["mix", "sound"].includes(data.command) &&
+        Number.isInteger(data.volume) &&
+        data.volume >= 0 &&
+        data.volume <= 100 &&
+        typeof data.muted === "boolean"
+      ) {
+        if (!locked && Math.round(video.volume * 100) !== data.volume) {
+          try {
+            video.volume = data.volume / 100;
+          } catch {}
+          locked = Math.round(video.volume * 100) !== data.volume;
+        }
+        video.muted = data.muted;
+        audioState();
+      }
+      if (
+        ["mix", "fit"].includes(data.command) &&
+        ["cover", "contain"].includes(data.fit)
+      )
+        video.style.setProperty("object-fit", data.fit, "important");
+      if (["mix", "quality"].includes(data.command))
+        sources.setQuality(data.quality);
+    }
+    video.addEventListener("volumechange", audioState);
+    video.addEventListener("ratechange", audioState);
     const report = (extra = {}) => {
       if (!video.slot) return;
       notify({
         type: "wee:state",
         controls: true,
+        mixer: true,
         pip: pip(),
         picker: picker(),
         playing: !video.paused && !video.ended,
@@ -371,14 +598,44 @@
     video.addEventListener("canplay", () => {
       if (!video.slot) return;
       notify({ type: "wee:tv-ready" });
+      report();
+      sources.updateQuality();
       if (!tried && video.paused)
         video.play().catch(() => report({ playError: true }));
       tried = true;
     });
+    function applyPreferences() {
+      const data = preferences;
+      if (!data) return;
+      if (["small", "medium", "large"].includes(data.size))
+        video.dataset.cueSize = data.size;
+      if (["standard", "contrast", "yellow"].includes(data.style))
+        video.dataset.cueStyle = data.style;
+      if (
+        [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2].includes(data.rate) &&
+        video.playbackRate !== data.rate
+      )
+        video.playbackRate = data.rate;
+      const tracks = Array.from(video.textTracks).filter((t) =>
+        ["subtitles", "captions"].includes(t.kind),
+      );
+      const match = tracks.find(
+        (t) => t.language && t.language.split("-")[0] === data.language,
+      );
+      if (match || data.language === "off")
+        for (const t of tracks) t.mode = t === match ? "showing" : "disabled";
+    }
+    video.addEventListener("loadedmetadata", applyPreferences);
+    video.textTracks.addEventListener("addtrack", applyPreferences);
     window.addEventListener("message", (e) => {
       if (e.source !== parent || e.origin !== location.origin) return;
       const data = e.data;
       if (data?.type !== "wee:control" && data?.type !== "wee:resume") return;
+      if (
+        data.type === "wee:control" &&
+        ["mix", "sound", "fit", "quality"].includes(data.command)
+      )
+        return mix(data);
       if (data.type === "wee:control" && data.command === "cast" && picker()) {
         return offer(picker(), async () => {
           try {
@@ -423,20 +680,8 @@
       else if (data.command === "play")
         video.play().catch(() => report({ playError: true }));
       else if (data.command === "preferences") {
-        if (["small", "medium", "large"].includes(data.size))
-          video.dataset.cueSize = data.size;
-        if (["standard", "contrast", "yellow"].includes(data.style))
-          video.dataset.cueStyle = data.style;
-        if ([0.5, 0.75, 1, 1.25, 1.5, 1.75, 2].includes(data.rate))
-          video.playbackRate = data.rate;
-        const tracks = Array.from(video.textTracks).filter((t) =>
-          ["subtitles", "captions"].includes(t.kind),
-        );
-        const match = tracks.find(
-          (t) => t.language && t.language.split("-")[0] === data.language,
-        );
-        if (match || data.language === "off")
-          for (const t of tracks) t.mode = t === match ? "showing" : "disabled";
+        preferences = data;
+        applyPreferences();
       }
     });
   }
@@ -511,13 +756,14 @@
     document.body.replaceChildren(tree);
     const video = document.querySelector("video");
     const { display, offer } = projectVideo(video);
-    installSources(
+    const sources = installSources(
       video,
       document.querySelector("#ap-server-options"),
       display,
     );
-    trackVideo(video, offer);
+    trackVideo(video, offer, sources);
     await script("https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.min.js");
+    sources.connectHls();
     await script(host + "/js/main.js", true);
   } catch {
     failed();

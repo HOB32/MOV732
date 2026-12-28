@@ -18,6 +18,16 @@ document.addEventListener("contextmenu", (event) => {
 });
 
 const paths = {
+  mini: "M4 4h16q2 0 2 2v12q0 2-2 2H4q-2 0-2-2V6q0-2 2-2zM12 11h7v6h-7z",
+  nextEpisode: "M5 5l11 7-11 7zM19 5v14",
+  preview: "M3 5h13M3 11h9M3 17h6M15 12l6 4-6 4z",
+  retry: "M3 11a9 9 0 1 1 2 7M3 4v7h7",
+  stop: "M5 5h14v14H5z",
+  protect: "M12 3 4.5 6v5c0 5 3.6 8 7.5 10 3.9-2 7.5-5 7.5-10V6zM9 12l2 2 4-5",
+  adjust: "M3 7h5m4 0h9M3 17h9m4 0h5M8 5h4v4H8zM12 15h4v4h-4z",
+  aspect: "M4 4h16q2 0 2 2v12q0 2-2 2H4q-2 0-2-2V6q0-2 2-2zM5 12h14M8 9l-3 3 3 3M16 9l3 3-3 3",
+  volume: "M11 4 5 9H2v6h3l6 5zM15 8a6 6 0 0 1 0 8M18 5a10 10 0 0 1 0 14",
+  mute: "M11 4 5 9H2v6h3l6 5zM16 9l6 6m0-6-6 6",
   sports:
     "M6 3h12v5a6 6 0 0 1-12 0zM6 5H2v2q0 5 6 5M18 5h4v2q0 5-6 5M12 14v6M7 21h10",
   expand: "M8 3H3v5M16 3h5v5M3 16v5h5M21 16v5h-5",
@@ -2417,7 +2427,7 @@ function playerPreferences(container, embedded = true, onChange) {
   const options = document.createElement("details");
   options.className = "playbackSettings";
   const serverOptions = availableServers();
-  options.innerHTML = `<summary>Playback settings ${icon("down", 16)}</summary>
+  options.innerHTML = `<summary><span>${icon("adjust",18)}Playback settings</span>${icon("down", 16)}</summary>
  <div class="prefGrid">
  ${field("Playback speed", "rate", {})}
  ${field("Still watching check", "idle", { 0: "Off", 30: "30 minutes", 60: "1 hour", 90: "90 minutes", 120: "2 hours" })}
@@ -2537,16 +2547,29 @@ function markerData(t, code) {
 function mountPlayback(t, video, actions) {
   const cinema = $(".cinema"),
     screen = $("#screen");
+  const mixer = mediaBar(screen);
+  if (video) mixer.bindVideo(video);
   cinema.querySelector(".playbackSettings")?.remove();
   cinema.querySelector(".playTools")?.remove();
   const controls = document.createElement("div");
   controls.className = "playTools";
   controls.innerHTML =
-    '<button class="pip" hidden>Picture-in-picture</button><button class="episodePreview" hidden>Up next</button><span role="status"></span>';
-  const status = controls.querySelector("span"),
+    '<button class="pip" title="Picture-in-picture" aria-label="Picture-in-picture" hidden>'+icon("mini",18)+'<span>Mini player</span></button><button class="episodePreview" hidden>Up next</button><span role="status"></span>';
+  const status = controls.querySelector("[role=status]"),
     pip = controls.querySelector(".pip"),
     preview = controls.querySelector(".episodePreview");
-  cinema.querySelector(".transport").before(controls);
+  const footer = cinema.querySelector(".playerFooter");
+  if (footer) {
+    footer.querySelector(".transport").before(controls);
+    footer.after(status);
+    const episodes = cinema.querySelector(".episodeControls");
+    if (episodes) {
+      preview.innerHTML = icon("preview", 19);
+      preview.title = "Preview next episode";
+      preview.setAttribute("aria-label", preview.title);
+      episodes.querySelector("#next").before(preview);
+    }
+  } else cinema.querySelector(".transport").before(controls);
   let opts = playbackPrefs(),
     markers = [],
     episode = "",
@@ -2575,7 +2598,7 @@ function mountPlayback(t, video, actions) {
         style: opts.style,
       });
   }
-  const panel = playerPreferences(cinema, !video, (key, next) => {
+  const panel = playerPreferences(cinema.querySelector(".playerDeck") || cinema, !video, (key, next) => {
     opts = next;
     apply();
     if (key === "idle") reset();
@@ -2584,6 +2607,15 @@ function mountPlayback(t, video, actions) {
     if (!video && !peer && ["rate", "language", "size", "style"].includes(key))
       status.textContent = "Saved for compatible players.";
   });
+  if (footer) {
+    const summary = panel.querySelector("summary");
+    summary.title = "Playback settings";
+    summary.setAttribute("aria-label", summary.title);
+    summary.innerHTML = icon("adjust", 21);
+    panel.addEventListener("toggle", () => {
+      if (panel.open) panel.scrollIntoView({block:"nearest"});
+    });
+  }
   if (video) {
     const label = document.createElement("label");
     label.className = "addCues";
@@ -2678,6 +2710,7 @@ function mountPlayback(t, video, actions) {
   }
   function attach(e) {
     if (e.data.controls !== true) return;
+    mixer.bindPeer(e);
     if (!peer || peer.source !== e.source || peer.origin !== e.origin) {
       peer = { source: e.source, origin: e.origin };
       apply();
@@ -2701,6 +2734,7 @@ function mountPlayback(t, video, actions) {
     overlay?.remove();
     overlay = null;
     peer = null;
+    if (!video) mixer.reset();
     markers = [];
     screen.castPicker = null;
     currentTime = duration = 0;
@@ -2777,6 +2811,7 @@ function mountPlayback(t, video, actions) {
   }
   function dispose() {
     live = false;
+    mixer.dispose();
     clearInterval(timer);
     cleanup.abort();
     if (trackUrl) URL.revokeObjectURL(trackUrl);
@@ -2784,6 +2819,8 @@ function mountPlayback(t, video, actions) {
     skip?.remove();
     panel.remove();
     controls.remove();
+    preview.remove();
+    status.remove();
   }
   return { start, attach, sync, updatePreview, dispose, checkIdle, reset };
 }
@@ -3639,13 +3676,20 @@ function embedPlayer(t) {
     .split(":")
     .map((n) => (Number.isInteger(+n) && +n > 0 && +n <= 99999 ? +n : 1));
   openDialog(`<article class="cinema embed">
- <div class="filmhead"><button data-detail="${t.id}">${icon("left", 16)} Details</button><h2>${esc(t.title)}</h2></div>
+ <div class="filmhead"><button aria-label="Back to details" title="Back to details" data-detail="${t.id}">${icon("left", 22)}</button><h2>${esc(t.title)}</h2></div>
  <div id="screen"><p>Loading player…</p></div>
+ <div class="playerDeck">
+ <div class="playerFooter">
+ <div class="transport"><button id="retry" aria-label="Reload player" title="Reload player" hidden>${icon("retry",19)}</button><button id="shieldStop" aria-label="Stop player" title="Stop player" hidden>${icon("stop",19)}</button></div>
+ </div>
  <div id="loadHelp" hidden><span role="status"></span><button type="button"></button></div>
+ <div class="serverLine">
  <div class="serverBar" role="group" aria-label="Playback server">${available.map((i) => `<button type="button" aria-pressed="${server === playbackServers[i]}" data-server="${i}">${optionsById.get(i)}</button>`).join("")}</div>
- <div class="shieldInfo"><span id="shieldState">${shieldLabel()}</span>${canFilterTV() && !filteredTV ? '<button type="button" id="enableTVShield">Use ' + shieldName() + '</button>' : ""}<small>${filteredTV ? "Video-only player" : "Never install software offered inside a video."}</small></div>
- ${tv ? '<div class="selectors"><select id="season" aria-label="Season" disabled><option>Loading seasons…</option></select><select id="episode" aria-label="Episode" disabled><option>Loading episodes…</option></select></div>' : ""}
- <div class="transport"><button id="retry" hidden>Reload player</button><button id="shieldStop" hidden>Stop player</button><span id="embedNote" role="status"></span>${tv ? '<button class="primary" id="next" disabled>Next episode ›</button>' : ""}</div>
+ <div class="shieldInfo" title="${shieldLabel()}">${filteredTV ? icon("protect",16) : ""}<span id="shieldState">${shieldLabel()}</span><span id="embedNote" role="status"></span></div>
+ </div>
+ ${tv ? '<div class="episodeControls"><div class="selectors"><select id="season" aria-label="Season" disabled><option>Loading seasons…</option></select><select id="episode" aria-label="Episode" disabled><option>Loading episodes…</option></select></div><button id="next" title="Play next episode" aria-label="Play next episode" disabled>'+icon("nextEpisode",18)+'<span>Next episode</span></button></div>' : ""}
+ ${filteredTV ? "" : '<div class="serverWarning">Never install software offered inside a video.'+(canFilterTV()?'<button type="button" id="enableTVShield">Use ' + shieldName() + '</button>':"")+'</div>'}
+ </div>
  </article>`);
   const screen = $("#screen"),
     note = $("#embedNote"),
@@ -3848,6 +3892,16 @@ function embedPlayer(t) {
     if (filteredTV) {
       if (!frame || e.source !== frame.contentWindow || e.origin !== "null") return;
       if (e.data?.type === "wee:tv-sources") return showTVSources(e.data);
+      if (e.data?.type === "wee:tv-changing") {
+        const loading = frame;
+        clearStartup();
+        clock.pause();
+        note.textContent = "Changing quality…";
+        loadTimer = setTimeout(() => {
+          if (frame === loading) failed(true);
+        }, 18000);
+        return;
+      }
       if (e.data?.type === "wee:tv-unavailable") return failed(true);
       if (e.data?.type === "wee:tv-error") return failed();
       if (e.data?.type === "wee:tv-ready") {
@@ -4055,7 +4109,7 @@ function embedPlayer(t) {
     triedTV.clear();
     sourceBar.replaceChildren();
     sourceBar.hidden = true;
-    $("#shieldState").textContent = shieldLabel();
+    $("#shieldState").parentElement.title = $("#shieldState").textContent = shieldLabel();
   }
   resetTV();
   function switchTV(id, audio, automatic = false) {
@@ -4087,11 +4141,15 @@ function embedPlayer(t) {
     triedTV.add(active);
     const focused = sourceBar.contains(document.activeElement) ? document.activeElement.dataset.tvChoice : null;
     sourceBar.replaceChildren();
-    if (list.length > 1) list.forEach(({ id }, index) => {
+    if (list.length > 1) list.forEach(({ id, max }, index) => {
       const button = document.createElement("button");
       button.type = "button";
       button.dataset.tvChoice = String(id);
       button.textContent = index ? "Backup " + index : "Server 1";
+      if (Number.isInteger(max) && max >= 100 && max <= 8640) {
+        button.dataset.resolution = max === 2160 ? "4K" : max + "p";
+        button.title = "Source listed up to " + max + "p";
+      }
       button.setAttribute("aria-pressed", String(id === active));
       button.onclick = () => {
         if (id !== (tvPending ?? tvActive)) switchTV(id, tvAudio);
@@ -4110,7 +4168,7 @@ function embedPlayer(t) {
     sourceBar.hidden = !sourceBar.childElementCount;
     if (focused) Array.from(sourceBar.children).find((el) => el.dataset.tvChoice === focused)?.focus({preventScroll:true});
     const index = list.indexOf(selected);
-    $("#shieldState").textContent = (index ? shieldName() + " · Backup " + index : shieldLabel()) +
+    $("#shieldState").parentElement.title = $("#shieldState").textContent = (index ? shieldName() + " · Backup " + index : shieldLabel()) +
       (selected.audio.length === 1 && !["Original","English"].includes(audio) ? " · " + audio : "");
   }
   const protect = $("#enableTVShield");
@@ -4157,7 +4215,7 @@ function embedPlayer(t) {
     }
     tools.start(code());
     // Vidzee requires a standard iframe in a locked-down native WebView.
-    $("#shieldState").textContent = shieldLabel();
+    $("#shieldState").parentElement.title = $("#shieldState").textContent = shieldLabel();
     retry.hidden = stop.hidden = false;
     const url = filteredTV ? tvPlayerURL(path) : playerURL(server, path, t.imdb_id);
     const language = playbackPrefs().language;
@@ -5515,9 +5573,10 @@ document.addEventListener("keydown", (e) => {
   }
   if (
     !["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.key) ||
-    el.matches("video,iframe,input:not([type=checkbox]),textarea") ||
+    el.matches("video,iframe,input:not([type=checkbox],[type=range]),textarea") ||
+    (el.matches("input[type=range]") && ["ArrowLeft","ArrowRight"].includes(e.key)) ||
     (el.matches("select") &&
-      (!television() || !el.closest(".playbackSettings")))
+      (!television() || !el.closest(".playbackSettings,.mediaBar")))
   )
     return;
   if (
@@ -5548,6 +5607,8 @@ document.addEventListener("keydown", (e) => {
   if (television() && settings) {
     const grid = [...settings.querySelectorAll(".prefGrid select")];
     let dest;
+    if (settings.open && el.matches("summary") && e.key === "ArrowDown")
+      dest = grid[1] || grid[0];
     if (el.matches("select")) {
       if (e.key === "ArrowDown" && el.offsetTop === grid.at(-1).offsetTop)
         dest = settings.querySelector(".prefToggles input");

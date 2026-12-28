@@ -681,16 +681,18 @@ function sportsPlayer(x) {
   };
   layout();
   const screen = $("#screen");
+  const mixer = mediaBar(screen,{live:true});
   const attempted = new Set();
   let cleanup = () => {},
     generation = 0;
   function stop() {
     generation++;
+    mixer.reset();
     cleanup();
     cleanup = () => {};
     screen.replaceChildren();
   }
-  disposePlayer = stop;
+  disposePlayer = () => { stop(); mixer.dispose(); };
   function next() {
     for (let step = 1; step < servers.length; step++) {
       const i = (active + step) % servers.length;
@@ -794,7 +796,7 @@ function sportsPlayer(x) {
         (servers.length > 1 ? " or select another server." : ".");
     }
     if (source.kind === "direct") {
-      detach = directStream(screen, source.url, playing, failed, current);
+      detach = directStream(screen, source.url, playing, failed, current, false, mixer);
     } else {
       const frame = document.createElement("iframe");
       frame.title = x.title + " · " + name(i);
@@ -818,6 +820,7 @@ function sportsPlayer(x) {
             depth++, peer = peer.parent
           ) {
             if (peer !== frame.contentWindow) continue;
+            mixer.bindPeer(e);
             if (e.data.failed === true) failed();
             else if (e.data.playing === true) playing();
             return;
@@ -840,7 +843,7 @@ function sportsPlayer(x) {
 }
 
 let hlsLibrary;
-function directStream(screen, url, playing, failed, current, checking = false) {
+function directStream(screen, url, playing, failed, current, checking = false, mixer) {
   const video = document.createElement("video");
   video.controls = !checking;
   video.muted = checking;
@@ -859,6 +862,7 @@ function directStream(screen, url, playing, failed, current, checking = false) {
   video.autoplay = true;
   video.setAttribute("x-webkit-airplay", "allow");
   screen.append(video);
+  mixer?.bindVideo(video);
   let engine, stall;
   video.onplaying = () => {
     clearTimeout(stall);
@@ -900,6 +904,7 @@ function directStream(screen, url, playing, failed, current, checking = false) {
       capLevelToPlayerSize: true,
       ...(checking ? { startLevel: 0, maxMaxBufferLength: 6 } : {}),
     });
+    mixer?.bindHls(engine);
     engine.on(Hls.Events.ERROR, (_, err) => {
       if (err.fatal) failed();
     });
