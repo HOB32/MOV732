@@ -8,7 +8,7 @@ On small screens, use the stacked layers icon for servers and audio, the episode
 
 Use the speaker to mute, the slider for volume and the arrows inside the rectangle to switch between fitting the whole video and filling the frame. Filling can crop the edges. Use the sliders icon for subtitles, binge mode and other playback settings. Quality, volume and sizing are remembered on this device for the current profile. Some phones require the hardware volume buttons.
 
-**Android mini player** • Install the [latest APK](https://github.com/HOB32/MOV732/releases/latest/download/WeeMovies.apk) over the previous version. On supported Android 8+ phones and tablets, play a video and go Home. Use **Auto on Home** in the player settings to change this behaviour on your device. For players that do not report playback, choose **Mini player** before leaving the app.
+**Android mini player** • Install the [latest APK](https://github.com/HOB32/MOV732/releases/latest/download/WeeMovies.apk) over the previous version. On supported Android 8+ phones and tablets, enable **Auto on Home** in the player settings, play a video and go Home. Tap **Mini player** to open the window manually. If Android has disabled picture-in-picture, this button opens settings so you can allow it for WeeMovies.
 
 **Search and viewing guides** • Edit the curated picks and help answers in `scripts/build-guides.js`. Run `node scripts/build-guides.js` from the repository root to refresh the movie, TV and help pages, sitemap and robots file. Publish the generated directories and `assets/guides.css` with the app. Both hosts use weemovies.online as the canonical site. Guide links use catalogue IDs, and availability is checked against the active profile.
 

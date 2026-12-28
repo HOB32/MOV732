@@ -5,7 +5,7 @@ const path = require("node:path");
 const { chromium } = require("playwright-core");
 const base = "https://hob32.github.io/MOV732/";
 
-async function open(t, tv) {
+async function open(t, tv, { lateBridge = false } = {}) {
   const launch = channel => chromium.launch({ channel, chromiumSandbox: true });
   const browser = await launch("chrome").catch(() => launch("msedge"));
   t.after(() => browser.close());
@@ -24,12 +24,11 @@ async function open(t, tv) {
     window.messages = [];
     window.WeeMini = {postMessage: message => messages.push(message)};
   }, tv);
-  {
-    const script = fs.readFileSync(path.resolve(__dirname, "../android/pip.js"), "utf8");
-    const hosts = require("../blocker/rules.json")[1].condition.initiatorDomains;
-    await page.addInitScript({content:"(" + script + ")(" + JSON.stringify(hosts) + "," + !tv + ");"});
-    await page.addInitScript({path:path.resolve(__dirname, "../blocker/guard.js")});
-  }
+  const script = fs.readFileSync(path.resolve(__dirname, "../android/pip.js"), "utf8");
+  const hosts = require("../blocker/rules.json")[1].condition.initiatorDomains;
+  const bridge = {content:"(" + script + ")(" + JSON.stringify(hosts) + "," + !tv + ");"};
+  if (!lateBridge) await page.addInitScript(bridge);
+  await page.addInitScript({path:path.resolve(__dirname, "../blocker/guard.js")});
   await page.route("**/*", r => {
     const url = new URL(r.request().url());
     if (url.href.startsWith(base))
@@ -46,6 +45,10 @@ async function open(t, tv) {
   });
   await page.goto(base);
   await page.waitForSelector(".rail.ranked .card");
+  if (lateBridge) {
+    await page.addScriptTag(bridge);
+    await page.addScriptTag(bridge); // onPageFinished may repeat.
+  }
   return page;
 }
 
@@ -179,6 +182,42 @@ test("TV search stays visible and the remote can enter and leave results", async
   await p.waitForSelector(".query input:focus");
 });
 
+test("Android re-arms PiP after resume and keeps it armed while buffering", async t => {
+  const p = await open(t, false, {lateBridge:true});
+  await p.setViewportSize({width:1280,height:800});
+  await p.evaluate(() => embedPlayer({id:"522931",title:"Test film"}));
+  const v = p.frameLocator("#screen iframe").locator("#v");
+  await v.waitFor({state:"attached"});
+  assert.equal(await p.locator("#screen .miniTools").count(), 1);
+  const event = name => v.evaluate((_,event) =>
+    top.postMessage({type:"PLAYER_EVENT",data:{event}}, "https://hob32.github.io"), name);
+  const armed = () => p.waitForFunction(() => messages.at(-1)?.startsWith("on:"));
+  await event("play");
+  await armed();
+  await event("pause");
+  await p.waitForFunction(() => messages.at(-1) === "off");
+  await v.evaluate(video => {
+    Object.defineProperty(video,"paused",{value:false});
+    video.dispatchEvent(new Event("playing"));
+  });
+  await armed();
+  await p.evaluate(() => {
+    dispatchEvent(new Event("wee:mini-enter"));
+    messages.length = 0;
+    dispatchEvent(new Event("wee:mini-exit"));
+  });
+  await armed();
+  await v.evaluate(video => {
+    video.dispatchEvent(new Event("waiting"));
+    video.dispatchEvent(new Event("seeking"));
+  });
+  await v.dispatchEvent("playing");
+  await v.dispatchEvent("pause");
+  await p.waitForFunction(() => messages.at(-1) === "off");
+  assert.deepEqual(await p.evaluate(() => messages.filter(s=>s.startsWith("screen:"))),
+    ["screen:on","screen:off"]);
+});
+
 test("Android mini player tracks only active media, keeps the frame and restores controls", async t => {
   const p = await open(t, false);
   const start = () => p.evaluate(() => embedPlayer({id:"522931",title:"Test film"}));
@@ -224,6 +263,7 @@ test("Android mini player tracks only active media, keeps the frame and restores
   await playing();
   await p.evaluate(()=>dispatchEvent(new Event("wee:mini-stop")));
   await off();
+  await p.evaluate(()=>dispatchEvent(new Event("wee:mini-exit")));
   await p.locator("#screen video").dispatchEvent("playing");
   await playing();
   await p.click("dialog .close");

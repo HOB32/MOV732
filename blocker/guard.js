@@ -388,6 +388,7 @@
         const playing = type === "playing";
         window.weePlayed?.(playing);
         sendState(video, playing, type === "ended", {
+          buffering: (type === "seeking" || type === "waiting") && !video.paused,
           failed: type === "error" && video.error?.code !== 1,
         });
         if (type === "ended" || type === "error" || type === "emptied") {

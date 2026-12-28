@@ -1,6 +1,7 @@
 package io.github.hob32.weemovies;
 
 import android.app.Activity;
+import android.app.AppOpsManager;
 import android.app.PictureInPictureParams;
 import android.content.pm.PackageManager;
 import android.graphics.Rect;
@@ -121,21 +122,20 @@ public final class Main extends Activity {
     private FrameLayout root;
     private View video;
     private WebChromeClient.CustomViewCallback callback;
-    private boolean miniSupported, miniActive, autoMini, stopped;
+    private boolean miniSupported, miniActive, autoMini, stopped, enteringMini, explainedBlock;
+    private String playerScript;
     private Rect playerBounds;
 
     private boolean resumed, inlinePlaying;
     private void updateDisplay() {
-        // The WebView is invisible while Android owns the fullscreen view.
-        // Keep the visible root awake across those transitions, never in PiP.
+        // Keep the visible root awake across fullscreen transitions, never in PiP.
         root.setKeepScreenOn(resumed && !miniActive && (video != null || inlinePlaying));
     }
     private boolean installPlayerBridge(boolean tv) {
         boolean mini = !tv && Build.VERSION.SDK_INT >= 26 &&
                 getPackageManager().hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE);
         try {
-            if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER) ||
-                    !WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return false;
+            if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) return false;
             java.util.Set<String> origin = Collections.singleton("https://hob32.github.io");
             String script = "(" + asset("pip.js") + ")(" + new org.json.JSONArray(players) + "," + mini + ");";
             WebViewCompat.addWebMessageListener(web, "WeeMini", origin, (view, message, source, main, reply) -> {
@@ -143,13 +143,13 @@ public final class Main extends Activity {
                         view.getUrl() == null || !view.getUrl().startsWith(HOME) ||
                         message.getType() != androidx.webkit.WebMessageCompat.TYPE_STRING) return;
                 String command = message.getData();
-                if (command == null || command.length() > 100) return;
+                if (stopped || command == null || command.length() > 100) return;
                 if ("screen:on".equals(command) || "screen:off".equals(command)) {
                     inlinePlaying = "screen:on".equals(command);
                     updateDisplay();
                     return;
                 }
-                if (!miniSupported || stopped) return;
+                if (!miniSupported) return;
                 if ("open".equals(command)) {
                     if (hasWindowFocus()) enterMini(true);
                 } else if ("off".equals(command)) {
@@ -158,10 +158,14 @@ public final class Main extends Activity {
                     armMini(true, playerRect(command.substring(3)));
                 }
             });
-            WebViewCompat.addDocumentStartJavaScript(web, script, origin);
+            // Also retry after load if the message object wasn't ready at
+            // document start, or the WebView only supports the scoped listener.
+            playerScript = script;
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT))
+                WebViewCompat.addDocumentStartJavaScript(web, script, origin);
             return mini;
         } catch (Exception | LinkageError unsupported) {
-            return false;
+            return mini && playerScript != null;
         }
     }
     // Bounds are fractions of the WebView viewport in ten-thousandths.
@@ -191,6 +195,14 @@ public final class Main extends Activity {
     }
     private void armMini(boolean enabled, Rect bounds) {
         if (!miniSupported) return;
+        if (enabled && !autoMini && !miniActive && miniBlocked()) {
+            if (!explainedBlock && resumed) {
+                explainedBlock = true;
+                Toast.makeText(this, "Picture-in-picture is off. Tap Mini player in player settings to allow it.",
+                        Toast.LENGTH_LONG).show();
+            }
+            enabled = false;
+        }
         autoMini = enabled;
         if (!miniActive) playerBounds = bounds;
         updateMini();
@@ -200,18 +212,52 @@ public final class Main extends Activity {
         try { setPictureInPictureParams(miniParams()); }
         catch (IllegalStateException | IllegalArgumentException | SecurityException ignored) {}
     }
-    private void enterMini(boolean manual) {
-        if (!miniSupported || stopped || miniActive || isFinishing() || isDestroyed()) return;
+    private boolean miniBlocked() {
+        AppOpsManager ops = getSystemService(AppOpsManager.class);
+        if (ops == null) return false;
         try {
+            int mode = ops.checkOpNoThrow(AppOpsManager.OPSTR_PICTURE_IN_PICTURE,
+                    android.os.Process.myUid(), getPackageName());
+            return mode == AppOpsManager.MODE_IGNORED || mode == AppOpsManager.MODE_ERRORED;
+        } catch (SecurityException unavailable) { return false; }
+    }
+    private void openMiniSettings() {
+        Uri app = Uri.parse("package:" + getPackageName());
+        for (String action : new String[]{"android.settings.PICTURE_IN_PICTURE_SETTINGS",
+                android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS}) {
+            try {
+                startActivity(new Intent(action, app));
+                return;
+            } catch (android.content.ActivityNotFoundException | SecurityException unavailable) {}
+        }
+        Toast.makeText(this, "Allow picture-in-picture for WeeMovies in Android settings.",
+                Toast.LENGTH_LONG).show();
+    }
+    private void enterMini(boolean manual) {
+        if (!miniSupported || stopped || enteringMini || miniActive || isFinishing() ||
+                isDestroyed() || isInPictureInPictureMode()) return;
+        if (miniBlocked()) {
+            if (manual) openMiniSettings();
+            return;
+        }
+        try {
+            enteringMini = true;
             if (enterPictureInPictureMode(miniParams())) return;
         } catch (IllegalStateException | IllegalArgumentException | SecurityException ignored) {}
+        enteringMini = false;
         if (manual) Toast.makeText(this,
-                "Allow Picture-in-picture for WeeMovies in Android settings.", Toast.LENGTH_LONG).show();
+                "Couldn't open the mini player. Check picture-in-picture in Android settings.",
+                Toast.LENGTH_LONG).show();
+    }
+    // Gesture navigation can use auto-enter. Other launchers explicitly ask
+    // the activity to enter PiP, including on Android 12 and newer.
+    @Override public boolean onPictureInPictureRequested() {
+        if (autoMini) enterMini(false);
+        return true;
     }
     @Override protected void onUserLeaveHint() {
         super.onUserLeaveHint();
-        // Android 12+ handles the Home gesture using the preconfigured auto-enter flag.
-        if (autoMini && Build.VERSION.SDK_INT < 31) enterMini(false);
+        if (autoMini) enterMini(false);
     }
     private void miniEvent(String name) {
         if (miniSupported && !isDestroyed())
@@ -220,10 +266,13 @@ public final class Main extends Activity {
     @Override public void onPictureInPictureModeChanged(boolean active, Configuration config) {
         super.onPictureInPictureModeChanged(active, config);
         if (!miniSupported) return;
+        enteringMini = false;
         miniActive = active;
         updateDisplay();
         root.requestApplyInsets();
-        miniEvent(active ? "enter" : "exit");
+        // Dismissing PiP may report the mode change after onStop. Only a
+        // visible activity may allow a late stream to start playing again.
+        if (!stopped) miniEvent(active ? "enter" : "exit");
         if (!active) updateMini();
     }
 
@@ -266,6 +315,8 @@ public final class Main extends Activity {
             }
             @Override public void onPageFinished(WebView v, String url) {
                 if (url.startsWith(HOME)) {
+                    if (playerScript != null)
+                        v.evaluateJavascript("if (!window.weeMiniInstalled) " + playerScript, null);
                     String notify = filtered ? "if (self === top && location.href.startsWith('" + HOME + "')) {" + readyScript + "}" : "";
                     v.evaluateJavascript(clientStatus(tv, filtered) + notify, null);
                 }
@@ -352,7 +403,8 @@ public final class Main extends Activity {
                 callback = cb;
                 video = view;
                 updateDisplay();
-                web.setVisibility(View.INVISIBLE);
+                // Keep WebView compositing during the fullscreen-to-PiP handoff.
+                // The custom view is already above it and fills the window.
                 root.addView(video, -1,-1);
                 video.requestFocus();
                 video.setSystemUiVisibility(5894);
@@ -398,6 +450,8 @@ public final class Main extends Activity {
     @Override protected void onStop() {
         if (miniSupported) {
             stopped = true;
+            enteringMini = false;
+            inlinePlaying = false;
             armMini(false, null);
             miniEvent("stop");
             web.onPause();
@@ -411,6 +465,7 @@ public final class Main extends Activity {
     }
     @Override protected void onResume() {
         super.onResume();
+        enteringMini = false;
         resumed = true;
         updateDisplay();
         if (!miniSupported) web.onResume();

@@ -60,7 +60,11 @@ const moduleCode = `
   ready();
   document.body.dataset.ready = "yes";`;
 
-async function launch(t, ua, { hasTouch = false, hlsScript = "" } = {}) {
+async function launch(
+  t,
+  ua,
+  { hasTouch = false, hlsScript = "", playerScript = moduleCode } = {},
+) {
   const base = "https://hob32.github.io/MOV732/";
   const boot = (channel) => chromium.launch({ channel, chromiumSandbox: true });
   const browser =
@@ -129,7 +133,7 @@ async function launch(t, ua, { hasTouch = false, hlsScript = "" } = {}) {
         contentType: "application/javascript",
         body:
           u.pathname === "/js/main.js"
-            ? moduleCode
+            ? playerScript
             : u.hostname === "cdn.jsdelivr.net"
               ? hlsScript
               : "",
@@ -1113,8 +1117,7 @@ test("Video Shield keeps fullscreen, device picking and PiP under viewer control
   assert.equal(await video.count(), 1);
 });
 
-test("Android protected video arms PiP and wake signals, excluding other opaque windows", async (t) => {
-  const { p } = await launch(t, "Android 14");
+async function installAndroidBridge(p) {
   const fs = require("node:fs");
   const bridge = fs.readFileSync(
     path.resolve(__dirname, "../android/pip.js"),
@@ -1129,6 +1132,11 @@ test("Android protected video arms PiP and wake signals, excluding other opaque 
   }`,
   });
   await p.reload();
+}
+
+test("Android protected video arms PiP and wake signals, excluding other opaque windows", async (t) => {
+  const { p } = await launch(t, "Android 14");
+  await installAndroidBridge(p);
   await p.evaluate(() => embedPlayer({ id: "27205", title: "Test film" }));
   const media = p.frameLocator("#screen iframe").locator("video[slot=screen]");
   await media.waitFor();
@@ -1157,6 +1165,101 @@ test("Android protected video arms PiP and wake signals, excluding other opaque 
     "screen:off",
     "off",
   ]);
+});
+
+test("Android protected playback arms auto PiP and renders moving video in the mini player", async (t) => {
+  // Replace only the provider script. Let the browser generate all media events.
+  const { p } = await launch(t, "Android 14", {
+    hasTouch: true,
+    playerScript: `
+      const canvas = document.createElement("canvas");
+      canvas.width = 320;
+      canvas.height = 180;
+      const ctx = canvas.getContext("2d");
+      const video = document.querySelector("video");
+      video.muted = true;
+      video.srcObject = canvas.captureStream(24);
+      function draw(ms) {
+        const x = Math.floor(ms / 4) % canvas.width;
+        ctx.fillStyle = "blue";
+        ctx.fillRect(0, 0, 320, 180);
+        ctx.fillStyle = "red";
+        ctx.fillRect(x, 0, 160, 180);
+        ctx.fillRect(x - 320, 0, 160, 180);
+        requestAnimationFrame(draw);
+      }
+      requestAnimationFrame(draw);
+      video.play();`,
+  });
+  if (!(await p.evaluate(() => !!HTMLCanvasElement.prototype.captureStream)))
+    return t.skip("This browser build lacks canvas video capture");
+  await p.setViewportSize({ width: 390, height: 844 });
+  await installAndroidBridge(p);
+  await p.evaluate(() => embedPlayer({ id: "27205", title: "Test film" }));
+  const video = p.frameLocator("#screen iframe").locator("video[slot=screen]");
+  await video.waitFor();
+  const armed = () =>
+    p.waitForFunction(
+      () => signals.includes("screen:on") && signals.at(-1)?.startsWith("on:"),
+    );
+  await armed();
+  await video.evaluate((v) => v.pause());
+  await p.waitForFunction(() => signals.at(-1) === "off");
+  await video.evaluate((v) => v.play());
+  await armed();
+  const before = await video.evaluate((v) => v.currentTime);
+  await p.evaluate(() => dispatchEvent(new Event("wee:mini-enter")));
+  await p.setViewportSize({ width: 320, height: 180 });
+  await p.locator(".playerDeck").waitFor({ state: "hidden" });
+
+  // Check the composited window, since a playing video can still be obscured.
+  const colours = new Set();
+  const deadline = Date.now() + 5500;
+  while (colours.size < 2 && Date.now() < deadline) {
+    const png = await p.screenshot({
+      clip: { x: 160, y: 90, width: 1, height: 1 },
+    });
+    const [r, g, b] = await p.evaluate(async (encoded) => {
+      const bytes = Uint8Array.from(atob(encoded), (c) => c.charCodeAt(0));
+      const pixel = await createImageBitmap(
+        new Blob([bytes], { type: "image/png" }),
+      );
+      const ctx = document.createElement("canvas").getContext("2d");
+      ctx.drawImage(pixel, 0, 0);
+      pixel.close();
+      return [...ctx.getImageData(0, 0, 1, 1).data];
+    }, png.toString("base64"));
+    if (r > 200 && g < 50 && b < 50) colours.add("red");
+    if (b > 200 && g < 50 && r < 50) colours.add("blue");
+  }
+  assert.deepEqual(colours, new Set(["red", "blue"]));
+  assert.ok(
+    await video.evaluate(
+      (v, start) => !v.paused && v.currentTime > start,
+      before,
+    ),
+  );
+  await p.evaluate(() => dispatchEvent(new Event("wee:mini-stop")));
+  await p.waitForFunction(() => signals.at(-1) === "off");
+  // No activity or floating window is visible. Simulate a late autoplay
+  // attempt from a stream that just finished buffering.
+  const child = await (await p.locator("#screen iframe").elementHandle()).contentFrame();
+  const paused = () => child.waitForFunction(() => document.querySelector("video[slot=screen]")?.paused);
+  await paused();
+  await video.evaluate((v) => v.play());
+  await paused();
+  assert.equal(await p.evaluate(() => signals.at(-1)), "off");
+  await p.setViewportSize({ width: 1280, height: 800 });
+  await p.evaluate(() => dispatchEvent(new Event("wee:mini-exit")));
+  await video.evaluate((v) => v.play());
+  await armed();
+  await p.locator(".screenFullscreen").click();
+  await p.waitForFunction(() => document.fullscreenElement || document.querySelector("#screen.screenExpanded"));
+  await p.setViewportSize({ width: 384, height: 216 });
+  await p.evaluate(() => dispatchEvent(new Event("wee:mini-enter")));
+  await p.locator(".playerDeck").waitFor({ state: "hidden" });
+  assert.deepEqual(await video.boundingBox(), {x:0, y:0, width:384, height:216});
+  assert.equal(await video.evaluate((v) => v.paused), false);
 });
 
 test("The TV frame never loads third-party content as a normal, unsandboxed page", async (t) => {

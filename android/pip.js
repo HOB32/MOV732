@@ -1,13 +1,14 @@
 // Top-level Android playback signals. Only capable handhelds show PiP tools.
 function miniPlayer(hosts, miniEnabled = true) {
   if (self !== top || !location.href.startsWith("https://hob32.github.io/MOV732/") ||
-      !window.WeeMini) return;
+      !window.WeeMini || window.weeMiniInstalled) return;
+  window.weeMiniInstalled = true;
   const allowed = new Set(hosts.map((host) => "https://" + host));
   const send = (value) => window.WeeMini.postMessage(value);
   let auto = true;
   try { auto = localStorage.getItem("weeAutoMini") !== "off"; } catch {}
 
-  document.addEventListener("DOMContentLoaded", () => {
+  function install() {
     const dialog = document.querySelector("dialog");
     if (!dialog) return;
     const style = document.createElement("style");
@@ -41,7 +42,7 @@ function miniPlayer(hosts, miniEnabled = true) {
       <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="4" width="20" height="16" rx="2"/><rect x="12" y="11" width="7" height="6" rx="1" fill="currentColor"/></svg>
       Mini player</button><label><input type="checkbox">Auto on Home</label>`;
     const button = bar.querySelector("button"), toggle = bar.querySelector("input");
-    let screen, media, peer, playing = false, mini = false, last = "off", pending;
+    let screen, media, peer, playing = false, mini = false, suspended = false, last = "off", pending;
     function sync() {
       if (!miniEnabled) return;
       let state = "off";
@@ -54,7 +55,14 @@ function miniPlayer(hosts, miniEnabled = true) {
       }
       if (last !== state) send(last = state);
     }
+    function pauseMedia() {
+      if (media instanceof HTMLVideoElement) media.pause();
+      else peer?.source.postMessage({type:"wee:control", command:"pause"}, peer.origin);
+    }
     function setPlaying(value) {
+      // A late canplay or source change can restart audio after Android
+      // stopped the activity without opening a floating window.
+      if (suspended && value) return pauseMedia();
       if (value === playing) return;
       playing = value;
       send(value ? "screen:on" : "screen:off");
@@ -79,7 +87,8 @@ function miniPlayer(hosts, miniEnabled = true) {
       setPlaying(false);
       if (!screen) return bar.remove();
       const footer=screen.parentElement.querySelector(".playerFooter");
-      if (miniEnabled && footer) footer.querySelector(".transport").before(bar);
+      const transport = footer?.querySelector(".transport");
+      if (miniEnabled && transport) transport.before(bar);
       else if (miniEnabled && bar.previousElementSibling !== screen) screen.after(bar);
       button.disabled = !media;
       if (media instanceof HTMLVideoElement && !media.paused && media.readyState >= 3)
@@ -97,20 +106,41 @@ function miniPlayer(hosts, miniEnabled = true) {
     // can report playback. No frame receives the native interface.
     window.addEventListener("message", e => {
       if (!(media instanceof HTMLIFrameElement) || !media.isConnected ||
-          !dialog.open || e.data?.type !== "wee:state" ||
-          e.data.controls !== true || typeof e.data.playing !== "boolean") return;
+          !dialog.open) return;
       // Only the mounted video-only page may send opaque-origin playback signals.
       const shield = media.getAttribute("sandbox") === "allow-scripts" &&
         media.src.split("?")[0] === "https://hob32.github.io/MOV732/assets/tv-player.html";
       if (shield ? (e.origin !== "null" || e.source !== media.contentWindow)
                  : !allowed.has(e.origin)) return;
+      // Some backup players report their own events before the video bridge
+      // can see a duration. Accept them only from the mounted direct source.
+      if (!shield && e.source === media.contentWindow && e.origin === new URL(media.src).origin) {
+        let event = e.data;
+        if (typeof event === "string" && event.length < 4096) {
+          try { event = JSON.parse(event); } catch { return; }
+        }
+        let action;
+        if (e.origin === "https://cinesrc.st" && typeof event?.type === "string" &&
+            event.type.startsWith("cinesrc:")) action = event.type.slice(8);
+        else if (["https://playapi.cyou", "https://videasy.xyz"].includes(e.origin) &&
+            event?.type === "PLAYER_EVENT") action = event.data?.event;
+        if (["play","pause","ended","error"].includes(action)) {
+          if (peer && peer.source !== e.source) return;
+          peer = {source:e.source, origin:e.origin};
+          setPlaying(action === "play");
+          return;
+        }
+      }
+      if (e.data?.type !== "wee:state" || e.data.controls !== true ||
+          typeof e.data.playing !== "boolean") return;
       try {
         let source = e.source;
         for (let i = 0; i < 5 && source && source !== window; i++, source = source.parent) {
           if (source !== media.contentWindow) continue;
           if (e.data.playing) peer = {source:e.source, origin:shield ? "*" : e.origin};
           else if (peer && peer.source !== e.source) return;
-          setPlaying(e.data.playing && !e.data.ended && !e.data.failed);
+          setPlaying((e.data.playing || (playing && e.data.buffering === true)) &&
+            !e.data.ended && !e.data.failed);
           return;
         }
       } catch {}
@@ -126,13 +156,29 @@ function miniPlayer(hosts, miniEnabled = true) {
       document.documentElement.classList.toggle("weeMini", active);
       if (!active) boundsChanged();
     }
-    window.addEventListener("wee:mini-enter", () => mode(true));
-    window.addEventListener("wee:mini-exit", () => mode(false));
+    window.addEventListener("wee:mini-enter", () => {
+      suspended = false;
+      mode(true);
+    });
+    window.addEventListener("wee:mini-exit", () => {
+      suspended = false;
+      mode(false);
+      // A stopped Activity discards incoming messages. Replay even unchanged
+      // bounds on resume so a second Home gesture still has a live PiP request.
+      if (playing) {
+        last = "off";
+        send("screen:on");
+        sync();
+      }
+    });
     window.addEventListener("wee:mini-stop", () => {
-      if (media instanceof HTMLVideoElement) media.pause();
-      else peer?.source.postMessage({type:"wee:control", command:"pause"}, peer.origin);
+      suspended = true;
+      pauseMedia();
       setPlaying(false);
       mode(false);
     });
-  }, {once:true});
+  }
+  if (document.readyState === "loading")
+    document.addEventListener("DOMContentLoaded", install, {once:true});
+  else install();
 }
