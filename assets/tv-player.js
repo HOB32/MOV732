@@ -184,6 +184,14 @@
   // These are menu choices in one supported player, not more iframe origins.
   // Never pass markup, provider names or stream URLs over the message channel.
   const families = ["Crown", "Express", "Swift"];
+  function parseHeight(label) {
+    if (/^Auto$/i.test(label)) return 0;
+    if (/^(4K|UHD|4K UHD)$/i.test(label)) return 2160;
+    if (/^(Full HD|FHD)$/i.test(label)) return 1080;
+    const match =
+      /^([1-8]\d{2,3})p?(?:\s*(?:SD|HD|FHD|UHD|4K|QHD|Full HD))?$/i.exec(label);
+    if (match && Number(match[1]) <= 8640) return Number(match[1]);
+  }
   function sourceMenu(menu) {
     const sources = new Map();
     let selected;
@@ -194,15 +202,15 @@
         continue;
       const label = button.textContent.trim().replace(/\s+/g, " ");
       const match =
-        /^(?:👑 |🌟 |✨ )?(Crown|Express|Swift) (Original Audio|English|Hindi|Tamil|Telugu|Malayalam|Kannada) (Auto|\d{3,4}p?)$/.exec(
+        /^(?:👑 |🌟 |✨ )?(Crown|Express|Swift) (Original Audio|English|Hindi|Tamil|Telugu|Malayalam|Kannada) (.+)$/.exec(
           label,
         );
       if (!match || (series && match[1] === "Express")) continue;
       const id = families.indexOf(match[1]);
       const audio = match[2] === "Original Audio" ? "Original" : match[2];
-      const item = { id, audio, button, quality: parseInt(match[3], 10) || 0 };
-      if (item.quality > 8640 || (item.quality < 100 && match[3] !== "Auto"))
-        continue;
+      const quality = parseHeight(match[3]);
+      if (quality === undefined) continue;
+      const item = { id, audio, button, quality };
       let family = sources.get(id);
       if (!family) sources.set(id, (family = new Map()));
       // Keep each resolution. Copies of one menu item are not new servers.
@@ -221,10 +229,31 @@
       restore = 0;
     let requested = "auto",
       lastMenu = "";
-    // Remember what this track actually delivered when offering it again.
-    // A provider's single-file label can differ from the decoded frame size.
+    // Keep the routing key separate from the actual heights. A single Auto
+    // button can have many HLS levels, even alongside separate video files.
     const measured = new Map();
     const trackKey = ({ id, audio, quality }) => [id, audio, quality].join(":");
+    const staleOptions = new WeakSet();
+    function available(variants) {
+      const routes = new Map();
+      let adaptive = variants.has(0) ? 0 : undefined;
+      for (const [key, item] of variants) {
+        const known = measured.get(trackKey(item));
+        if (known?.auto && adaptive === undefined) adaptive = key;
+        for (const h of known?.levels || [key]) {
+          if (h > 0 && (!routes.has(h) || key === adaptive)) routes.set(h, key);
+        }
+      }
+      const levels = [...routes.keys()].sort((a, b) => b - a);
+      return { levels, adaptive, routes };
+    }
+    function target(variants) {
+      const { levels, adaptive, routes } = available(variants);
+      const goal = requested === "best" ? levels[0] : requested;
+      if (routes.has(goal)) return routes.get(goal);
+      if (adaptive !== undefined) return adaptive;
+      return routes.get(levels.find((n) => n <= 1080) || levels.at(-1));
+    }
     let engine;
     // Use the bundled HLS library's public level API for the video we display.
     // A provider menu can mark the previous level active until the next segment.
@@ -261,26 +290,20 @@
       for (const button of document.querySelectorAll(
         "#ap-quality-options > button.ap-menu-option",
       )) {
-        const label = button.textContent.trim().replace(/\s+/g, " ");
+        const height = parseHeight(
+          button.textContent.trim().replace(/\s+/g, " "),
+        );
         if (
+          staleOptions.has(button) ||
+          height === undefined ||
           button.disabled ||
-          button.getAttribute("aria-disabled") === "true" ||
-          !/^(?:Auto|[1-8]\d{2,3}p(?:\s*(?:SD|HD|FHD|UHD|4K))?)$/i.test(label)
+          button.getAttribute("aria-disabled") === "true"
         )
           continue;
-        const height = parseInt(label, 10) || 0;
-        if (height > 8640) continue;
         choices.set(height, button);
         if (button.classList.contains("active")) active = height;
       }
       return { choices, active };
-    }
-    function target(variants) {
-      const heights = [...variants.keys()].sort((a, b) => b - a);
-      if (requested === "best") return heights[0];
-      if (variants.has(requested)) return requested;
-      if (variants.has(0)) return 0;
-      return heights.find((n) => n <= 1080) || heights.at(-1);
     }
     function choose(id, audio, qualityChange = false) {
       const { sources, selected } = sourceMenu(menu);
@@ -309,6 +332,8 @@
       }
       switching = item;
       lastMenu = "";
+      for (const button of renditions().choices.values())
+        staleOptions.add(button);
       if (qualityChange) notify({ type: "wee:tv-changing" });
       display(false);
       item.button.click();
@@ -318,84 +343,82 @@
       const { sources, selected } = sourceMenu(menu);
       if (!selected) return;
       const variants = sources.get(selected.id).get(selected.audio);
+      const height = video.videoHeight;
       const { choices, active } = renditions();
-      // A progressive source can have several file choices. Ignore the HLS
-      // menu left behind by the previous source when changing to a file.
-      const files = variants.size > 1;
-      const adaptive = !files || selected.quality === 0;
-      const hlsLevels = [
+      const hlsLevels = (engine?.levels || [])
+        .map((level) => level.height)
+        .filter((h) => Number.isInteger(h) && h >= 100 && h <= 8640);
+      const levels = [
         ...new Set(
-          (engine?.levels || [])
-            .map((level) => level.height)
-            .filter((h) => Number.isInteger(h) && h >= 100 && h <= 8640),
+          hlsLevels.length
+            ? hlsLevels
+            : [...choices.keys()].filter((h) => h > 0),
         ),
       ].sort((a, b) => b - a);
-      function publish(levels, auto, active) {
-        const height = video.videoHeight;
-        if (
-          !files &&
-          video.readyState >= 2 &&
-          (levels.length > 1 || height >= 100)
-        ) {
-          measured.set(
-            trackKey(selected),
-            levels.length > 1 ? levels : [height],
-          );
-        }
-        notify({ type: "wee:media", levels, auto, selected: active, height });
+      const adaptive =
+        levels.length > 1 && (hlsLevels.length > 0 || choices.has(0));
+      if (levels.length > 1 || (video.readyState >= 2 && height >= 100)) {
+        measured.set(trackKey(selected), {
+          levels: levels.length > 1 ? levels : [height],
+          auto: adaptive,
+        });
       }
-      if (adaptive && hlsLevels.length) {
-        const levels = files
-          ? [...new Set([...hlsLevels, ...variants.keys()])]
-              .filter((n) => n > 0)
-              .sort((a, b) => b - a)
-          : hlsLevels;
-        const key = "hls:" + levels.join(",");
-        if (apply || lastMenu !== key) {
-          lastMenu = key;
-          const height = requested === "best" ? levels[0] : requested;
-          const index = engine.levels.findIndex(
-            (level) => level.height === height,
-          );
-          if (files && index < 0 && variants.has(height))
-            return choose(selected.id, selected.audio, true);
-          if (index !== engine.manualLevel) {
-            engine.capLevelToPlayerSize = index < 0;
-            engine.currentLevel = index;
-          }
-        }
-        const current = engine.autoLevelEnabled
-          ? 0
-          : engine.levels[engine.manualLevel]?.height || 0;
-        return publish(levels, true, current);
-      }
-      const menuLevels = files ? variants : choices;
-      const levels = [...menuLevels.keys()]
-        .filter((h) => h > 0)
-        .sort((a, b) => b - a);
-      const key = JSON.stringify([selected.id, selected.audio, levels]);
-      const automatic = files
-        ? variants.has(0)
-        : choices.has(0) || !selected.quality;
+      const menuState = available(variants);
+      const key = JSON.stringify([
+        trackKey(selected),
+        hlsLevels.length > 0,
+        levels,
+      ]);
+      const desired = requested === "best" ? menuState.levels[0] : requested;
       if (apply || lastMenu !== key) {
         lastMenu = key;
-        if (files && selected.quality !== target(variants))
+        // Restrict a file switch to a new request or the first menu. A resize
+        // that corrects a bad file label must not start a second switch.
+        if (
+          variants.size > 1 &&
+          (apply || requested === "auto") &&
+          selected.quality !== target(variants)
+        )
           return choose(selected.id, selected.audio, true);
-        if (!files && choices.size) {
-          const height = target(choices);
-          if (height !== active && choices.has(height))
-            choices.get(height).click();
+        if (hlsLevels.length) {
+          const index = engine.levels.findIndex(
+            (level) => level.height === desired,
+          );
+          if (index !== engine.manualLevel) {
+            engine.capLevelToPlayerSize = index < 0;
+            // An immediate currentLevel assignment discards buffered audio.
+            // Keep the playing fragment and change on the next boundary.
+            if ("nextLevel" in engine) engine.nextLevel = index;
+            else engine.currentLevel = index;
+          }
+        } else if (choices.size > 1) {
+          const level = choices.has(desired)
+            ? desired
+            : choices.has(0)
+              ? 0
+              : levels[0];
+          if (level !== active && choices.has(level))
+            choices.get(level).click();
         }
       }
-      publish(
-        levels,
-        automatic,
-        files
-          ? selected.quality
-          : choices.size
-            ? renditions().active
-            : selected.quality,
-      );
+      let picked = height || selected.quality;
+      if (hlsLevels.length && adaptive)
+        picked = engine.autoLevelEnabled
+          ? 0
+          : engine.levels[engine.manualLevel]?.height || 0;
+      else if (!hlsLevels.length && choices.size > 1)
+        picked = renditions().active;
+      else if (selected.quality === 0 && requested === "auto") picked = 0;
+      const mixed = variants.size > 1 && menuState.adaptive !== undefined;
+      notify({
+        type: "wee:media",
+        sourceId: selected.id,
+        levels: menuState.levels,
+        auto: adaptive || mixed,
+        mixed,
+        selected: picked,
+        height,
+      });
     }
     function setQuality(value) {
       if (
@@ -440,18 +463,15 @@
           family.get("Original") ||
           family.values().next().value;
         const track = variants.values().next().value;
-        const known = variants.size === 1 && measured.get(trackKey(track));
-        const levels = (known || [...variants.keys()])
-          .filter((n) => n > 0)
-          .sort((a, b) => b - a)
-          .slice(0, 32);
+        const known = measured.get(trackKey(track));
+        const { levels, adaptive } = available(variants);
         return [
           {
             id,
             audio: [...family.keys()],
             track: track.audio,
-            levels,
-            auto: variants.has(0) && (!known || levels.length > 1),
+            levels: levels.slice(0, 32),
+            auto: adaptive !== undefined && (!known || levels.length > 1),
             max: levels[0] || 0,
           },
         ];
@@ -491,13 +511,14 @@
     });
     video.addEventListener("loadedmetadata", () => {
       switching = null;
+      restorePosition(true);
       update();
     });
-    function restorePosition() {
+    function restorePosition(early = false) {
       // Some sources reset their playhead after metadata has loaded.
       if (switching || !restore) return;
       const position = restore;
-      restore = 0;
+      if (!early) restore = 0;
       if (
         position < video.duration &&
         Math.abs(video.currentTime - position) > 0.75
@@ -530,8 +551,10 @@
         return;
       const { id, audio, quality } = event.data;
       if (quality !== undefined) {
+        const { selected, sources } = sourceMenu(menu);
         if (
-          !sourceMenu(menu).sources.get(id)?.has(audio) ||
+          selected?.audio !== audio ||
+          !sources.get(id)?.has(audio) ||
           !(
             quality === "auto" ||
             (Number.isInteger(quality) && quality >= 100 && quality <= 8640)
@@ -695,7 +718,9 @@
         video.webkitSupportsPresentationMode?.("picture-in-picture")
       );
     let locked = false,
-      preferences;
+      preferences,
+      sound,
+      fit;
     function audioState() {
       notify({
         type: "wee:media",
@@ -705,6 +730,16 @@
         rate: video.playbackRate,
       });
     }
+    function restoreSound() {
+      if (!sound) return;
+      if (!locked && Math.round(video.volume * 100) !== sound.volume) {
+        try {
+          video.volume = sound.volume / 100;
+        } catch {}
+        locked = Math.round(video.volume * 100) !== sound.volume;
+      }
+      if (video.muted !== sound.muted) video.muted = sound.muted;
+    }
     function mix(data) {
       if (
         ["mix", "sound"].includes(data.command) &&
@@ -713,20 +748,28 @@
         data.volume <= 100 &&
         typeof data.muted === "boolean"
       ) {
-        if (!locked && Math.round(video.volume * 100) !== data.volume) {
-          try {
-            video.volume = data.volume / 100;
-          } catch {}
-          locked = Math.round(video.volume * 100) !== data.volume;
-        }
-        video.muted = data.muted;
+        sound = { volume: data.volume, muted: data.muted };
+        restoreSound();
         audioState();
       }
       if (
         ["mix", "fit"].includes(data.command) &&
         ["cover", "contain"].includes(data.fit)
-      )
-        video.style.setProperty("object-fit", data.fit, "important");
+      ) {
+        fit = data.fit;
+        video.style.setProperty("object-fit", fit, "important");
+      }
+      if (
+        data.command === "mix" &&
+        data.resync === true &&
+        video.readyState >= 2 &&
+        !video.ended &&
+        !video.seeking
+      ) {
+        // Explicit recovery only. Reposition the audio and video decoders
+        // together, without a frame reload or a separate audio clock.
+        video.currentTime = video.currentTime;
+      }
       if (["mix", "quality"].includes(data.command))
         sources.setQuality(data.quality);
     }
@@ -798,11 +841,12 @@
         video.dataset.cueSize = data.size;
       if (["standard", "contrast", "yellow"].includes(data.style))
         video.dataset.cueStyle = data.style;
-      if (
-        [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2].includes(data.rate) &&
-        video.playbackRate !== data.rate
-      )
-        video.playbackRate = data.rate;
+      if ([0.5, 0.75, 1, 1.25, 1.5, 1.75, 2].includes(data.rate)) {
+        if ("preservesPitch" in video) video.preservesPitch = true;
+        if (video.defaultPlaybackRate !== data.rate)
+          video.defaultPlaybackRate = data.rate;
+        if (video.playbackRate !== data.rate) video.playbackRate = data.rate;
+      }
       const tracks = Array.from(video.textTracks).filter((t) =>
         ["subtitles", "captions"].includes(t.kind),
       );
@@ -812,7 +856,17 @@
       if (match || data.language === "off")
         for (const t of tracks) t.mode = t === match ? "showing" : "disabled";
     }
-    video.addEventListener("loadedmetadata", applyPreferences);
+    // A replacement file uses the same element. Restore the viewer's mix
+    // before it starts, including providers that reset it during metadata.
+    video.addEventListener("loadedmetadata", () => {
+      restoreSound();
+      applyPreferences();
+      if (fit) video.style.setProperty("object-fit", fit, "important");
+    });
+    video.addEventListener("loadeddata", () => {
+      restoreSound();
+      applyPreferences();
+    });
     video.textTracks.addEventListener("addtrack", applyPreferences);
     window.addEventListener("message", (e) => {
       if (e.source !== parent || e.origin !== location.origin) return;

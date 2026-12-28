@@ -144,7 +144,8 @@ function mediaBar(
   }
   const label = (n) => (n === 2160 ? "2160p · 4K" : n + "p");
   const transfers = new Map();
-  function showQuality(raw, adaptive, active, height) {
+  let pendingQuality;
+  function showQuality(raw, adaptive, active, height, mixed = false) {
     const levels = [
       ...new Set(
         Array.isArray(raw) ? raw.slice(0, 32).filter(validHeight) : [],
@@ -154,18 +155,18 @@ function mediaBar(
     const selectedServer = footer?.parentElement.querySelector(
       'button[data-tv-choice][aria-pressed="true"]',
     );
-    const fixed = levels.length < 2;
+    const fixed = levels.length < 2 && !(mixed && adaptive && levels.length);
     const available = fixed ? current || levels[0] : levels[0];
     if (selectedServer && available) {
-      selectedServer.dataset.resolution =
-        available === 2160 ? "4K" : available + "p";
-      selectedServer.title =
-        (fixed ? "Playing at " : "Up to ") + available + "p";
+      const badge = current || available;
+      selectedServer.dataset.resolution = badge === 2160 ? "4K" : badge + "p";
+      selectedServer.title = (current ? "Playing at " : "Up to ") + badge + "p";
     }
     const sources = peer?.expected === "null" ? qualitySources?.() || [] : [];
     const key = JSON.stringify([
       levels,
       adaptive,
+      mixed,
       active,
       current,
       settings.quality,
@@ -181,8 +182,10 @@ function mediaBar(
       add(available ? label(available) : auto ? "Auto" : "Source", "source");
     } else {
       const actual = current || active;
-      if (auto) add("Auto" + (actual ? " · " + actual + "p" : ""), "auto");
-      add("Best · " + (levels[0] === 2160 ? "4K" : label(levels[0])), "best");
+      if (auto)
+        add("Auto" + (actual && !active ? " · " + actual + "p" : ""), "auto");
+      if (levels.length > 1)
+        add("Best · " + (levels[0] === 2160 ? "4K" : label(levels[0])), "best");
       for (const level of levels) add(label(level), level);
       const selected = levels.includes(active)
         ? active
@@ -190,7 +193,9 @@ function mediaBar(
           ? "auto"
           : levels[0];
       quality.value = String(
-        settings.quality === "best" && active === levels[0] ? "best" : selected,
+        levels.length > 1 && settings.quality === "best" && active === levels[0]
+          ? "best"
+          : selected,
       );
     }
     // Selecting a backup is explicit. Never load a second stream to probe it.
@@ -198,7 +203,7 @@ function mediaBar(
       const group = document.createElement("optgroup");
       group.label = source.name + " · " + source.audio;
       const options = [...new Set(source.levels)].sort((a, b) => b - a);
-      if (fixed && source.auto) options.unshift("auto");
+      if (source.auto && (fixed || !options.length)) options.unshift("auto");
       for (const level of options) {
         if (fixed ? level === available : levels.includes(level)) continue;
         const id = "source-" + source.id + "-" + level;
@@ -235,8 +240,11 @@ function mediaBar(
     const best = Math.max(0, ...levels.map((l) => l.height || 0));
     const target = settings.quality === "best" ? best : settings.quality;
     const index = levels.findIndex((l) => l.height === target);
-    engine.capLevelToPlayerSize = index < 0;
-    if (index !== engine.manualLevel) engine.currentLevel = index;
+    if (index !== engine.manualLevel) {
+      engine.capLevelToPlayerSize = index < 0;
+      if ("nextLevel" in engine) engine.nextLevel = index;
+      else engine.currentLevel = index;
+    }
     hlsUpdate();
   }
   quality.onchange = () => {
@@ -246,8 +254,7 @@ function mediaBar(
       // Keep displaying the current quality until the replacement is ready.
       quality.value = quality.dataset.current;
       if (switchQuality?.(transfer.id, transfer.audio, transfer.level)) {
-        settings.quality = transfer.level;
-        save();
+        pendingQuality = transfer;
       }
       return;
     }
@@ -257,8 +264,18 @@ function mediaBar(
       !validHeight(Number(selected))
     )
       return;
-    settings.quality = Number(selected) || selected;
+    const level = Number(selected) || selected;
     quality.dataset.current = selected;
+    if (peer?.expected === "null" && validHeight(level)) {
+      const id = footer?.parentElement.querySelector(
+        'button[data-tv-choice][aria-pressed="true"]',
+      )?.dataset.tvChoice;
+      pendingQuality = { id: id === undefined ? undefined : Number(id), level };
+      send("quality", { quality: level });
+      return;
+    }
+    pendingQuality = undefined;
+    settings.quality = level;
     save();
     if (engine) applyLevel();
     else send("quality", { quality: settings.quality });
@@ -271,25 +288,38 @@ function mediaBar(
       data.volume <= 100 &&
       typeof data.muted === "boolean"
     ) {
-      paintSound(data.volume, data.muted);
-      if (
-        !locked &&
-        !slider.matches(":active") &&
-        data.volume !== settings.volume
-      ) {
-        settings.volume = data.volume;
-        if (data.volume) lastVolume = data.volume;
-        save();
-      }
+      // File loads and autoplay can temporarily reset the media element.
+      // Only the viewer's volume controls should change profile preferences.
+      if (!slider.matches(":active")) paintSound(data.volume, data.muted);
     }
     if (speed && rates.includes(data.rate)) speed.value = String(data.rate);
-    if (Array.isArray(data.levels))
+    if (Array.isArray(data.levels)) {
+      // Never save a claimed 4K preference on the strength of a menu label.
+      // A failed switch, or a file that decodes at 720p, keeps the last setting.
+      if (
+        pendingQuality &&
+        (pendingQuality.id === undefined || pendingQuality.id === data.sourceId)
+      ) {
+        const wanted = pendingQuality.level;
+        if (
+          wanted === "auto" ||
+          (data.selected === wanted && data.height === wanted)
+        ) {
+          settings.quality = wanted;
+          pendingQuality = undefined;
+          save();
+        } else if (validHeight(data.height) && !data.levels.includes(wanted)) {
+          pendingQuality = undefined;
+        }
+      }
       showQuality(
         data.levels,
         data.auto === true,
         validHeight(data.selected) ? data.selected : 0,
         data.height,
+        data.mixed === true,
       );
+    }
   }
   window.addEventListener(
     "message",
@@ -308,6 +338,7 @@ function mediaBar(
   function reset() {
     listener?.abort();
     listener = peer = engine = video = null;
+    pendingQuality = undefined;
     lastOptions = "";
     transfers.clear();
     locked = false;
@@ -362,5 +393,19 @@ function mediaBar(
     cleanup.abort();
     bar.remove();
   }
-  return { reset, bindPeer, bindVideo, bindHls, dispose };
+  function restore() {
+    pendingQuality = undefined;
+    settings.quality = "auto";
+    settings.fit = "contain";
+    if (speed) speed.value = "1";
+    save();
+    displayFit();
+    if (video) {
+      setSound();
+      applyLevel();
+      if (video.readyState >= 2 && !video.ended && !video.seeking)
+        video.currentTime = video.currentTime;
+    } else send("mix", { ...mix(), resync: true });
+  }
+  return { reset, bindPeer, bindVideo, bindHls, restore, dispose };
 }
