@@ -12,7 +12,7 @@ const playerPage = `
   <div role="dialog">Please install Ad Blocker Unlimited to unlock the content</div>
   <video poster="https://ads.invalid/poster.jpg"></video>
   <div id="ap-server-options">
-    <button class="ap-menu-option active">👑 Crown English 1080p</button>
+    <button class="ap-menu-option active">👑 Crown Original Audio 1080p</button>
     <button class="ap-menu-option">👑 Crown Tamil 720p</button>
     <button class="ap-menu-option">🌟 Express Original Audio 2160</button>
     <button class="ap-menu-option">🌟 Express Original Audio 1080</button>
@@ -226,6 +226,9 @@ test("TV source selection groups resolutions, keeps audio separate and never loa
     .locator(".active")
     .filter({ hasText: "Tamil" })
     .waitFor({ state: "attached" });
+  // Different-language backups require an explicit server selection.
+  await p.waitForSelector(".resolution select:disabled");
+  assert.equal(await p.locator(".resolution optgroup").count(), 0);
   await rows.nth(1).press("Enter");
   await p.waitForSelector('[data-tv-choice="1"][aria-pressed="true"]');
   assert.match(await player.locator(".active").textContent(), /1080/);
@@ -251,6 +254,14 @@ test("The toolbar controls the active stream and keeps the selected quality, sou
   const backup = p.locator('button[data-tv-choice="1"]');
   const source = p.frameLocator("#screen iframe").locator(".active");
   await quality.waitFor();
+  await video.evaluate((v) =>
+    Object.defineProperty(v, "videoHeight", {
+      get: () =>
+        document.querySelector(".active").textContent.includes("2160")
+          ? 2160
+          : 1080,
+    }),
+  );
   await quality
     .locator('option[value="source-1-2160"]')
     .waitFor({ state: "attached" });
@@ -261,12 +272,15 @@ test("The toolbar controls the active stream and keeps the selected quality, sou
   });
   assert.deepEqual(
     await quality
-      .locator("option")
+      .locator(":scope > option")
       .evaluateAll((opts) => opts.map((o) => o.value)),
     ["best", "2160", "1080"],
   );
   await quality.selectOption("2160");
   await source.filter({ hasText: "2160" }).waitFor({ state: "attached" });
+  await p.waitForFunction(
+    () => JSON.parse(readPref("videoControls") || "{}").quality === 2160,
+  );
   await p.locator(".soundLevel").evaluate((el) => {
     el.value = "43";
     el.dispatchEvent(new Event("input"));
@@ -376,7 +390,7 @@ async function overlayPlayer(
   return { p, video, visible, idle, start };
 }
 
-test("A listed 1080p source delivering 720p can switch quality and audio together without leaving fullscreen", async (t) => {
+test("A listed 1080p source delivering 720p can switch quality with matching audio in fullscreen", async (t) => {
   const { p, video } = await overlayPlayer(t);
   await p.click(".screenFullscreen");
   await video.evaluate((v) => {
@@ -502,7 +516,8 @@ test("Unknown manifest heights fall back to enabled HD choices, and Auto can coe
       levels = [{height:0}];
       manualLevel = -1;
       get autoLevelEnabled(){ return this.manualLevel === -1; }
-      set currentLevel(i){ this.manualLevel = i; }
+      set currentLevel(i){ throw Error("Flushed the playing audio buffer"); }
+      set nextLevel(i){ this.manualLevel = i; }
       on(key, fn){ this.listeners[key] = fn; }
     };`,
   });
@@ -553,8 +568,28 @@ test("Unknown manifest heights fall back to enabled HD choices, and Auto can coe
     const button = document.querySelector("#ap-server-options .active");
     const file = button.cloneNode(true);
     file.classList.remove("active");
-    button.textContent = "Crown English Auto";
+    button.textContent = "Crown Original Audio Auto";
     button.after(file);
+    const uhd = file.cloneNode(true);
+    uhd.textContent = "Crown Original Audio 4K";
+    file.after(uhd);
+    for (const btn of [button, uhd]) {
+      btn.onclick = () => {
+        document
+          .querySelector("#ap-server-options .active")
+          .classList.remove("active");
+        btn.classList.add("active");
+        const v = document.querySelector("video");
+        if (btn === uhd) window.qaHls.listeners.detach();
+        else window.qaHls.listeners.attach("", { media: v });
+        Object.defineProperty(v, "videoHeight", {
+          value: btn === uhd ? 2160 : 360,
+          configurable: true,
+        });
+        v.dispatchEvent(new Event("loadedmetadata"));
+        v.dispatchEvent(new Event("canplay"));
+      };
+    }
     window.qaHls.levels = [{ height: 360 }, { height: 720 }];
     window.qaHls.listeners.parsed();
   });
@@ -567,7 +602,86 @@ test("Unknown manifest heights fall back to enabled HD choices, and Auto can coe
     await quality
       .locator(":scope > option")
       .evaluateAll((opts) => opts.map((o) => o.value)),
-    ["auto", "best", "1080", "720", "360"],
+    ["auto", "best", "2160", "1080", "720", "360"],
+  );
+  await quality.selectOption("2160");
+  await p.waitForSelector('[data-tv-choice="0"][data-resolution="4K"]');
+  assert.equal(await quality.locator('option[value="360"]').count(), 1);
+  await quality.selectOption("720");
+  await p
+    .frameLocator("#screen iframe")
+    .locator("#ap-server-options .active")
+    .filter({ hasText: "Auto" })
+    .waitFor({ state: "attached" });
+  assert.equal(await video.evaluate(() => window.qaHls.manualLevel), 1);
+  await quality.selectOption("auto");
+  await p.waitForFunction(
+    () => document.querySelector(".resolution select").value === "auto",
+  );
+  assert.equal(await video.evaluate(() => window.qaHls.manualLevel), -1);
+});
+
+test("File changes restore the viewer's mix, correct false 4K listings and recover normal playback on request", async (t) => {
+  const { p, video } = await overlayPlayer(t);
+  await p.click(".screenFullscreen");
+  await p.locator(".soundLevel").evaluate((el) => {
+    el.value = "43";
+    el.dispatchEvent(new Event("input"));
+    el.dispatchEvent(new Event("change"));
+  });
+  await p.click(".soundToggle");
+  await p.selectOption(".quickSpeed select", "1.5");
+  await p.click(".screenFit");
+  await video.evaluate((v) => {
+    document
+      .querySelector("#ap-server-options")
+      .addEventListener("click", () => {
+        // Model a provider that overwrites the volume and rate on a file load.
+        v.volume = 1;
+        v.muted = false;
+        v.playbackRate = 0.75;
+        v.preservesPitch = false;
+        v.style.objectFit = "fill";
+        Object.defineProperty(v, "videoHeight", {
+          value: 720,
+          configurable: true,
+        });
+      });
+  });
+  await p.selectOption(".resolution select", "source-1-2160");
+  await p.waitForSelector(
+    '[data-tv-choice="1"][aria-pressed="true"][data-resolution="720p"]',
+  );
+  await p.waitForFunction(
+    () => document.querySelector(".resolution select").value === "720",
+  );
+  assert.equal(await p.locator('.resolution option[value="2160"]').count(), 0);
+  assert.equal(
+    await p.evaluate(() => JSON.parse(readPref("videoControls")).quality),
+    "auto",
+  );
+  const mix = () =>
+    video.evaluate((v) => [
+      v.volume,
+      v.muted,
+      v.playbackRate,
+      v.defaultPlaybackRate,
+      v.preservesPitch,
+      v.style.objectFit,
+    ]);
+  assert.deepEqual(await mix(), [0.43, true, 1.5, 1.5, true, "cover"]);
+  await p.click(".playbackSettings summary");
+  await p.click(".restorePlayback");
+  await p.waitForFunction(
+    () =>
+      JSON.parse(readPref("videoControls")).quality === "auto" &&
+      playbackPrefs().rate === 1,
+  );
+  await p.waitForSelector('.screenFit[aria-pressed="false"]');
+  assert.deepEqual(await mix(), [0.43, true, 1, 1, true, "contain"]);
+  assert.deepEqual(
+    await p.evaluate(() => JSON.parse(readPref("videoControls"))),
+    { volume: 43, muted: true, fit: "contain", quality: "auto" },
   );
 });
 

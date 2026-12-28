@@ -2491,7 +2491,9 @@ function playerPreferences(container, embedded = true, onChange) {
 }
 const trackDefaults = new WeakMap();
 function captionPrefs(video, prefs) {
-  video.playbackRate = prefs.rate;
+  if ("preservesPitch" in video) video.preservesPitch = true;
+  if (video.defaultPlaybackRate !== prefs.rate) video.defaultPlaybackRate = prefs.rate;
+  if (video.playbackRate !== prefs.rate) video.playbackRate = prefs.rate;
   const tracks = Array.from(video.textTracks || []).filter((x) =>
     ["captions", "subtitles"].includes(x.kind),
   );
@@ -2619,6 +2621,21 @@ function mountPlayback(t, video, actions) {
     summary.title = "Playback settings";
     summary.setAttribute("aria-label", summary.title);
     summary.innerHTML = icon("adjust", 21);
+    if (video || tvShield()) {
+      const restore = document.createElement("button");
+      restore.type = "button";
+      restore.className = "restorePlayback";
+      restore.innerHTML = icon("retry", 16) + "Restore playback <small>1× · Auto quality · Fit</small>";
+      panel.querySelector(".prefHint").before(restore);
+      restore.onclick = () => {
+        const rate = panel.querySelector('[data-pref="rate"]');
+        rate.value = "1";
+        rate.dispatchEvent(new Event("change", { bubbles:true }));
+        mixer.restore();
+        panel.open = false;
+        summary.focus({preventScroll:true});
+      };
+    }
   }
   if (video) {
     const label = document.createElement("label");
@@ -3861,7 +3878,7 @@ function embedPlayer(t) {
   const tools = mountPlayback(t, null, {
     upcoming,
     qualitySources: () => filteredTV ? tvSources.flatMap((item, index) => {
-      if (item.id === tvActive || !item.audio.includes(item.track) ||
+      if (item.id === tvActive || item.track !== tvAudio || !item.audio.includes(item.track) ||
           !Array.isArray(item.levels) || item.levels.length > 32 ||
           !item.levels.every(n => Number.isInteger(n) && n >= 100 && n <= 8640)) return [];
       return [{
@@ -3872,7 +3889,7 @@ function embedPlayer(t) {
     switchQuality(id, audio, quality) {
       if (!filteredTV || !frame || tvPending !== undefined || id === tvActive) return false;
       const item = tvSources.find(source => source.id === id);
-      if (!item || item.track !== audio || !item.audio.includes(audio) ||
+      if (!item || audio !== tvAudio || item.track !== audio || !item.audio.includes(audio) ||
           !(quality === "auto" ? item.auto === true : item.levels?.includes(quality))) return false;
       switchTV(id, audio, false, quality);
       return true;

@@ -5147,6 +5147,13 @@ dialog:is(.theatre,.screenMax) .cinema #screen.watchScreen,
   max-height:var(--sheetHeight);
 }
 .watchScreen .playerFooter .screenExtras {flex-wrap:wrap;margin-bottom:8px;}
+.watchScreen .playerFooter .settingsBody .restorePlayback {
+  width:100%;height:auto;min-height:42px;padding:9px 12px;
+  justify-content:flex-start;gap:8px;flex-wrap:wrap;
+  margin-top:12px;border-radius:8px;background:#ffffff12;font-size:14px;
+}
+.watchScreen .settingsBody .restorePlayback small {margin-left:auto;color:#d4d4d8;}
+.watchScreen .playerFooter .settingsBody .restorePlayback:hover {background:#ffffff22;}
 .watchScreen .playerDeck .sheetOpen {
   bottom:calc(var(--screenHeight) - 65px);
   transform:translateY(100%);
