@@ -369,11 +369,83 @@ test("WeeRemote pairs from the player without closing playback and Back dismisse
   assert.equal(await tv.innerText(".wrPairAction"),"Pair phone");
 });
 
+test("Live keeps all 16 programmes unique across channel boundaries and skips demo shorts",async t=>{
+  const open=await run(t),p=await open();
+  const result=await p.evaluate(()=>{
+    const start=Date.UTC(2026,11,28,18,59);
+    const movies=new Set(),shows=new Set(),episodes=new Set();
+    const titlesByStation=new Map(),owners=new Map();
+    for(const language of ["en",""]){
+      preferredLanguage=language;
+      let time=start;
+      while(time<start+7*86400000){
+        const rows=companion.lineup(time);
+        if(rows.length!==8)throw Error("Missing Live station");
+        const names=rows.flatMap(r=>[r.t.title,r.next.title]).map(s=>s.toLowerCase());
+        if(new Set(names).size!==16)throw Error("Duplicate in Now or Next");
+        const boundary=Math.min(...rows.map(r=>r.end));
+        if(!(boundary>time))throw Error("Clock stalled");
+        const after=companion.lineup(boundary);
+        for(const r of rows){
+          if(["10378","45745","9761","358332"].includes(r.t.id))throw Error("Demo film on Live");
+          if(language && r.t.language!==language)throw Error("Language mismatch");
+          if(owners.has(r.t.id)&&owners.get(r.t.id)!==r.id)throw Error("Shared title");
+          owners.set(r.t.id,r.id);
+          if(!titlesByStation.has(r.id))titlesByStation.set(r.id,new Set());
+          titlesByStation.get(r.id).add(r.t.id);
+          if(r.end===boundary){
+            const next=after.find(x=>x.id===r.id);
+            if(next.t.id!==r.next.id||next.episode!==r.nextEpisode||next.offset!==0)
+              throw Error("Next programme did not start on schedule");
+          }
+          if(series(r.t)){shows.add(r.t.id);episodes.add(r.t.id+"/"+r.episode)}
+          else{
+            if(r.end-r.start<3600000)throw Error("Short film in rotation");
+            movies.add(r.t.id);
+          }
+        }
+        time=boundary;
+      }
+    }
+    viewer.kids=true;
+    const kids=companion.lineup(start);
+    if(!kids.length||kids.some(r=>!familyTitle(r.t)||!familyTitle(r.next)))throw Error("Kids filter failed");
+    return [movies.size,shows.size,episodes.size,Math.min(...[...titlesByStation.values()].map(s=>s.size))];
+  });
+  assert.equal(result.length,4);
+  assert.ok(result[0]>=175 && result[1]>=12 && result[2]>=96 && result[3]>=12);
+});
+
+test("Live TV Hits tunes the listed episode, starts over and advances to the advertised show",async t=>{
+  const open=await run(t),p=await open();
+  await p.setViewportSize({width:360,height:780});
+  const channel=await p.evaluate(()=>{
+    const row=companion.lineup().find(c=>c.name==="TV Hits");
+    writePref(episodeKey(row.t),"9:99");
+    companion.guide();
+    return row;
+  });
+  const row=p.locator('.wlGuide [data-channel="'+channel.id+'"]');
+  assert.match(await row.innerText(),/S1 · E[1-8]/);
+  await row.click();
+  assert.equal(await p.innerText(".wlHero h3"),channel.t.title);
+  assert.ok(await p.locator(".wlGuide").evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+  await p.click('[data-tune="start"]');
+  await p.waitForSelector(".wlOn");
+  const current=()=>p.evaluate(()=>document.querySelector("#screen").transfer);
+  assert.deepEqual(await current(),{id:channel.t.id,episode:channel.episode,at:0});
+  await p.evaluate(()=>companion.ended(document.querySelector("#screen")));
+  assert.deepEqual(await current(),{id:channel.next.id,episode:channel.nextEpisode,at:0});
+});
+
 test("Live shows a clock-based Now and Next guide and tunes one channel at a time",async t=>{
   const open=await run(t),p=await open(true);
   await p.click('.stStrip [data-st="channels"]');
   await p.waitForSelector(".wlHero [data-tune=now]:focus");
-  assert.ok(await p.locator(".wlGuide button").count()>=6);
+  assert.equal(await p.locator(".wlGuide button").count(),8);
+  await p.focus('.wlGuide [data-channel="7"]');
+  assert.equal(await p.innerText(".wlHero h3"),await p.evaluate(()=>companion.lineup()[7].t.title));
+  await p.focus('.wlGuide [data-channel="0"]');
   assert.equal(await p.locator("video,iframe").count(),0);
   const r=await p.evaluate(()=>{
     const a=companion.lineup()[0],b=companion.lineup(a.end+1000)[0];
