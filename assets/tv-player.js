@@ -13,16 +13,26 @@
     episode = params.get("e");
   const series = params.get("type") === "tv";
   const number = (n) => /^[1-9]\d{0,9}$/.test(n);
-  if (!number(id) || (series && (!number(season) || !number(episode)))) return;
+  if (
+    (!series && params.get("type") !== "movie") ||
+    !number(id) ||
+    (series && (!number(season) || !number(episode)))
+  )
+    return;
   const path = series ? "tv/" + [id, season, episode].join("/") : "movie/" + id;
   const notify = (payload) => parent.postMessage(payload, location.origin);
   let stopped = false;
   function failed() {
     if (stopped) return;
     stopped = true;
-    document.body.textContent = "This player is unavailable.";
     notify({ type: "wee:tv-error" });
+    if (document.body)
+      document.body.textContent = "This player is unavailable.";
   }
+  // If a module navigates its own frame, have WeeMovies unload that frame.
+  window.addEventListener("pagehide", (event) => {
+    if (!event.persisted) notify({ type: "wee:tv-error" });
+  });
   // Only the original media element gets a display slot. The provider's
   // DOM stays available for its controls, but isn't rendered or focusable.
   // No text matching, screen polling, or stacking-order races.
@@ -41,27 +51,61 @@
     video.tabIndex = 0;
     const html = document.documentElement;
     const head = document.head;
+    let visible = false;
+    let action;
+    // Hidden autoplay elements can still produce sound. Stop secondary
+    // media on insertion and on play without touching the real video's tracks.
+    function rejectMedia(el) {
+      if (el === video || !(el instanceof HTMLMediaElement)) return;
+      el.muted = true;
+      el.pause();
+      el.removeAttribute("src");
+      el.remove();
+    }
+    document.addEventListener("play", (e) => rejectMedia(e.target), true);
     const keepMedia = () => {
-      if (document.body !== body || video.parentNode !== body) return failed();
+      if (
+        document.documentElement !== html ||
+        document.body !== body ||
+        document.head !== head ||
+        video.parentNode !== body
+      )
+        return failed();
       for (const node of Array.from(html.children))
         if (node !== body && node !== head) node.remove();
       for (const child of body.children)
         if (child !== video && child.hasAttribute("slot"))
           child.removeAttribute("slot");
       if (!video.controls) video.controls = true;
+      const name = visible ? slot.name : "";
+      if (video.slot !== name) video.slot = name;
       if (video.hasAttribute("poster")) video.removeAttribute("poster");
     };
     keepMedia();
     const observer = new MutationObserver((records) => {
+      for (const record of records) {
+        for (const el of record.addedNodes) {
+          if (el.nodeType !== 1 || !el.isConnected) continue;
+          if (el instanceof HTMLMediaElement) rejectMedia(el);
+          else if (el.childElementCount)
+            for (const media of el.querySelectorAll("video,audio"))
+              rejectMedia(media);
+        }
+      }
       if (
         records.some(
           ({ target }) =>
-            target === html || target === body || target.parentNode === body,
+            target === document ||
+            target === html ||
+            target === body ||
+            target.parentNode === body,
         )
       )
         keepMedia();
     });
+    observer.observe(document, { childList: true });
     observer.observe(html, { childList: true });
+    observer.observe(head, { childList: true, subtree: true });
     observer.observe(body, {
       childList: true,
       attributes: true,
@@ -90,9 +134,44 @@
       },
       true,
     );
-    return (visible) => {
-      const name = visible ? slot.name : "";
-      if (video.slot !== name) video.slot = name;
+    // A device picker may need a gesture inside this frame. Only trusted
+    // WeeMovies buttons are drawn alongside the media slot.
+    function offer(label, run) {
+      if (!visible) return;
+      action?.remove();
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = label;
+      Object.assign(button.style, {
+        position: "fixed",
+        left: "50%",
+        top: "35%",
+        transform: "translateX(-50%)",
+        font: "600 16px system-ui",
+        padding: "12px 20px",
+        background: "#18181c",
+        border: "2px solid white",
+        borderRadius: "8px",
+        color: "white",
+        cursor: "pointer",
+      });
+      button.onclick = (e) => {
+        if (!e.isTrusted || !visible || action !== button) return;
+        button.remove();
+        run();
+      };
+      view.append(button);
+      action = button;
+      button.focus({ preventScroll: true });
+      setTimeout(() => button.remove(), 15000);
+    }
+    return {
+      offer,
+      display(show) {
+        visible = show;
+        if (!visible) action?.remove();
+        keepMedia();
+      },
     };
   }
 
@@ -223,15 +302,32 @@
     });
     update();
   }
-  function trackVideo(video) {
+  function trackVideo(video, offer) {
     let last = 0,
       interacted = false,
       tried = false;
+    const picker = () =>
+      video.disableRemotePlayback
+        ? ""
+        : video.webkitShowPlaybackTargetPicker
+          ? "AirPlay"
+          : video.remote?.prompt
+            ? "Cast video"
+            : "";
+    const pip = () =>
+      !!(
+        (document.pictureInPictureEnabled &&
+          video.requestPictureInPicture &&
+          !video.disablePictureInPicture) ||
+        video.webkitSupportsPresentationMode?.("picture-in-picture")
+      );
     const report = (extra = {}) => {
       if (!video.slot) return;
       notify({
         type: "wee:state",
         controls: true,
+        pip: pip(),
+        picker: picker(),
         playing: !video.paused && !video.ended,
         ended: video.ended,
         currentTime: video.currentTime,
@@ -283,6 +379,38 @@
       if (e.source !== parent || e.origin !== location.origin) return;
       const data = e.data;
       if (data?.type !== "wee:control" && data?.type !== "wee:resume") return;
+      if (data.type === "wee:control" && data.command === "cast" && picker()) {
+        return offer(picker(), async () => {
+          try {
+            if (video.webkitShowPlaybackTargetPicker)
+              video.webkitShowPlaybackTargetPicker();
+            else await video.remote.prompt();
+          } catch (error) {
+            if (error.name !== "AbortError") report({ castError: true });
+          }
+        });
+      }
+      if (data.type === "wee:control" && data.command === "pip" && pip()) {
+        return offer("Picture-in-picture", async () => {
+          try {
+            if (document.pictureInPictureElement === video)
+              await document.exitPictureInPicture();
+            else if (
+              document.pictureInPictureEnabled &&
+              video.requestPictureInPicture
+            )
+              await video.requestPictureInPicture();
+            else
+              video.webkitSetPresentationMode(
+                video.webkitPresentationMode === "picture-in-picture"
+                  ? "inline"
+                  : "picture-in-picture",
+              );
+          } catch {
+            report({ pipBlocked: true });
+          }
+        });
+      }
       if (data.type === "wee:resume" || data.command === "seek") {
         if (
           Number.isFinite(data.position) &&
@@ -295,6 +423,10 @@
       else if (data.command === "play")
         video.play().catch(() => report({ playError: true }));
       else if (data.command === "preferences") {
+        if (["small", "medium", "large"].includes(data.size))
+          video.dataset.cueSize = data.size;
+        if (["standard", "contrast", "yellow"].includes(data.style))
+          video.dataset.cueStyle = data.style;
         if ([0.5, 0.75, 1, 1.25, 1.5, 1.75, 2].includes(data.rate))
           video.playbackRate = data.rate;
         const tracks = Array.from(video.textTracks).filter((t) =>
@@ -378,13 +510,13 @@
     document.head.append(base);
     document.body.replaceChildren(tree);
     const video = document.querySelector("video");
-    const display = projectVideo(video);
+    const { display, offer } = projectVideo(video);
     installSources(
       video,
       document.querySelector("#ap-server-options"),
       display,
     );
-    trackVideo(video);
+    trackVideo(video, offer);
     await script("https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.min.js");
     await script(host + "/js/main.js", true);
   } catch {

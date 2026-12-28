@@ -3839,7 +3839,6 @@ dialog [data-peek],
 }
 #screen:not(:hover, :focus-within) .floatingTools {
   opacity: 0;
-  pointer-events: none;
 }
 #screen:fullscreen {
   max-height: none;
