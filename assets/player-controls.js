@@ -1,6 +1,9 @@
 // Sound and display choices stay on this device, scoped to the current profile.
 // The active player advertises its own renditions. Never invent a higher one.
-function mediaBar(screen, { live = false } = {}) {
+function mediaBar(
+  screen,
+  { live = false, qualitySources, switchQuality } = {},
+) {
   const validHeight = (n) => Number.isInteger(n) && n >= 100 && n <= 8640;
   let saved;
   try {
@@ -140,6 +143,7 @@ function mediaBar(screen, { live = false } = {}) {
     };
   }
   const label = (n) => (n === 2160 ? "2160p · 4K" : n + "p");
+  const transfers = new Map();
   function showQuality(raw, adaptive, active, height) {
     const levels = [
       ...new Set(
@@ -150,47 +154,70 @@ function mediaBar(screen, { live = false } = {}) {
     const selectedServer = footer?.parentElement.querySelector(
       'button[data-tv-choice][aria-pressed="true"]',
     );
-    if (selectedServer && levels.length) {
+    const fixed = levels.length < 2;
+    const available = fixed ? current || levels[0] : levels[0];
+    if (selectedServer && available) {
       selectedServer.dataset.resolution =
-        levels[0] === 2160 ? "4K" : levels[0] + "p";
-      selectedServer.title = "Up to " + levels[0] + "p";
+        available === 2160 ? "4K" : available + "p";
+      selectedServer.title =
+        (fixed ? "Playing at " : "Up to ") + available + "p";
     }
+    const sources = peer?.expected === "null" ? qualitySources?.() || [] : [];
     const key = JSON.stringify([
       levels,
       adaptive,
       active,
       current,
       settings.quality,
+      sources,
     ]);
     if (key === lastOptions) return;
     lastOptions = key;
+    transfers.clear();
     quality.replaceChildren();
     const add = (text, id) => quality.add(new Option(text, String(id)));
     const auto = adaptive === true;
-    quality.disabled = levels.length < 2 && !(auto && levels.length);
-    if (quality.disabled) {
-      const only = current || levels[0];
-      add(only ? label(only) : auto ? "Auto" : "Source", "source");
-      quality.title = auto
-        ? "Quality is managed by your device"
-        : "This source does not offer other resolutions";
-      return;
+    if (fixed) {
+      add(available ? label(available) : auto ? "Auto" : "Source", "source");
+    } else {
+      const actual = current || active;
+      if (auto) add("Auto" + (actual ? " · " + actual + "p" : ""), "auto");
+      add("Best · " + (levels[0] === 2160 ? "4K" : label(levels[0])), "best");
+      for (const level of levels) add(label(level), level);
+      const selected = levels.includes(active)
+        ? active
+        : auto
+          ? "auto"
+          : levels[0];
+      quality.value = String(
+        settings.quality === "best" && active === levels[0] ? "best" : selected,
+      );
     }
-    const actual = current || active;
-    if (auto) add("Auto" + (actual ? " · " + actual + "p" : ""), "auto");
-    add("Best · " + (levels[0] === 2160 ? "4K" : label(levels[0])), "best");
-    for (const level of levels) add(label(level), level);
-    const selected = levels.includes(active)
-      ? active
-      : auto
-        ? "auto"
-        : levels[0];
-    quality.value = String(
-      settings.quality === "best" && active === levels[0] ? "best" : selected,
-    );
-    quality.title = current
-      ? "Playing at " + current + "p"
-      : "Choose video quality";
+    // Selecting a backup is explicit. Never load a second stream to probe it.
+    for (const source of sources) {
+      const group = document.createElement("optgroup");
+      group.label = source.name + " · " + source.audio;
+      const options = [...new Set(source.levels)].sort((a, b) => b - a);
+      if (fixed && source.auto) options.unshift("auto");
+      for (const level of options) {
+        if (fixed ? level === available : levels.includes(level)) continue;
+        const id = "source-" + source.id + "-" + level;
+        transfers.set(id, { id: source.id, audio: source.audio, level });
+        group.append(
+          new Option(level === "auto" ? "Try Auto" : label(level), id),
+        );
+      }
+      if (group.childElementCount) quality.append(group);
+    }
+    quality.dataset.current = quality.value;
+    quality.disabled = fixed && !transfers.size;
+    if (quality.disabled && available) quality.options[0].text += " only";
+    quality.title = quality.disabled
+      ? "No other resolutions available for this stream"
+      : (current ? "Playing at " + current + "p. " : "") +
+        (transfers.size
+          ? "Choose quality or switch to a listed server"
+          : "Choose video quality");
   }
   function hlsUpdate() {
     if (!engine || !video) return;
@@ -214,6 +241,16 @@ function mediaBar(screen, { live = false } = {}) {
   }
   quality.onchange = () => {
     const selected = quality.value;
+    const transfer = transfers.get(selected);
+    if (transfer) {
+      // Keep displaying the current quality until the replacement is ready.
+      quality.value = quality.dataset.current;
+      if (switchQuality?.(transfer.id, transfer.audio, transfer.level)) {
+        settings.quality = transfer.level;
+        save();
+      }
+      return;
+    }
     if (
       selected !== "auto" &&
       selected !== "best" &&
@@ -221,6 +258,7 @@ function mediaBar(screen, { live = false } = {}) {
     )
       return;
     settings.quality = Number(selected) || selected;
+    quality.dataset.current = selected;
     save();
     if (engine) applyLevel();
     else send("quality", { quality: settings.quality });
@@ -271,6 +309,7 @@ function mediaBar(screen, { live = false } = {}) {
     listener?.abort();
     listener = peer = engine = video = null;
     lastOptions = "";
+    transfers.clear();
     locked = false;
     bar.hidden = true;
   }
