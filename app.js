@@ -3916,7 +3916,7 @@ function embedPlayer(t) {
     qualitySources: () => filteredTV ? tvSources.flatMap((item, index) => {
       if (item.id === tvActive || item.track !== tvAudio || !item.audio.includes(item.track) ||
           !Array.isArray(item.levels) || item.levels.length > 32 ||
-          !item.levels.every(n => Number.isInteger(n) && n >= 100 && n <= 8640)) return [];
+          !item.levels.every(n => n==="2k" || Number.isInteger(n) && n >= 100 && n <= 8640)) return [];
       return [{
         id: item.id, name: index ? "Backup " + index : "Server 1",
         audio: item.track, levels: item.levels, auto: item.auto === true,
@@ -3992,6 +3992,7 @@ function embedPlayer(t) {
     clock.pause();
     checkpoint(t, 0, 0, code(), true);
     note.textContent = "Finished";
+    if(companion.ended(screen))return;
     if (!manual && next && !next.disabled) countdown(next, upcoming());
   }
   function cineCommand(command, args = []) {
@@ -4994,6 +4995,7 @@ function playTitle(t, local) {
     video.onended = () => {
       clock.pause();
       save();
+      if(companion.ended(video.closest("#screen")))return;
       if (index + 1 < tracks.length) countdown(next, upcoming());
     };
     video.onerror = () => {

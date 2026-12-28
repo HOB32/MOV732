@@ -56,9 +56,9 @@ const studio = (() => {
     const follow=get("following");
     const alerts=follow.filter(x=>x.new).length;
     return '<div class="stStrip" aria-label="Viewing tools">'+
-      button("tonight","Tonight","moon")+button("calendar","Coming soon"+(alerts?" · "+alerts:""),"calendar")+
+      button("tonight","Tonight","moon")+button("channels","WeeMovies Live","tv")+button("calendar","Coming soon"+(alerts?" · "+alerts:""),"calendar")+
       button("collections","Collections","list")+
-      (!viewer.kids?button("together","Watch together","group")+button("remote",television()?"Pair phone":"TV remote","tv"):"")+
+      (!viewer.kids?button("together","Watch together","group")+button("remote",television()?"Pair phone":"WeeRemote","tv"):"")+
       button("hide",hidden()?"Show watched":"Hide watched","hide",'aria-pressed="'+hidden()+'"')+'</div>';
   }
   function rails(ongoing) {
@@ -477,7 +477,7 @@ const studio = (() => {
     document.body.append(menu);
     menu.onclick=()=>{
       const box=panel("WeeMovies","",'<div class="sideItems">'+$("nav").innerHTML+'<button data-page="Search">'+icon("search",19)+' Search</button>'+button("tonight","Tonight","moon")+
-        (!viewer.kids?button("remote","Pair phone","tv"):"")+'<button class="stAction" data-st="account">Account</button></div>',"sideNav");
+        button("channels","WeeMovies Live","tv")+(!viewer.kids?button("remote","Pair phone","tv"):"")+'<button class="stAction" data-st="account">Account</button></div>',"sideNav");
       (box.querySelector("button.active")||box.querySelector("button")).focus();
     };
   }
@@ -506,6 +506,7 @@ const studio = (() => {
       else if(action==="diary")diary();
       else if(action==="collections")collectionsPanel();
       else if(action==="remote")links.remote();
+      else if(action==="channels")companion.guide();
       else if(action==="together")links.together();
       else if(action==="health")playerPlus.dashboard();
       else if(action==="account")profile();

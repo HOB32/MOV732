@@ -196,12 +196,22 @@
   // Never pass markup, provider names or stream URLs over the message channel.
   const families = ["Crown", "Express", "Swift"];
   function parseHeight(label) {
+    label=String(label).trim().replace(/\s+/g," ");
     if (/^Auto$/i.test(label)) return 0;
+    if (/^2K$/i.test(label)) return "2k";
+    if (/^(?:QHD|WQHD|Quad HD|2K QHD)$/i.test(label)) return 1440;
     if (/^(4K|UHD|4K UHD)$/i.test(label)) return 2160;
     if (/^(Full HD|FHD)$/i.test(label)) return 1080;
+    const size=/^\d{3,5}\s*[x×]\s*(\d{3,4})(?:p)?(?:\s+(?:QHD|2K|4K|UHD))?$/i.exec(label);
+    if(size&&+size[1]>=100&&+size[1]<=8640)return +size[1];
     const match =
-      /^([1-8]\d{2,3})p?(?:\s*(?:SD|HD|FHD|UHD|4K|QHD|Full HD))?$/i.exec(label);
+      /^(?:(?:2K|4K|QHD|UHD|FHD)\s+)?([1-8]\d{2,3})p?(?:\s*[·\-]?\s*\(?(?:SD|HD|FHD|UHD|2K|4K|QHD|WQHD|Full HD)\)?)?$/i.exec(label);
     if (match && Number(match[1]) <= 8640) return Number(match[1]);
+  }
+  // "2K" alone is a source label. Don't claim a pixel height until decoding.
+  const order = n => n==="2k"?1439:n;
+  function levelHeight(level){
+    return parseHeight(level.height)||parseHeight(level.attrs?.RESOLUTION)||parseHeight(level.name);
   }
   function sourceMenu(menu) {
     const sources = new Map();
@@ -224,10 +234,13 @@
       const item = { id, audio, button, quality };
       let family = sources.get(id);
       if (!family) sources.set(id, (family = new Map()));
-      // Keep each resolution. Copies of one menu item are not new servers.
+      // Equal labels can point at different encodes. Keep their routes separate
+      // even when the provider replaces the buttons on each switch.
       let variants = family.get(audio);
       if (!variants) family.set(audio, (variants = new Map()));
-      if (!variants.has(item.quality)) variants.set(item.quality, item);
+      item.key=quality;
+      for(let n=2;variants.has(item.key);n++)item.key=quality+"#"+n;
+      variants.set(item.key,item);
       if (button.classList.contains("active")) selected = item;
     }
     return { sources, selected };
@@ -239,11 +252,11 @@
       keepPaused = false,
       restore = 0;
     let requested = "auto",
-      lastMenu = "";
+      lastMenu = "", upgrade;
     // Keep the routing key separate from the actual heights. A single Auto
     // button can have many HLS levels, even alongside separate video files.
     const measured = new Map();
-    const trackKey = ({ id, audio, quality }) => [id, audio, quality].join(":");
+    const trackKey = ({ id, audio, key }) => [id, audio, key].join(":");
     const staleOptions = new WeakSet();
     function available(variants) {
       const routes = new Map();
@@ -251,11 +264,11 @@
       for (const [key, item] of variants) {
         const known = measured.get(trackKey(item));
         if (known?.auto && adaptive === undefined) adaptive = key;
-        for (const h of known?.levels || [key]) {
-          if (h > 0 && (!routes.has(h) || key === adaptive)) routes.set(h, key);
+        for (const h of known?.levels || [item.quality]) {
+          if (order(h) > 0 && (!routes.has(h) || key === adaptive || item.button.classList.contains("active"))) routes.set(h, key);
         }
       }
-      const levels = [...routes.keys()].sort((a, b) => b - a);
+      const levels = [...routes.keys()].sort((a, b) => order(b) - order(a));
       return { levels, adaptive, routes };
     }
     function target(variants) {
@@ -263,7 +276,7 @@
       const goal = requested === "best" ? levels[0] : requested;
       if (routes.has(goal)) return routes.get(goal);
       if (adaptive !== undefined) return adaptive;
-      return routes.get(levels.find((n) => n <= 1080) || levels.at(-1));
+      return routes.get(levels.find((n) => n <= 1080) || levels.at(-1))??variants.keys().next().value;
     }
     let engine;
     // Use the bundled HLS library's public level API for the video we display.
@@ -279,12 +292,16 @@
             if (data.media !== video) return;
             engine = this;
             lastMenu = "";
+            if(this.levels?.length)queueMicrotask(()=>{if(engine===this)updateQuality()});
           });
           this.on(events.MANIFEST_PARSED, () => {
             if (engine === this) updateQuality(true);
           });
           this.on(events.LEVEL_SWITCHED, () => {
             if (engine === this) updateQuality();
+          });
+          if(events.LEVELS_UPDATED)this.on(events.LEVELS_UPDATED,()=>{
+            if(engine===this)updateQuality();
           });
           this.on(events.MEDIA_DETACHING, () => {
             if (engine === this) {
@@ -330,7 +347,7 @@
       if (
         selected?.id === id &&
         selected.audio === item.audio &&
-        selected.quality === item.quality
+        selected.key === item.key
       )
         return;
       if (!switching && !restore) {
@@ -341,6 +358,11 @@
           video.readyState >= 2 &&
           !video.ended;
       }
+      const goal=requested==="best"?available(variants).levels[0]:requested;
+      if(qualityChange&&selected?.id===id&&selected.audio===item.audio&&
+         video.videoHeight>0&&order(goal)>video.videoHeight){
+        upgrade={key:trackKey(item),before:video.videoHeight};
+      }else upgrade=null;
       switching = item;
       lastMenu = "";
       for (const button of renditions().choices.values())
@@ -356,18 +378,16 @@
       const variants = sources.get(selected.id).get(selected.audio);
       const height = video.videoHeight;
       const { choices, active } = renditions();
-      const hlsLevels = (engine?.levels || [])
-        .map((level) => level.height)
-        .filter((h) => Number.isInteger(h) && h >= 100 && h <= 8640);
-      const levels = [
-        ...new Set(
-          hlsLevels.length
-            ? hlsLevels
-            : [...choices.keys()].filter((h) => h > 0),
-        ),
-      ].sort((a, b) => b - a);
+      const hlsLevels = (engine?.levels || []).map(levelHeight).filter(Boolean);
+      // A provider can switch files via the quality menu while HLS reports
+      // only one level for the file being decoded.
+      const levels=[...new Set([...hlsLevels,...choices.keys()].filter(Boolean))]
+        .sort((a,b)=>order(b)-order(a));
+      const viaMenu=choices.size>1 && (hlsLevels.length<2 ||
+        (choices.has(requested)&&!hlsLevels.includes(requested)) ||
+        (requested==="best"&&choices.has(levels[0])&&!hlsLevels.includes(levels[0])));
       const adaptive =
-        levels.length > 1 && (hlsLevels.length > 0 || choices.has(0));
+        levels.length > 1 && (hlsLevels.length > 1 || choices.has(0));
       if (levels.length > 1 || (video.readyState >= 2 && height >= 100)) {
         measured.set(trackKey(selected), {
           levels: levels.length > 1 ? levels : [height],
@@ -375,9 +395,18 @@
         });
       }
       const menuState = available(variants);
+      if(upgrade?.key===trackKey(selected)&&video.readyState>=2&&height>=100){
+        const prior=upgrade.before;
+        upgrade=null;
+        if(!adaptive&&height<prior&&menuState.routes.has(prior)){
+          requested=prior;
+          notify({type:"wee:media",restoredQuality:prior});
+          return choose(selected.id,selected.audio,true);
+        }
+      }
       const key = JSON.stringify([
         trackKey(selected),
-        hlsLevels.length > 0,
+        hlsLevels, [...choices.keys()],
         levels,
       ]);
       const desired = requested === "best" ? menuState.levels[0] : requested;
@@ -388,12 +417,13 @@
         if (
           variants.size > 1 &&
           (apply || requested === "auto") &&
-          selected.quality !== target(variants)
+          selected.key !== target(variants) &&
+          !(requested==="auto" && selected.quality===variants.get(target(variants))?.quality)
         )
           return choose(selected.id, selected.audio, true);
-        if (hlsLevels.length) {
+        if (hlsLevels.length && !viaMenu) {
           const index = engine.levels.findIndex(
-            (level) => level.height === desired,
+            (level) => levelHeight(level) === desired,
           );
           if (index !== engine.manualLevel) {
             engine.capLevelToPlayerSize = index < 0;
@@ -413,11 +443,11 @@
         }
       }
       let picked = height || selected.quality;
-      if (hlsLevels.length && adaptive)
+      if (hlsLevels.length && adaptive && !viaMenu)
         picked = engine.autoLevelEnabled
           ? 0
-          : engine.levels[engine.manualLevel]?.height || 0;
-      else if (!hlsLevels.length && choices.size > 1)
+          : levelHeight(engine.levels[engine.manualLevel]||{}) || 0;
+      else if (viaMenu)
         picked = renditions().active;
       else if (selected.quality === 0 && requested === "auto") picked = 0;
       const mixed = variants.size > 1 && menuState.adaptive !== undefined;
@@ -434,6 +464,7 @@
     function setQuality(value) {
       if (
         value !== "auto" &&
+        value !== "2k" &&
         value !== "best" &&
         !(Number.isInteger(value) && value >= 100 && value <= 8640)
       )
@@ -441,15 +472,27 @@
       requested = value;
       updateQuality(true);
     }
-    const panel = document.querySelector("#ap-quality-options");
-    if (panel)
-      new MutationObserver(() => updateQuality()).observe(panel, {
+    let panel;
+    const watchPanel=new MutationObserver(changes=>{
+      for(const c of changes)if(c.target.matches?.("button.ap-menu-option"))staleOptions.delete(c.target);
+      updateQuality();
+    });
+    function findPanel(){
+      const next=document.querySelector("#ap-quality-options");
+      if(next===panel)return;
+      watchPanel.disconnect();
+      panel=next;
+      if(panel)watchPanel.observe(panel, {
         subtree: true,
         childList: true,
         characterData: true,
         attributes: true,
         attributeFilter: ["class", "disabled", "aria-disabled"],
       });
+      updateQuality();
+    }
+    findPanel();
+    new MutationObserver(()=>{if(!panel?.isConnected)findPanel()}).observe(document.body,{subtree:true,childList:true});
     video.addEventListener("resize", () => updateQuality());
     function update() {
       const { sources, selected } = sourceMenu(menu);
@@ -462,7 +505,7 @@
         switching &&
         (selected.id !== switching.id ||
           selected.audio !== switching.audio ||
-          selected.quality !== switching.quality)
+          selected.key !== switching.key)
       )
         return;
       const list = families.flatMap((_, id) => {
@@ -483,7 +526,7 @@
             track: track.audio,
             levels: levels.slice(0, 32),
             auto: adaptive !== undefined && (!known || levels.length > 1),
-            max: levels[0] || 0,
+            max: levels.find(Number.isInteger) || 0,
           },
         ];
       });
@@ -568,6 +611,7 @@
           !sources.get(id)?.has(audio) ||
           !(
             quality === "auto" ||
+            quality === "2k" ||
             (Number.isInteger(quality) && quality >= 100 && quality <= 8640)
           )
         )

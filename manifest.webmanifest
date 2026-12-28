@@ -26,6 +26,8 @@
     }
   ],
   "shortcuts": [
+    {"name":"WeeRemote","url":"./#remote"},
+    {"name":"WeeMovies Live","url":"./#live"},
     {
       "name": "Recently Watched",
       "url": "./#recent"
