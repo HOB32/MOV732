@@ -239,6 +239,9 @@ aside h2,
   line-height: 1.32;
   margin-bottom: 8px;
 }
+aside p + h2 {
+  margin-top: 1.35em;
+}
 .faq {
   margin-top: 32px;
   max-width: 74ch;
