@@ -188,6 +188,51 @@ test("TV pairing requires approval, then remote transport can be disconnected",a
 });
 
 
+test("WeeRemote accepts only a WeeMovies link or six digits and requires TV approval",async t=>{
+  const open=await run(t),tv=await open(true),phone=await open();
+  await phone.setViewportSize({width:360,height:740});
+  await tv.click('.stStrip [data-st=remote]');
+  await tv.waitForSelector(".wrPair .stQR");
+  const number=(await tv.innerText(".wrDigits")).replace(" ","");
+  const link=await tv.inputValue(".wrPair input");
+  assert.match(number,/^\d{6}$/);
+  assert.equal(link,"https://weemovies.online/#"+number);
+  assert.equal(link.length,32);
+  await phone.evaluate(()=>location.hash="#remote");
+  for(const invalid of ["12345","1234567","https://other.example/#"+number]){
+    await phone.fill(".wrJoin input",invalid);
+    await phone.click(".wrJoin button");
+    assert.match(await phone.innerText(".wrJoin [role=status]"),/six digits/);
+    assert.equal(await phone.evaluate(()=>!!links.session()),false);
+  }
+  await phone.fill(".wrJoin input",await tv.innerText(".wrDigits"));
+  await phone.click(".wrJoin button");
+  await tv.waitForSelector(".approve");
+  assert.equal(await tv.innerText(".approve"),"Allow phone "+await phone.innerText(".wrPin"));
+  assert.equal(await phone.evaluate(()=>!!links.session()?.code),false);
+  assert.equal(await phone.locator(".wrStatus.online").count(),0);
+  await tv.click(".approve");
+  await phone.waitForSelector(".wrStatus.online");
+  assert(await tv.evaluate(()=>!links.session().closeLobby));
+  await phone.click("[data-cmd=end]");
+  await tv.waitForFunction(()=>!links.session());
+});
+
+test("WeeRemote keeps direct QR invitations and long pasted links compatible",async t=>{
+  const open=await run(t),tv=await open(true),phone=await open();
+  await phone.setViewportSize({width:360,height:740});
+  await tv.click('.stStrip [data-st=remote]');
+  await tv.waitForSelector(".wrPair .stQR");
+  const invite=await tv.evaluate(()=>links.session().code);
+  await phone.evaluate(()=>location.hash="#remote");
+  await phone.fill(".wrJoin input","https://weemovies.online/#join/control/"+invite);
+  await phone.click(".wrJoin button");
+  await tv.click(".approve");
+  await phone.waitForSelector(".wrStatus.online");
+  await phone.click("[data-cmd=end]");
+  await tv.waitForFunction(()=>!links.session());
+});
+
 async function pairedTest(t){
   const open=await run(t),tv=await open(true),phone=await open();
   await phone.setViewportSize({width:360,height:740});
@@ -196,6 +241,7 @@ async function pairedTest(t){
   const hash=new URL(await tv.inputValue(".wrPair input")).hash;
   await phone.evaluate(hash=>location.hash=hash,hash);
   await tv.waitForSelector(".approve");
+  assert.equal(new URL(phone.url()).hash,"");
   return {open,tv,phone,hash};
 }
 test("WeeRemote keeps one approval in focus, recovers a lost approval and retires expired codes",async t=>{

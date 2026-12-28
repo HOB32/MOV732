@@ -4,7 +4,7 @@
 
 ## WeeRemote and WeeMovies Live
 
-Open [WeeRemote](https://weemovies.online/#remote) on a TV or select **Pair phone**. Scan the QR with your phone camera and approve the matching number on the TV. No account or separate installation is required. Pairing expires after five minutes. An approved session lasts up to two hours. Keep the invitation private. The phone can see the current title, playback state and queue until disconnected.
+Open [WeeRemote](https://weemovies.online/#remote) on a TV or select **Pair phone**. Scan the QR with your phone camera, open the short private link, or enter the six digits on your TV into WeeRemote on your phone. Approve the phone only if the four digits match on both screens. No account or separate installation is required. Pairing expires after five minutes. An approved session lasts up to two hours. Keep the invitation private. The phone can see the current title, playback state and queue until disconnected.
 
 You can also choose **Pair phone** in the TV player settings while watching, including in WeeMovies fullscreen. If the code expires, select **New code**. Only one phone can be approved at a time. Use **Disconnect phone** on the TV or **Disconnect TV** on the phone to end the session.
 
@@ -26,7 +26,7 @@ The account panel has the viewing calendar, weekly totals, annual Wrapped summar
 
 ## TV and playback
 
-On TV, use the left menu or press Menu on a supported remote. Pair a phone with the QR code, then confirm the matching number on the TV. For phone-assisted sign-in, scan the code from **your own TV**, enter its six digits, and sign in on the phone. Only scan codes from screens you control. A separate session is created for the TV. Private invitations include a random secret in the URL fragment. Keep the whole link private.
+On TV, use the left menu or press Menu on a supported remote. Pair a phone with the QR code, then confirm the matching number on the TV. For phone-assisted sign-in, scan the code from **your own TV**, enter its six digits, and sign in on the phone. Only scan codes from screens you control. A separate session is created for the TV. Keep invitations private. WeeRemote’s six-digit code locates a temporary pairing channel. The TV sends the session invitation encrypted to the requesting phone only after approval. QR invitations still contain a private key in the link fragment.
 
 Player settings include a sleep timer, buffer status and a TV mini-player corner. Sound defaults to original. Dialogue enhancement and night mode need compatible audio, and subtitle timing requires accessible text cues. Timeline previews use a small in-memory set of frames already played. Reduced-effects mode uses time-only scrubbing and suppresses Home video previews. Server fallback honours manual selection and temporarily deprioritises failing backups.
 
