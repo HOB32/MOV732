@@ -18,6 +18,9 @@ document.addEventListener("contextmenu", (event) => {
 });
 
 const paths = {
+  pause: "M7 5h3v14H7zM14 5h3v14h-3z",
+  shrink: "M3 8h5V3M16 3v5h5M3 16h5v5M21 16h-5v5",
+  layers: "M2 7l10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5",
   mini: "M4 4h16q2 0 2 2v12q0 2-2 2H4q-2 0-2-2V6q0-2 2-2zM12 11h7v6h-7z",
   nextEpisode: "M5 5l11 7-11 7zM19 5v14",
   preview: "M3 5h13M3 11h9M3 17h6M15 12l6 4-6 4z",
@@ -52,7 +55,7 @@ const paths = {
   star: "M12 2l3 6.6 7.3.8-5.4 5 1.5 7.3-6.4-3.6-6.4 3.6 1.5-7.3-5.4-5 7.3-.8Z",
 };
 const icon = (k, w = 21) =>
-  `<svg aria-hidden="true" width="${w}" height="${w}" viewBox="0 0 24 24" fill="${["star", "play"].includes(k) ? "currentColor" : "none"}" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="${paths[k]}"/></svg>`;
+  `<svg aria-hidden="true" width="${w}" height="${w}" viewBox="0 0 24 24" fill="${["star", "play","pause"].includes(k) ? "currentColor" : "none"}" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="${paths[k]}"/></svg>`;
 const esc = (s) =>
   String(s ?? "")
     .replaceAll("&", "&amp;")
@@ -1030,6 +1033,7 @@ function render(next, restore = false, initial = {}) {
     )
     .join("");
   hero.hidden = page !== "Home";
+  $(".guideLinks").hidden = viewer.kids;
   browse.className = hero.hidden ? "inner" : "";
   if (!hero.hidden) {
     feature();
@@ -2612,9 +2616,6 @@ function mountPlayback(t, video, actions) {
     summary.title = "Playback settings";
     summary.setAttribute("aria-label", summary.title);
     summary.innerHTML = icon("adjust", 21);
-    panel.addEventListener("toggle", () => {
-      if (panel.open) panel.scrollIntoView({block:"nearest"});
-    });
   }
   if (video) {
     const label = document.createElement("label");
@@ -2711,6 +2712,7 @@ function mountPlayback(t, video, actions) {
   function attach(e) {
     if (e.data.controls !== true) return;
     mixer.bindPeer(e);
+    screen.playbackUI.attach(e);
     if (!peer || peer.source !== e.source || peer.origin !== e.origin) {
       peer = { source: e.source, origin: e.origin };
       apply();
@@ -2735,6 +2737,7 @@ function mountPlayback(t, video, actions) {
     overlay = null;
     peer = null;
     if (!video) mixer.reset();
+    screen.playbackUI.reset(video);
     markers = [];
     screen.castPicker = null;
     currentTime = duration = 0;
@@ -2817,6 +2820,7 @@ function mountPlayback(t, video, actions) {
     if (trackUrl) URL.revokeObjectURL(trackUrl);
     overlay?.remove();
     skip?.remove();
+    screen.playbackUI.release();
     panel.remove();
     controls.remove();
     preview.remove();
@@ -2893,39 +2897,6 @@ async function episodeInfo(t, season, number, fallback = {}) {
   };
 }
 
-function floatingTools(container, video) {
-  const tools = document.createElement("div");
-  tools.className = "floatingTools";
-  tools.innerHTML =
-    (video
-      ? '<button data-skip="-10" aria-label="Back 10 seconds">−10s</button><button data-skip="10" aria-label="Forward 10 seconds">+10s</button>'
-      : "") +
-    '<button class="fullPlayer" aria-label="Toggle fullscreen">' +
-    icon("expand", 20) +
-    "</button>";
-  container.append(tools);
-  const full = tools.querySelector(".fullPlayer");
-  if (!container.requestFullscreen && !video?.webkitEnterFullscreen)
-    full.hidden = true;
-  full.onclick = async () => {
-    try {
-      if (document.fullscreenElement) await document.exitFullscreen();
-      else if (container.requestFullscreen) await container.requestFullscreen();
-      else video.webkitEnterFullscreen();
-    } catch {
-      modal.querySelector(".theatreToggle")?.click();
-    }
-  };
-  for (const b of tools.querySelectorAll("[data-skip]"))
-    b.onclick = () => {
-      if (video.readyState >= 1)
-        video.currentTime = Math.max(
-          0,
-          Math.min(video.duration, video.currentTime + Number(b.dataset.skip)),
-        );
-    };
-}
-
 // Handoff transfers a catalogue ID and episode only. Never accept remote URLs or commands.
 let leaveRoom;
 function stopRoom() {
@@ -2970,7 +2941,62 @@ function receiveTitle(value, checkOnly = false) {
   $("#acceptTitle").focus();
   return true;
 }
+// Guide links open a catalogue entry, never a player or a supplied URL.
+async function guideTitle(id) {
+  openDialog(
+    '<div class="body"><p role="status">Checking availability…</p></div>',
+  );
+  const loading = modal.lastElementChild,
+    owner = generation,
+    market = region,
+    language = preferredLanguage;
+  const current = () =>
+    modal.open && loading.isConnected && !location.hash &&
+    owner === generation && market === region && language === preferredLanguage;
+  const unavailable = (reason) => {
+    if (!current()) return;
+    openDialog(`<div class="body"><h2>Title unavailable</h2><p>${esc(reason)}</p>
+      <div class="actions"><button class="primary" data-page="Search">Search titles</button>
+      <button class="secondary" data-market>Viewing preferences</button></div></div>`);
+  };
+  const missing = "Check the link or search for a title on this profile.";
+  if (!/^t?[1-9]\d{0,9}$/.test(id)) return unavailable(missing);
+  let t = catalog.find((item) => item.id === id);
+  if (!t) {
+    const data = await backupData().catch(() => null);
+    if (!current()) return;
+    if (!data)
+      return unavailable("The catalogue couldn’t load. Check your connection and try again.");
+    const entries = [data.all, data.christian, data.true_story].flat();
+    t = safeTitle(entries.find((item) => item?.id === id));
+  }
+  if (!t || !allowed(t)) return unavailable(missing);
+  if (language && t.language !== language)
+    return unavailable("This title is outside your selected language. Choose Any language in your viewing preferences to include it.");
+  const listed = () =>
+    charts && !charts.offline && regionalTitles().some((item) => item.id === id);
+  if (!playable(t) && !t.full && !listed()) {
+    const providers = await api("providers/" + path(t) + "?region=" + market);
+    if (!current()) return;
+    if (!listed()) {
+      const country = countryOptions[market];
+      if (!Array.isArray(providers))
+        return unavailable(`We couldn’t check availability in ${country}. Try again later.`);
+      if (!providers.length)
+        return unavailable(`There’s no current listing for this title in ${country}.`);
+    }
+  }
+  // The details panel resolves actions by ID. Prefer the trusted record over a saved copy.
+  titles.set(id, t);
+  details(t);
+}
 function sharedLink() {
+  if (location.hash.startsWith("#title/")) {
+    if (!profileReady) return;
+    const id = location.hash.slice(7);
+    history.replaceState(null, "", location.pathname + location.search);
+    return guideTitle(id);
+  }
   if (!location.hash.startsWith("#watch/")) return;
   const value = location.hash.slice(7);
   history.replaceState(null, "", location.pathname + location.search);
@@ -3189,6 +3215,7 @@ function openDialog(html) {
   stopRoom();
   dismissQuick();
   stopPlayer();
+  modal.querySelector("#screen")?.playbackUI?.dispose();
   modal.innerHTML =
     `<button class="round close" aria-label="Close" data-close>${icon("close")}</button>` +
     html;
@@ -3212,6 +3239,8 @@ function openDialog(html) {
     };
   }
   if (!modal.open) modal.showModal();
+  const screen = modal.querySelector(".cinema #screen");
+  if (screen) screen.playbackUI = playerOverlay(screen);
   modal.scrollTop = 0;
 }
 const external = (url, label) =>
@@ -3806,7 +3835,7 @@ function embedPlayer(t) {
         show(current);
       }
     };
-    screen.replaceChildren(failure);
+    screen.playbackUI.replace(failure);
     if (!window.weeProtected) addFilePicker(t, failure);
     action.focus({ preventScroll: true });
   }
@@ -3869,6 +3898,7 @@ function embedPlayer(t) {
   let ended = false;
   function finished() {
     if (ended) return;
+    screen.playbackUI.updatePlaying(false);
     clearStartup();
     ended = true;
     clock.pause();
@@ -3926,6 +3956,7 @@ function embedPlayer(t) {
           cineCommand("setPlaybackRate", [playbackPrefs().rate]);
           break;
         case "cinesrc:play":
+          screen.playbackUI.updatePlaying(true);
           clearStartup();
           ended = false;
           cancelCountdown();
@@ -3933,6 +3964,7 @@ function embedPlayer(t) {
           note.textContent = "Playing";
           break;
         case "cinesrc:pause":
+          screen.playbackUI.updatePlaying(false);
           clock.pause();
           note.textContent = "Paused";
           break;
@@ -3994,12 +4026,16 @@ function embedPlayer(t) {
         return;
       }
       if (evt?.event === "play") {
+        screen.playbackUI.updatePlaying(true);
         clearStartup();
         ended = false;
         cancelCountdown();
         clock.start();
       }
-      if (evt?.event === "pause") clock.pause();
+      if (evt?.event === "pause") {
+        clock.pause();
+        screen.playbackUI.updatePlaying(false);
+      }
       if (["play", "pause", "timeupdate"].includes(evt?.event)) report(evt);
       return;
     }
@@ -4067,6 +4103,7 @@ function embedPlayer(t) {
     report(e.data);
     switch (e.data?.type) {
       case "vidzee:play":
+        screen.playbackUI.updatePlaying(true);
         clearStartup();
         ended = false;
         cancelCountdown();
@@ -4076,6 +4113,7 @@ function embedPlayer(t) {
       case "vidzee:error":
         return failed();
       case "vidzee:pause":
+        screen.playbackUI.updatePlaying(false);
         clock.pause();
         note.textContent = "Paused";
         break;
@@ -4206,10 +4244,13 @@ function embedPlayer(t) {
     clock.pause();
     current = path;
     if (stopped) {
+      tools.start("");
       stop.hidden = retry.hidden = true;
       note.textContent = "Player stopped";
-      screen.innerHTML =
-        '<div class="guardNotice"><button id="resumePlayer" class="primary">Restart player</button></div>';
+      const stoppedNotice=document.createElement("div");
+      stoppedNotice.className="guardNotice";
+      stoppedNotice.innerHTML='<button id="resumePlayer" class="primary">Restart player</button>';
+      screen.playbackUI.replace(stoppedNotice);
       $("#resumePlayer").onclick = () => show(current);
       return;
     }
@@ -4292,8 +4333,7 @@ function embedPlayer(t) {
       },
       { once: true },
     );
-    screen.replaceChildren(frame);
-    floatingTools(screen);
+    screen.playbackUI.replace(frame);
   }
   // Retrying a backup must not send the next failure back to an already failed server.
   retry.onclick = () =>
@@ -4568,6 +4608,10 @@ document.addEventListener("keydown", (e) => {
 });
 
 modal.addEventListener("cancel", (e) => {
+  if (modal.querySelector("#screen")?.playbackUI?.back()) {
+    e.preventDefault();
+    return;
+  }
   if (closeCast()) {
     e.preventDefault();
     return;
@@ -4583,6 +4627,7 @@ modal.onclose = () => {
   stopRoom();
   if (window.weeProtected) window.weeClose();
   stopPlayer();
+  modal.querySelector("#screen")?.playbackUI?.dispose();
   modal.innerHTML = "";
   if (refreshAfterPlay) {
     refreshAfterPlay = false;
@@ -4755,12 +4800,13 @@ function playTitle(t, local) {
     0,
     tracks.findIndex((x) => trackKey(x) === readPref(lastKey)),
   );
-  openDialog(`<article class="cinema">
- <div class="filmhead"><button id="backTitle">${icon("left", 16)} Details</button><h2>${esc(t.title)}</h2></div>
- <div id="screen"></div><div id="feedback" role="status"></div>
- ${series(t) ? `<div class="selectors"><select id="season" aria-label="Season">${[...new Set(tracks.map((x) => x.season))].map((n) => `<option value="${n}">Season ${n}</option>`).join("")}</select><select id="episode" aria-label="Episode"></select></div>` : ""}
- <div class="transport"><button id="restart">Start over</button>${series(t) ? '<button id="next" class="primary">Next episode ›</button>' : ""}</div>
- <small>${local ? "Local playback · Files stay on this device." : "Internet Archive · Public domain selection"}</small>
+  openDialog(`<article class="cinema localPlayer">
+ <div class="filmhead"><button id="backTitle" aria-label="Back to details">${icon("left", 22)}</button><h2>${esc(t.title)}</h2></div>
+ <div id="screen"></div>
+ <div class="playerDeck"><div class="playerFooter"><div class="transport"><button id="restart" aria-label="Start over" title="Start over">${icon("retry",19)}</button></div></div>
+ <div id="feedback" role="status"></div>
+ ${series(t) ? `<div class="episodeControls"><div class="selectors"><select id="season" aria-label="Season">${[...new Set(tracks.map((x) => x.season))].map((n) => `<option value="${n}">Season ${n}</option>`).join("")}</select><select id="episode" aria-label="Episode"></select></div><button id="next" title="Play next episode" aria-label="Play next episode">${icon("nextEpisode",18)}<span>Next episode</span></button></div>` : ""}
+ <small class="mediaCredit">${local ? "Local playback · Files stay on this device." : "Internet Archive · Public domain selection"}</small></div>
  </article>`);
   $("#backTitle").onclick = () => details(t);
   installCast(local ? null : t, () =>
@@ -4801,8 +4847,7 @@ function playTitle(t, local) {
     video.autoplay = true;
     video.setAttribute("x-webkit-airplay", "allow");
     video.setAttribute("aria-label", t.title + " " + (track.name || ""));
-    $("#screen").replaceChildren(video);
-    floatingTools($("#screen"), video);
+    $("#screen").playbackUI.replace(video);
     const upcoming = () => {
       const item = tracks[n + 1];
       if (item) return episodeInfo(t, item.season, item.episode, item);
@@ -5323,8 +5368,16 @@ function accountPanel() {
   }
   form();
 }
+// A signed-in viewer can have different kids and region settings from the guest.
+let profileReady = !db;
 db?.auth.onAuthStateChange((event, session) => {
-  setTimeout(() => switchAccount(session), 0);
+  setTimeout(async () => {
+    await switchAccount(session);
+    if (event === "INITIAL_SESSION") {
+      profileReady = true;
+      if (location.hash.startsWith("#title/")) sharedLink();
+    }
+  }, 0);
 });
 
 let installPrompt = null,
@@ -5500,6 +5553,7 @@ if (location.protocol === "https:" && "serviceWorker" in navigator)
     .catch(() => {});
 function weeBack() {
   if (modal.open) {
+    if (modal.querySelector("#screen")?.playbackUI?.back()) return true;
     if (closeCast()) return true;
     if ($("#upNext")) {
       cancelCountdown();
@@ -5576,7 +5630,7 @@ document.addEventListener("keydown", (e) => {
     el.matches("video,iframe,input:not([type=checkbox],[type=range]),textarea") ||
     (el.matches("input[type=range]") && ["ArrowLeft","ArrowRight"].includes(e.key)) ||
     (el.matches("select") &&
-      (!television() || !el.closest(".playbackSettings,.mediaBar")))
+      (!television() || !el.closest(".playbackSettings,.mediaBar,.serverLine,.episodeControls")))
   )
     return;
   if (
@@ -5632,7 +5686,8 @@ document.addEventListener("keydown", (e) => {
     ...parent.querySelectorAll(
       "button:not(:disabled),a[href],select:not(:disabled),input:not(:disabled),iframe,video,summary",
     ),
-  ].filter((x) => x.getClientRects().length);
+  ].filter((x) => x.getClientRects().length && getComputedStyle(x).visibility !== "hidden" &&
+    !x.matches("#screen.customPlayback > :is(iframe,video)"));
   const horizontal = ["ArrowLeft", "ArrowRight"].includes(e.key);
   const sign = ["ArrowUp", "ArrowLeft"].includes(e.key) ? -1 : 1;
   let best,

@@ -73,7 +73,23 @@ test("one sandboxed player follows server and episode selections", async (t) => 
   await page.goto(base);
   // Exercise the optional original server menu after a device opts out.
   await page.evaluate(() => setTVShield(false));
-  const choose = (index) => page.click('[data-server="' + index + '"]');
+  async function menu(button, open) {
+    const toggle = page.locator("#screen " + button);
+    if (((await toggle.getAttribute("aria-expanded")) === "true") !== open)
+      await toggle.click();
+  }
+  async function choose(index) {
+    await menu(".screenSources", true);
+    await page.click('#screen [data-server="' + index + '"]');
+    await menu(".screenSources", false);
+  }
+  async function transport(selector) {
+    const summary = page.locator("#screen .playbackSettings summary");
+    await summary.click();
+    await page.click("#screen .screenExtras " + selector);
+    if (await page.locator("#screen .playbackSettings[open]").count())
+      await summary.click();
+  }
   async function check(url) {
     const frame = page.locator("#screen iframe");
     await page.waitForSelector('#screen iframe[src="' + url + '"]');
@@ -83,6 +99,8 @@ test("one sandboxed player follows server and episode selections", async (t) => 
       await frame.getAttribute("sandbox"),
       "allow-scripts allow-same-origin allow-presentation",
     );
+    await menu(".screenSources", true);
+    await page.waitForSelector("#screen .serverBar button:visible");
     assert.equal(
       await page.locator(".serverBar [aria-pressed=true]").count(),
       1,
@@ -92,6 +110,7 @@ test("one sandboxed player follows server and episode selections", async (t) => 
         .locator(".serverBar")
         .evaluate((e) => e.scrollWidth <= e.clientWidth),
     );
+    await menu(".screenSources", false);
   }
   await page.evaluate(() => embedPlayer({ id: "522931", title: "Film" }));
   await check("https://playapi.cyou/embed/movie/522931?autoplay=true");
@@ -102,6 +121,7 @@ test("one sandboxed player follows server and episode selections", async (t) => 
   await page.click("dialog .close");
   await page.evaluate(() => embedPlayer({ id: "t114472", title: "Series" }));
   await check("https://videasy.xyz/embed/tv/114472/1/1?autoplay=true");
+  await menu(".screenEpisodes", true);
   await page.waitForSelector("#episode:enabled");
   await page.selectOption("#episode", "2");
   await choose(1);
@@ -110,16 +130,17 @@ test("one sandboxed player follows server and episode selections", async (t) => 
   );
   await choose(2);
   await check("https://videasy.xyz/embed/tv/114472/1/2?autoplay=true");
+  await menu(".screenEpisodes", true);
   await page.click("#next");
   await check("https://videasy.xyz/embed/tv/114472/2/1?autoplay=true");
-  await page.click("#shieldStop");
+  await transport("#shieldStop");
   await choose(1);
   assert.equal(await page.locator("#screen iframe").count(), 0);
   await page.click("#resumePlayer");
   await check(
     "https://multiembed.mov/?video_id=114472&tmdb=1&s=2&e=1&autoplay=1",
   );
-  await page.click("#retry");
+  await transport("#retry");
   await check(
     "https://multiembed.mov/?video_id=114472&tmdb=1&s=2&e=1&autoplay=1",
   );

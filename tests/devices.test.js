@@ -49,6 +49,18 @@ async function open(t, tv) {
   return page;
 }
 
+async function phoneSettings(page, open) {
+  const settings = page.locator("#screen .playbackSettings");
+  if (await settings.evaluate(el => el.open) !== open)
+    await settings.locator("summary").click();
+  if (open) await settings.locator(".miniTools").waitFor();
+}
+async function choosePhoneServer(page, id) {
+  await phoneSettings(page, false);
+  await page.click("#screen .screenSources");
+  await page.click('#screen .serverBar [data-server="' + id + '"]');
+}
+
 test("Android document errors switch only the affected player and respect disabled fallback", async t => {
   const p = await open(t, false);
   await p.evaluate(() => embedPlayer({id:"522931",title:"Test film"}));
@@ -63,7 +75,7 @@ test("Android document errors switch only the affected player and respect disabl
   assert.match(replacement,/^https:\/\/cinesrc\.st\//);
   await fail(original,true);
   assert.equal(await frame.getAttribute("src"),replacement);
-  await p.click('[data-server="5"]');
+  await choosePhoneServer(p,5);
   await p.evaluate(() => savePlayback({...playbackPrefs(),fallback:false}));
   await fail("https://web.nxsha.app/icon.png");
   assert.equal(await frame.count(),1);
@@ -91,7 +103,11 @@ for (const tv of [false,true]) test("Screen wake follows playback without auto P
   const p = await open(t,tv);
   await p.evaluate(()=>embedPlayer({id:"522931",title:"Test film"}));
   if (tv) assert.equal(await p.locator(".miniTools").count(),0);
-  else await p.getByLabel("Auto on Home").uncheck();
+  else {
+    await phoneSettings(p,true);
+    await p.getByLabel("Auto on Home").uncheck();
+    await phoneSettings(p,false);
+  }
   const media = p.frameLocator("#screen iframe").locator("video");
   const waitState = state => p.waitForFunction(s=>messages.filter(m=>m.startsWith("screen:")).at(-1)===s,state);
   await media.dispatchEvent("playing");
@@ -177,6 +193,7 @@ test("Android mini player tracks only active media, keeps the frame and restores
   await off();
   await report("playing");
   await playing();
+  await phoneSettings(p,true);
   await p.getByLabel("Auto on Home").uncheck();
   await off();
   await p.getByRole("button",{name:"Mini player"}).click();
@@ -193,11 +210,12 @@ test("Android mini player tracks only active media, keeps the frame and restores
   await p.reload();
   await p.waitForSelector(".rail.ranked .card");
   await start();
+  await phoneSettings(p,true);
   assert.equal(await p.getByLabel("Auto on Home").isChecked(),false);
   await report("playing");
   await p.getByLabel("Auto on Home").check();
   await playing();
-  await p.click('[data-server="1"]');
+  await choosePhoneServer(p,1);
   await off();
   await p.evaluate(()=> {
     openDialog('<article class="cinema"><div class="filmhead"></div><div id="screen"><video></video></div></article>');

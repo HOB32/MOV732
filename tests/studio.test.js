@@ -122,6 +122,30 @@ async function open(t) {
   await p.evaluate(() => setTVShield(false));
   return p;
 }
+
+// On compact player surfaces the episodes and servers each have a menu.
+async function episodes(p, keepOpen = false) {
+  await p.waitForSelector("#screen");
+  const menu = p.locator("#screen .screenEpisodes");
+  const compact = await menu.isVisible();
+  if (compact) await menu.click();
+  await p.waitForSelector("#screen #episode:enabled");
+  if (compact && !keepOpen) await menu.click();
+}
+async function sources(p) {
+  const menu = p.locator("#screen .screenSources");
+  if ((await menu.isVisible()) && (await menu.getAttribute("aria-expanded")) !== "true")
+    await menu.click();
+  await p.waitForSelector("#screen .serverBar");
+}
+async function reloadPlayer(p) {
+  const settings = p.locator("#screen .playbackSettings");
+  const toggle = settings.locator("summary");
+  if (!(await p.locator("#retry").isVisible())) await toggle.click();
+  await p.click("#retry");
+  if (await settings.evaluate((el) => el.open)) await toggle.click();
+}
+
 test("Mouse menus are suppressed on app content while editing and keyboard menus work", async (t) => {
   const p = await open(t);
   const original = p.url();
@@ -176,7 +200,7 @@ test("Playback timing, resume, remaining time and cancellable next episode use a
     embedPlayer(title);
   });
   const frame = p.frameLocator("#screen iframe").locator("video");
-  await p.waitForSelector("#episode:enabled");
+  await episodes(p);
   await frame.evaluate((v) => {
     v.currentTime = 300;
     v.dispatchEvent(new Event("playing"));
@@ -190,7 +214,7 @@ test("Playback timing, resume, remaining time and cancellable next episode use a
   );
   assert.match(await p.innerText(".resumeCard"), /15 min left/);
   await p.click(".resumeCard");
-  await p.waitForSelector("#episode:enabled");
+  await episodes(p);
   await frame.evaluate((v) => v.dispatchEvent(new Event("playing")));
   await p.waitForFunction(() => !!document.querySelector("#screen iframe"));
   await frame.evaluate(
@@ -391,7 +415,7 @@ test("Segment lookup validates episode identity, confidence and timing and share
 test("Guarded frame seeks both segments, applies track and rate, and respects manual up next", async (t) => {
   const p = await open(t);
   await p.evaluate(() => embedPlayer({ id: "t123", title: "Demo" }));
-  await p.waitForSelector("#episode:enabled");
+  await episodes(p);
   const frame = p.frameLocator("#screen iframe").locator("video");
   await frame.evaluate((v) => {
     v.addTextTrack("subtitles", "French", "fr");
@@ -413,6 +437,7 @@ test("Guarded frame seeks both segments, applies track and rate, and respects ma
   }))
     await p.selectOption("[data-pref=" + key + "]", value);
   await p.uncheck("[data-pref=binge]");
+  await p.click(".playbackSettings summary");
   await frame.evaluate(async (v) => {
     for (let i = 0; i < 120; i++) {
       if (
@@ -451,8 +476,9 @@ test("Fallback keeps the episode and preferred server, stops after each source a
     p.evaluate(() => embedPlayer({ id: "t123", title: "Demo" }));
   const fail = () => p.locator("#screen iframe").dispatchEvent("error");
   await start();
-  await p.waitForSelector("#episode:enabled");
+  await episodes(p, true);
   await p.selectOption("#episode", "2");
+  await sources(p);
   await p.click('[data-server="1"]');
   await p.click("dialog .close");
   await start();
@@ -479,7 +505,7 @@ test("Fallback keeps the episode and preferred server, stops after each source a
   assert.equal(await p.inputValue("[data-pref=server]"), "1");
   await p.click(".playbackSettings summary");
   await p.uncheck("[data-pref=fallback]");
-  await p.click("#retry");
+  await reloadPlayer(p);
   await fail();
   assert.match(await p.innerText("#embedNote"), /Playback failed/);
   assert.equal(await p.locator("#screen iframe").count(), 0);
@@ -512,8 +538,10 @@ test("Idle check pauses and resumes a simulated local video, PiP toggles and bin
     v.dispatchEvent(new Event("loadedmetadata"));
     v.dispatchEvent(new Event("timeupdate"));
   });
+  await p.click(".playbackSettings summary");
   await p.click(".pip");
   assert.equal(await p.getAttribute("#screen video", "data-pip"), "on");
+  await p.click(".playbackSettings summary");
   await p.evaluate(() => ($(".cinema").lastInput = Date.now() - 91 * 60000));
   await p.clock.fastForward(16000);
   await p.waitForSelector(".idleCheck");
@@ -618,7 +646,7 @@ test("Movie startup offers a manual alternative for a silent frame and respects 
   await p.waitForSelector("#loadHelp", { state: "hidden" });
   await p.clock.fastForward(20000);
   assert.equal(await p.locator("#screen iframe").count(), 1);
-  await p.click("#retry");
+  await reloadPlayer(p);
   await p.waitForSelector('iframe[src*="startAt=44"]');
   await p.clock.fastForward(8000);
   await p.click("#loadHelp button");
@@ -765,7 +793,7 @@ test("Progress from an active backup resumes at the right time and provider erro
     ),
   );
   await p.waitForFunction(() => progress({ id: "27205" })?.position === 54);
-  await p.click("#retry");
+  await reloadPlayer(p);
   await p.waitForSelector('iframe[src*="t=54&continueprompt=false"]');
   await video.evaluate(() =>
     parent.postMessage({ type: "cinesrc:error" }, "https://hob32.github.io"),
@@ -803,7 +831,7 @@ test("Cinema keeps the frame, Cast shares a specific episode and Back unwinds co
       },
     });
   });
-  await p.waitForSelector("#episode:enabled");
+  await episodes(p);
   const frame = await p.locator("#screen iframe").elementHandle();
   for (const [width, height] of [
     [360, 780],
@@ -841,7 +869,7 @@ test("Cinema keeps the frame, Cast shares a specific episode and Back unwinds co
   await p.waitForSelector("#acceptTitle");
   assert.equal(await p.locator("#screen iframe").count(), 0);
   await p.click("#acceptTitle");
-  await p.waitForSelector("#episode:enabled");
+  await episodes(p);
   assert.equal(await p.inputValue("#season"), "2");
   assert.equal(await p.inputValue("#episode"), "2");
   assert.equal(
@@ -1114,8 +1142,10 @@ test("Native live playback tries one server at a time, checks the sender and hon
   await report();
   await p.waitForSelector("#screen iframe", { state: "detached" });
   assert.match(await p.innerText("#streamNote"), /Server 3 failed/);
+  await sources(p);
   await p.getByRole("button", { name: /Server 4/ }).click();
   assert.equal(await frame.getAttribute("src"), c + "1");
+  await sources(p);
   await p.click(".nextLive");
   assert.equal(await frame.getAttribute("src"), a);
   await p.click("dialog .close");
@@ -1188,6 +1218,7 @@ test("Shield reports real visible live-player errors, then the replacement frame
   );
   assert.equal(await p.locator("#screen iframe").count(), 1);
   await p.click(".theatreToggle");
+  await sources(p);
   await p.click(".nextLive");
   assert.equal(await p.locator("dialog.theatre #screen iframe").count(), 1);
 });
@@ -1240,6 +1271,7 @@ test("Watch now requires advancing video, excludes unverified links and plays in
     v.dispatchEvent(new Event("timeupdate"));
   });
   await p.click("#eventList button");
+  await sources(p);
   assert.equal(await p.locator(".serverBar button:visible").count(), 1);
   assert.equal(
     await p.locator("#screen video").getAttribute("data-src"),

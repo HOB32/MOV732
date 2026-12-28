@@ -4820,274 +4820,398 @@ video[data-cue-style="yellow"]::cue {
   .serverBar button[data-resolution] {flex-direction:column;gap:2px;}
   .mediaBar .resolution span {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);}
 }
-/* The player is one surface. Keep transport controls closest to the video. */
-.mediaBar label > svg {display:none;}
-dialog:has(.playerDeck):not(.theatre) {
-  width:min(980px,96vw,max(690px,110dvh));
-  background:#101013;
-  border:1px solid #ffffff1c;
-  border-radius:18px;
-  box-shadow:0 24px 90px #000a;
+#hero:has(.startGuide) {height:auto;overflow:visible;}
+.startGuide {position:relative;padding:100px 6vw 36px;max-width:860px;line-height:1.65;}
+.startGuide h1 {font-size:clamp(28px,4vw,50px);line-height:1.2;}
+.startGuide a {text-decoration:underline;color:white;}
+.guideLinks {display:flex;gap:8px 24px;flex-wrap:wrap;}
+.guideLinks a {display:inline-flex;align-items:center;color:#c1c1cb;min-height:42px;text-decoration:none;font-weight:600;}
+.guideLinks a:hover {text-decoration:underline;color:#fff;}
+@media(max-width:680px) {
+  footer {flex-wrap:wrap;row-gap:6px;}
+  .guideLinks {order:1;width:100%;gap:0 14px;}
 }
-dialog:not(.theatre) .cinema:has(.playerDeck) {
-  padding:0;
-  --bar:60px;
-}
-.cinema:has(.playerDeck) .filmhead {
-  margin:0 57px 0 12px;
-  height:var(--bar);
-  gap:4px;
-}
-.cinema:has(.playerDeck) .filmhead h2 {
-  margin:0 8px; font-size:18px; letter-spacing:-.35px;
-}
-dialog:has(.playerDeck) .close,
-.cinema:has(.playerDeck) .filmhead button {
-  background:transparent;
-  color:#ebebee;
+/* Fullscreen belongs to the whole surface, including the menus. */
+dialog:has(.watchScreen) {
   border:none;
-  border-radius:50%;
   padding:0;
-  width:40px;
-  height:40px;
-  flex-shrink:0;
+  background:#030305;
+  box-shadow:0 25px 100px #000b;
+  overflow:hidden;
 }
-dialog:has(.playerDeck) .close {top:10px;right:12px;}
-.cinema:has(.playerDeck) .filmhead button span {display:none;}
-dialog:has(.playerDeck) .close:hover,
-.cinema:has(.playerDeck) .filmhead button:is(:hover,[aria-pressed=true],[aria-expanded=true]) {
-  background:#ffffff16;
+dialog:not(.theatre):has(.watchScreen) {
+  width:min(1180px,96vw,165dvh);
+  border-radius:16px;
 }
-dialog:not(.theatre) .cinema:has(.playerDeck) #screen:not(:fullscreen) {
-  width:100%;
-  border-radius:0;
-  max-height:none;
-}
-.theatre .playerDeck {max-width:1080px;margin-inline:auto;}
-.playerDeck {
-  --tap:40px;
-  --pad:22px;
-  padding:0 var(--pad) 6px;
+dialog:has(.watchScreen) .cinema {
+  padding:0;
   position:relative;
-  color:#eeeef1;
+}
+.cinema #screen.watchScreen {
+  --pad:clamp(14px,2.1vw,36px);
+  --tap:42px;
+  --panel:#16161bee;
+  position:relative;
+  display:grid;
+  place-items:center;
+  isolation:isolate;
+  width:100%;
+  aspect-ratio:16/9;
+  max-height:96dvh;
+  min-height:min(276px,90dvh);
+  background:black;
+  border-radius:0;
+  overflow:hidden;
+  outline:0;
+  color:#fff;
+  touch-action:manipulation;
+}
+#screen.watchScreen > :is(iframe,video) {
+  position:absolute;
+  inset:0;
+  width:100%;height:100%;max-height:none;
+  display:block;
+  object-fit:contain;
+  border:none;border-radius:0;
+  background:black;
+}
+dialog.theatre:has(.watchScreen), dialog.screenMax:has(.watchScreen) {
+  position:fixed;inset:0;
+  margin:0;
+  width:100vw;
+  height:100vh;height:100dvh;
+  max-height:none;max-width:none;
+  border-radius:0;
+}
+dialog:is(.theatre,.screenMax) .cinema #screen.watchScreen,
+.cinema #screen.watchScreen:is(:fullscreen,.screenExpanded) {
+  width:100vw;height:100vh;height:100dvh;
+  max-height:none;max-width:none;
+  margin:0;transform:none;left:0;
+  border-radius:0;
+  --pad:clamp(16px,3vw,64px);
+}
+.watchScreen .filmhead, .watchScreen .playerDeck {
+  position:absolute;
+  inset-inline:0;
+  z-index:3;
+  margin:0;
+  opacity:1;
+  visibility:visible;
+  transition:opacity .2s ease,visibility 0s;
+  padding-inline:max(var(--pad),env(safe-area-inset-left)) max(var(--pad),env(safe-area-inset-right));
+}
+.watchScreen .filmhead {
+  display:flex;
+  align-items:center;
+  top:0;
+  gap:7px;
+  height:auto;
+  padding-top:max(12px,env(safe-area-inset-top));
+  padding-bottom:24px;
+  background:linear-gradient(#000c,transparent);
+  pointer-events:none;
+}
+.watchScreen .filmhead > button {pointer-events:auto;}
+.watchScreen .filmhead h2 {
+  font-size:clamp(16px,1.45vw,24px);
+  letter-spacing:-.4px;
+  text-shadow:0 1px 5px #000;
+  margin:0 4px;
+}
+.watchScreen .filmhead button:first-child {margin-left:-9px;}
+.watchScreen .filmhead button span {display:none;}
+.watchScreen .filmhead .close {position:static;margin-right:-7px;}
+.watchScreen .playerDeck {
+  display:flex;
+  flex-direction:column;
+  gap:4px;
+  bottom:0;
+  padding-top:12px;
+  padding-bottom:max(14px,env(safe-area-inset-bottom));
+  background:linear-gradient(transparent,#0007 18%,#000c 67%,#000e);
   font-size:14px;
   font-variant-numeric:tabular-nums;
+  text-shadow:0 1px 5px #000;
 }
-.playerDeck button,.playerDeck select {
-  transition:color .15s,background-color .15s;
-  cursor:pointer;
-  font:inherit;
-  font-weight:600;
-  border:0;
-  border-radius:8px;
-  color:#ececf0;
-  background:transparent;
-}
-.playerDeck select {color-scheme:dark;max-width:100%;min-width:0;}
-.playerDeck select option {background:#202024;color:white;}
-.playerDeck :is(select,button,summary):hover {background-color:#ffffff12;color:white;}
-.playerDeck :is(button,input,select,summary):focus-visible {
-  outline:2px solid white;outline-offset:1px;
-}
-.playerFooter {
-  display:flex;align-items:center;gap:2px;
-  padding:10px var(--tap) 10px 0;
-  margin:0 -8px;
-  min-height:calc(var(--tap) + 20px);
-}
-.playerFooter .mediaBar {
-  padding:0;margin:0;
-  flex:1;min-width:0;gap:4px;
-  background:transparent;border:0;
-}
-.playerFooter .mediaBar .sound {gap:7px;flex:1;}
-.playerFooter .mediaBar .soundLevel {
-  width:100%;min-width:48px;max-width:126px;
-  background-size:100% 4px;
-}
-.playerFooter .soundLevel::-webkit-slider-thumb {width:12px;height:12px;}
-.playerFooter .mediaBar .volumeValue {font-size:12px;color:#adadb6;}
-.playerFooter .mediaBar label {display:flex;align-items:center;position:relative;}
-.playerFooter .mediaBar label > svg {
-  display:block;
-  position:absolute;
+.watchScreen .playerDeck::before {
+  content:"";position:absolute;inset:-52px 0 auto;height:52px;
   pointer-events:none;
-  right:9px;
-  color:#b1b1bb;
+  background:linear-gradient(transparent,#0001);
 }
-.playerFooter .mediaBar label:has(select:disabled) > svg {display:none;}
-.playerFooter .mediaBar select {
-  appearance:none;
+.watchScreen.controlsHidden :is(.filmhead,.playerDeck) {
+  opacity:0;
+  visibility:hidden;
+  pointer-events:none;
+  transition:opacity .24s ease,visibility 0s .24s;
+}
+.watchScreen.controlsHidden, .watchScreen.controlsHidden > video {cursor:none;}
+.watchScreen .screenReveal {display:none;}
+.watchScreen.externalFrame.controlsHidden .screenReveal {
+  display:flex;position:absolute;right:4px;top:4px;width:44px;height:44px;
+  color:white;background:#111b;border-radius:50%;z-index:4;
+}
+.watchScreen .screenTimeline {
+  display:flex;align-items:center;gap:14px;
+  width:100%;
+  font-size:13px;font-weight:650;
+}
+.watchScreen .screenTimeline input, .watchScreen .soundLevel {
+  --track:4px;
   min-width:0;
+  flex:1;
+  appearance:none;
+  -webkit-appearance:none;
+  height:26px;
   width:auto;
-  padding:0 28px 0 10px;
-  height:var(--tap);min-height:var(--tap);
-  letter-spacing:-.1px;
+  border:0;
+  margin:0;padding:0;
+  cursor:pointer;
+  accent-color:#ff193d;
+  background:linear-gradient(to right,#ff193d var(--played),#ffffff61 var(--played)) center/100% var(--track) no-repeat;
+  touch-action:none;
 }
-.playerFooter .mediaBar select:disabled {padding-right:8px;}
-.playerFooter :is(.resolution span,.screenFit span,.pip span) {display:none;}
-.playerFooter :is(.playTools,.miniTools,.transport) {
+.watchScreen .soundLevel {--played:var(--level);max-width:112px;width:clamp(70px,10vw,120px);}
+.watchScreen input[type=range]:is(:hover,:active,:focus-visible) {--track:6px;}
+.watchScreen input[type=range]::-webkit-slider-thumb {
+  appearance:none;
+  width:13px;height:13px;
+  border:none;border-radius:50%;
+  background:white;
+}
+.watchScreen .screenSeek::-webkit-slider-thumb {background:#ff193d;}
+.watchScreen input[type=range]::-moz-range-thumb {background:#ff193d;border:0;width:13px;height:13px;border-radius:50%;}
+.watchScreen .playerFooter,.watchScreen .screenActions,
+.watchScreen .playerFooter :is(.playTools,.transport,.miniTools,.mediaBar,.screenExtras) {
+  display:flex;
   align-items:center;
-  flex-wrap:nowrap;
-  gap:2px;
+  gap:4px;
   margin:0;
+  flex-wrap:nowrap;
 }
-.playerFooter .transport {margin-left:auto;}
-.playerFooter .transport:not(:has(button:not([hidden]))) {display:none;}
-.playerFooter .transport::before {
-  content:"";height:18px;width:1px;
-  background:#ffffff24;margin:0 8px;
+.watchScreen .playerFooter {margin-inline:-8px;justify-content:flex-end;position:relative;}
+.watchScreen .playerFooter .mediaBar {
+  flex:1; min-width:0;
+  padding:0;
+  background:none;border:0;
 }
-.playerFooter :is(.playTools,.transport,.miniTools,.mediaBar) button,
-.playerDeck .playbackSettings summary,.episodeControls .episodePreview {
-  display:inline-flex;
-  align-items:center;
-  justify-content:center;
-  background-color:transparent;
+.watchScreen .mediaBar .sound {flex:1;gap:6px;margin-right:auto;}
+.watchScreen .mediaBar .volumeValue {font-size:12px;color:#fff;}
+.watchScreen .filmhead button,
+.watchScreen .playerFooter :is(button,summary),.watchScreen .episodeControls button,
+.watchScreen .playerFooter .screenExtras button {
+  background:transparent;
+  color:white;
+  display:inline-flex;align-items:center;justify-content:center;
+  gap:5px;
   flex:none;
   width:var(--tap);height:var(--tap);
-  min-height:var(--tap);min-width:0;
-  padding:0;
+  min-width:0;min-height:0;
   border:0;
-  border-radius:9px;
-  color:#e9e9ed;
+  padding:0;
+  border-radius:50%;
+  cursor:pointer;
 }
-.playerFooter .mediaBar .screenFit[aria-pressed=true],
-.playerDeck .playbackSettings[open] summary {background:#ffffff1c;color:#fff;}
-.playerDeck .playbackSettings summary {position:absolute;top:10px;right:calc(var(--pad) - 8px);}
-.playerDeck .playbackSettings[open] summary > svg {transform:none;}
-.playerDeck .playbackSettings {margin:0;border:none;}
-.playerDeck .playbackSettings[open] {border-top:1px solid #ffffff15;padding:16px 0 10px;}
-.playerDeck .playbackSettings select {background:#222227;}
-.playerDeck :is(.playerFooter button,.playbackSettings summary,.episodePreview):hover {background-color:#ffffff18;color:white;}
-.playerDeck #shieldStop:hover {color:#ff7582;}
-.playerDeck > [role=status] {display:block;color:#c6c6ce;font-size:13px;padding-bottom:10px;}
-.playerDeck > [role=status]:empty {display:none;}
-.playerFooter .miniTools button {font-size:0;gap:0;}
-.playerFooter .miniTools label {font-size:12px;margin:0;gap:5px;min-height:var(--tap);}
-.playerFooter .miniTools input {
-  appearance:none;width:28px;height:16px;flex:none;
-  margin:0;padding:2px;border:none;border-radius:10px;
-  cursor:pointer;background:#44444a;
+.watchScreen button svg {flex:none;filter:drop-shadow(0 1px 3px #0005);}
+.watchScreen .playerFooter :is(button,summary):is(:hover,[aria-pressed=true]),
+.watchScreen .filmhead button:is(:hover,[aria-expanded=true],[aria-pressed=true]),
+.watchScreen .playerFooter details[open] summary,
+.watchScreen .episodeControls button:hover {background:#ffffff23;}
+.watchScreen button:disabled {opacity:.5;}
+.watchScreen .screenJump {position:relative;}
+.screenJump[data-skip="10"] svg {transform:scaleX(-1);}
+.screenJump span {font-size:9px;position:absolute;top:50%;left:50%;transform:translate(-50%,-45%);}
+.watchScreen .playerFooter .screenActions {margin-right:6px;}
+.watchScreen .playerFooter .liveMark {font-size:11px;letter-spacing:1px;color:#ff5a63;}
+.watchScreen .mediaBar :is(.resolution span,.screenFit span),.watchScreen .pip span {display:none;}
+.watchScreen .mediaBar label,.watchScreen .screenExtras .quickSpeed {position:relative;display:flex;align-items:center;margin:0;}
+.watchScreen .playerFooter label:is(.quickSpeed,.resolution) > svg {
+  display:block;
+  pointer-events:none;
+  position:absolute;right:6px;
 }
-.playerFooter .miniTools input::before {
-  content:"";display:block;width:12px;height:12px;
-  background:white;border-radius:50%;
+.watchScreen .playerFooter label:has(select:disabled) > svg {display:none;}
+.watchScreen select {color-scheme:dark;max-width:100%;min-width:0;cursor:pointer;}
+.watchScreen select option {background:#19191e;color:white;}
+.watchScreen .playerFooter :is(.quickSpeed,.resolution) select {
+  appearance:none;
+  min-height:var(--tap);height:var(--tap);
+  border:0;min-width:0;
+  border-radius:7px;
+  font:inherit;
+  font-size:14px;font-weight:650;
+  background:transparent;
+  color:white;text-shadow:0 1px 4px #0008;
+  padding:0 24px 0 8px;
 }
-.playerFooter .miniTools input:checked {background:var(--red);}
-.playerFooter .miniTools input:checked::before {transform:translateX(12px);}
-.serverLine,.episodeControls {
-  border-top:1px solid #ffffff16;
+.watchScreen .playerFooter .resolution select:disabled {padding-right:6px;opacity:1;}
+.watchScreen .playerFooter :is(.quickSpeed,.resolution) select:hover {background:#ffffff15;}
+.watchScreen .playerFooter .transport:empty,
+.watchScreen .playerFooter .transport:not(:has(button:not([hidden]))),
+.watchScreen .playerFooter .playTools:not(:has(button:not([hidden]))),
+.watchScreen .screenExtras:empty {display:none;}
+.watchScreen .playerFooter .transport::before {
+  content:"";height:16px;width:1px;background:#ffffff3b;margin:0 6px;
+}
+.watchScreen .playerFooter .miniTools button {font-size:0;gap:0;}
+.watchScreen .playerFooter:has(.miniTools) .playTools .pip {display:none;}
+.watchScreen .miniTools label {font-size:12px;gap:5px;min-height:var(--tap);margin:0;}
+.watchScreen .miniTools input {margin:0;width:17px;height:17px;flex:none;accent-color:var(--red);}
+.watchScreen .playbackSettings {border:0;margin:0;}
+.watchScreen .playbackSettings[open] summary > svg {transform:none;}
+.watchScreen .serverLine,.watchScreen .episodeControls {
   display:flex;
   align-items:center;
-  flex-wrap:wrap;
-  gap:4px 16px;
-  padding:11px 0;
+  gap:10px;
+  min-width:0;
 }
-.playerDeck .serverBar {
+.watchScreen .serverBar {
   display:flex;
-  flex-wrap:wrap;
-  align-items:center;
-  gap:5px;
+  flex-wrap:wrap;align-items:center;
+  min-width:0;flex:1 1 auto;
+  gap:6px;
   margin:0;
-  flex:1 1 auto;
 }
-.playerDeck .serverBar button {
-  min-height:36px;border-radius:20px;
-  font-size:13px;letter-spacing:-.1px;
-  padding:0 14px;
-  color:#c3c3cc;
-  background:#202025;
-  gap:7px;
+.watchScreen .serverBar button {
+  border:1px solid #ffffff2c;background:#17171caf;
+  min-height:34px;
+  border-radius:22px;
+  padding:0 12px;
+  font-size:13px;gap:6px;
+  flex-direction:row;
+  font-weight:600;color:#e4e4e7;
 }
-.playerDeck .serverBar button[data-resolution]::after {
-  font-size:10px;
-  padding:1px 4px;
+.watchScreen .serverBar button:hover {background:#333339;}
+.watchScreen .serverBar button[data-resolution]::after {
   border-radius:4px;
-  line-height:1.25;
+  background:#ffffff18;
   color:inherit;
-  background:#ffffff10;
+  font-size:10px;padding:1px 4px;
 }
-.playerDeck .serverBar button:hover {background:#34343b;color:white;}
-.playerDeck .serverBar button[aria-pressed=true] {background:#fff;color:#111116;font-weight:750;}
-.playerDeck .serverBar button[aria-pressed=true]::after {background:#0001;color:inherit;}
-.playerDeck .serverBar select {margin-left:auto;min-height:36px;font-size:13px;color:#dddde3;}
-.serverLine .shieldInfo {margin:0;gap:6px;font-size:12px;justify-content:flex-start;}
-.serverLine .shieldInfo svg {color:#6fd6b0;}
-.serverLine .shieldInfo #embedNote {font-weight:500;color:#bdbdc7;font-size:12px;}
-.serverLine .shieldInfo:has(svg) #shieldState {
-  position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden;
+.watchScreen .serverBar button[aria-pressed=true] {background:white;color:#111;text-shadow:none;}
+.watchScreen .serverBar button[aria-pressed=true]::after {background:#0001;color:inherit;}
+.watchScreen .shieldInfo {margin:0;gap:5px;justify-content:flex-start;}
+.watchScreen .shieldInfo svg {color:#86efc7;}
+.watchScreen .shieldInfo #embedNote {color:#eee;font-size:12px;font-weight:500;}
+.watchScreen .shieldInfo:has(svg) #shieldState {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);}
+.watchScreen .serverBar select {margin-left:auto;}
+.watchScreen .serverBar select,.watchScreen .episodeControls select {
+  background:transparent;
+  color:white;
+  min-height:36px;font-size:13px;padding:0 7px;
+  border:0; border-radius:6px;
+  text-shadow:0 1px 3px #000;
 }
-.episodeControls {gap:6px;}
-.episodeControls .selectors {min-width:0;flex:1;margin:0;gap:10px;flex-direction:row;}
-.episodeControls .selectors label {margin:0;}
-.episodeControls select {min-height:var(--tap);padding:0 8px;cursor:pointer;}
-.episodeControls #season {background:#242429;}
-.episodeControls #episode {flex:1;font-weight:500;color:#d7d7de;white-space:nowrap;text-overflow:ellipsis;}
-.episodeControls #next {display:flex;align-items:center;gap:6px;flex:none;min-height:var(--tap);height:auto;padding:0 12px;font-size:13px;}
-.episodeControls #next:disabled {opacity:.45;}
-.playerDeck .serverWarning {display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:12px;color:#b5b6bf;padding-bottom:10px;}
-.tv .playerDeck {--tap:46px;}
-.tv .playerDeck .serverBar :is(button,select) {min-height:44px;}
-@media(max-width:820px) {
-  .playerDeck {--pad:16px;}
-  .playerFooter .mediaBar .volumeValue {display:none;}
-  .playerFooter .mediaBar .sound {width:auto;margin-right:auto;}
-  .playerFooter .mediaBar .soundLevel {width:100%;flex:0 1 110px;}
-  .playerFooter .mediaBar .screenFit svg {display:block;}
-  .playerFooter .mediaBar .resolution {flex:none;}
-  .playerFooter .mediaBar {flex-wrap:nowrap;}
-  .playerDeck .serverBar button {padding-inline:12px;}
+.watchScreen :is(.serverBar,.episodeControls) select:hover {background:#ffffff18;}
+.watchScreen .selectors {
+  margin:0;flex:1;min-width:0;
+  flex-direction:row;
+  gap:6px;
 }
-@media(max-width:680px){
-  dialog:has(.playerDeck):not(.theatre) {width:100vw;max-width:100vw;border:0;border-radius:14px;}
-  dialog:not(.theatre) .cinema:has(.playerDeck) {--bar:52px;}
-  .cinema:has(.playerDeck) .filmhead {margin:0 47px 0 6px;gap:0;}
-  .cinema:has(.playerDeck) .filmhead h2 {margin:0 4px;font-size:16px;}
-  dialog:has(.playerDeck) .close {top:6px;right:6px;}
-  .playerDeck {--pad:14px;font-size:13px;}
-  .playerFooter {flex-wrap:wrap;padding:6px 0;}
-  .playerFooter .mediaBar:not([hidden]) {display:contents;}
-  .playerFooter .mediaBar .sound {order:-2;flex:1;gap:6px;}
-  .playerFooter .mediaBar .soundLevel {max-width:160px;flex:1;}
-  .playerFooter .mediaBar .volumeValue {display:block;min-width:32px;}
-  .playerFooter .transport {order:-1;padding-right:var(--tap);}
-  .playerFooter .transport::before {display:none;}
-  .playerFooter:has(.mediaBar:not([hidden]))::before {content:"";width:100%;height:0;}
-  .playerFooter .mediaBar .resolution {margin-right:auto;}
-  .playerFooter .mediaBar label select {padding-inline:8px 25px;font-size:13px;}
-  .playerDeck .playbackSettings summary {top:6px;}
-  .playerFooter .miniTools label {font-size:11px;}
-  .playerDeck .serverBar {gap:6px;flex-wrap:wrap;}
-  .playerDeck .serverBar button {flex:1;min-height:40px;font-size:12px;gap:4px;white-space:nowrap;padding-inline:7px;flex-direction:row;}
-  .playerDeck .serverBar button[data-resolution]::after {font-size:9px;}
-  .serverLine {gap:0;padding:10px 0;}
-  .serverLine:has(.serverBar:not([hidden])) .shieldInfo:has(svg) {margin-left:auto;}
-  .playerDeck .serverBar:has(select) {display:contents;}
-  .playerDeck .serverBar:has(select) button {margin:0 2px;}
-  .playerDeck .serverBar:has(select)::after {content:"";flex-basis:100%;order:1;height:5px;}
-  .playerDeck .serverBar select {order:2;margin:0;min-height:34px;}
-  .serverLine .shieldInfo {order:3;margin-left:auto;}
-  .serverLine:not(:has(select)) .shieldInfo {margin-left:6px;}
-  .episodeControls .selectors {gap:4px;}
-  .episodeControls #next {width:var(--tap);padding:0;justify-content:center;}
-  .episodeControls #next span {display:none;}
-  .episodeControls #season {max-width:40%;}
-  .episodeControls select {font-size:13px;}
+.watchScreen .selectors label {margin:0;}
+.watchScreen .episodeControls #episode {min-width:0;flex:1;text-overflow:ellipsis;}
+.watchScreen .episodeControls #season {max-width:43%;}
+.watchScreen .episodeControls #next {width:auto;padding:0 10px;font-size:13px;border-radius:8px;}
+.watchScreen .playerDeck > [role=status], .watchScreen .serverWarning {
+  font-size:12px;padding:2px 0;color:#efeff2;
 }
-@media(max-width:470px){
-  .playerFooter:has(.miniTools) .mediaBar .screenFit {order:2;}
-  .playerFooter:has(.miniTools) .transport {padding-right:calc(var(--tap)*2);}
-  .playerFooter .miniTools button {position:absolute;top:6px;right:calc(var(--pad) - 8px + var(--tap));}
-  .playerFooter:has(.miniTools) .mediaBar .volumeValue {display:none;}
-  .playerFooter .miniTools {order:3;}
-  .playerDeck .serverBar button {flex:1 1 24%;}
-  .serverLine:has(.serverBar:not([hidden])):not(:has(select)) .shieldInfo {margin-left:8px;}
+.watchScreen .playerDeck > [role=status]:empty {display:none;}
+.watchScreen .serverWarning {display:flex;align-items:center;justify-content:space-between;flex-basis:100%;}
+.watchScreen .serverLine:has(.serverWarning) {flex-wrap:wrap;}
+.watchScreen .mediaCredit {display:none;}
+.watchScreen .filmhead :is(.screenSources,.screenEpisodes),
+.watchScreen.compactControls :is(.serverLine,.episodeControls):not(.sheetOpen) {display:none;}
+.watchScreen.compactControls .filmhead :is(.screenSources,.screenEpisodes) {display:flex;}
+.watchScreen .playerDeck :is(.settingsBody,.sheetOpen),.watchScreen #castPanel {
+  position:absolute;
+  z-index:6;
+  width:min(520px,calc(100% - 24px));
+  max-height:calc(var(--screenHeight) - 90px);
+  right:12px;
+  bottom:64px;
+  overflow:auto;
+  overscroll-behavior:contain;
+  border:1px solid #ffffff24;
+  border-radius:14px;
+  color:white;
+  background:var(--panel);
+  box-shadow:0 10px 40px #0009;
+  margin:0;
+  padding:16px;
+  text-shadow:none;
 }
-@media(max-width:370px) {
-  .playerFooter:has(.miniTools) {--tap:36px;gap:0;}
-  .playerFooter:has(.miniTools) .mediaBar label select {padding-left:3px; padding-right:16px;}
-  .playerFooter:has(.miniTools) .mediaBar label > svg {right:2px;}
-  .playerFooter .miniTools label {font-size:10px;gap:3px;}
-  .playerDeck .serverBar button[data-resolution]::after {display:none;}
+.watchScreen .playerDeck .settingsBody {
+  width:min(640px,100%);
+  right:0;
+  bottom:calc(100% + 8px);
+  max-height:var(--sheetHeight);
+}
+.watchScreen .playerFooter .screenExtras {flex-wrap:wrap;margin-bottom:8px;}
+.watchScreen .playerDeck .sheetOpen {
+  bottom:calc(var(--screenHeight) - 65px);
+  transform:translateY(100%);
+  flex-wrap:wrap;
+  max-height:calc(var(--screenHeight) - 74px);
+}
+.watchScreen #castPanel {bottom:auto;top:60px;max-height:calc(100% - 70px);}
+.watchScreen .playerDeck .sheetOpen .shieldInfo {margin-left:auto;}
+.watchScreen .sheetOpen .serverBar select {background:#ffffff10;margin-left:0;}
+.watchScreen .sheetOpen .selectors select {background:#ffffff0e;}
+.watchScreen .playerFooter .screenExtras .screenFit {width:auto;padding-inline:8px;border-radius:7px;}
+.watchScreen .screenExtras .screenFit span {display:inline;}
+.watchScreen :is(button,summary,select,input):focus-visible {
+  outline:2px solid white;outline-offset:2px;
+}
+.watchScreen .screenExtras .transport::before {display:none;}
+.watchScreen .playerFooter .screenExtras .transport {margin-left:auto;}
+.watchScreen #upNext,.watchScreen .idleCheck {z-index:10;}
+.watchScreen #upNext {background:#141418fa;}
+.watchScreen .skipPart {bottom:auto;top:23%;z-index:2;}
+.watchScreen .playSurface {position:absolute;max-width:90%;max-height:50%;top:47%;transform:translateY(-50%);}
+.watchScreen.liveFrame .serverLine,.livePlayer .watchScreen .serverLine {flex-wrap:wrap;}
+.livePlayer .watchScreen .serverBar {gap:5px;display:flex;flex-wrap:wrap;flex-basis:100%;}
+.livePlayer .watchScreen .serverBar button {flex:none;padding:4px 10px;min-height:38px;text-align:center;}
+.livePlayer .watchScreen .serverBar small {color:inherit;}
+.livePlayer .watchScreen #streamNote {margin:0;font-size:13px;}
+.livePlayer .watchScreen .liveActions {display:flex;gap:4px;margin-left:auto;}
+.livePlayer .watchScreen .liveActions button {font-size:12px;padding:4px;}
+.tv .watchScreen {--tap:46px;}
+.tv .watchScreen .serverBar :is(button,select) {min-height:42px;}
+.tv .watchScreen :is(button,summary,select,input):focus-visible {outline:3px solid white;outline-offset:2px;}
+@media (max-width:680px) {
+  dialog:not(.theatre):has(.watchScreen) {width:100vw;max-width:100vw;border-radius:12px;}
+}
+.watchScreen.compactControls .filmhead {gap:2px;}
+.watchScreen.compactControls .filmhead :is(.screenSources,.screenEpisodes) span {display:inline;font-size:13px;}
+.watchScreen.compactControls .filmhead :is(.screenSources,.screenEpisodes) {width:auto;padding:0 8px;border-radius:8px;}
+.watchScreen.narrowControls .filmhead :is(.screenSources,.screenEpisodes) span {display:none;}
+.watchScreen.narrowControls .filmhead :is(.screenSources,.screenEpisodes) {padding:0;width:var(--tap);}
+#screen.watchScreen.narrowControls {--tap:38px;--pad:12px;}
+.watchScreen.narrowControls .filmhead {gap:0;padding-top:max(6px,env(safe-area-inset-top));}
+.watchScreen.narrowControls .filmhead h2 {font-size:15px;}
+.watchScreen.narrowControls .playerDeck {padding-bottom:max(7px,env(safe-area-inset-bottom));gap:2px;}
+.watchScreen.narrowControls .screenTimeline {font-size:11px;gap:9px;}
+.watchScreen.narrowControls .playerFooter {margin-inline:-6px;gap:1px;}
+.watchScreen.narrowControls .playerFooter .screenActions {margin-right:0;}
+.watchScreen.narrowControls .playerFooter .screenActions .screenJump,
+.watchScreen.narrowControls .mediaBar .volumeValue {display:none;}
+.watchScreen.narrowControls .mediaBar .sound {gap:2px;}
+.watchScreen.narrowControls .mediaBar .soundLevel {width:0;max-width:118px;flex:1;}
+.watchScreen.narrowControls .mediaBar .resolution {flex:none;}
+.watchScreen.narrowControls .mediaBar .resolution select {
+  font-size:12px;max-width:110px;padding:0 21px 0 4px;
+}
+.watchScreen.narrowControls .mediaBar .resolution select:disabled {padding-right:4px;}
+.watchScreen.narrowControls .playerFooter .mediaBar {flex-wrap:nowrap;}
+.watchScreen.narrowControls .mediaBar .screenFit svg {display:block;}
+.watchScreen.narrowControls .playerDeck .sheetOpen {bottom:calc(var(--screenHeight) - 49px);max-height:calc(var(--screenHeight) - 58px);}
+.watchScreen.narrowControls .playerDeck :is(.sheetOpen,.settingsBody) {padding:12px;}
+.watchScreen.narrowControls .playerDeck .settingsBody {bottom:calc(100% + 5px);}
+.watchScreen.narrowControls .serverWarning {font-size:10px;gap:8px;}
+.watchScreen.narrowControls .sheetOpen .selectors {min-width:100%;}
+.watchScreen.narrowControls .sheetOpen .serverBar {flex-basis:100%;}
+.watchScreen.narrowControls .episodeControls #next {margin-left:auto;}
+.watchScreen.narrowControls .skipPart {font-size:12px;top:26%;padding:7px;}
+@media (prefers-reduced-motion:reduce) {
+  .watchScreen .filmhead, .watchScreen .playerDeck {transition:none!important;}
 }

@@ -28,11 +28,12 @@ const moduleCode = `
   const extra = document.createElement("script");
   extra.src = "https://playapi.cyou/js/extra-ad.js";
   document.head.append(extra);
-  video.addEventListener("keydown", () => {
+  video.addEventListener("keydown", event => {
+    if(event.key !== "x") return;
     document.body.insertAdjacentHTML("beforeend", '<div role="alertdialog">Download a VPN to continue watching</div>');
     document.body.insertAdjacentHTML("beforeend", '<button id="trap" slot="screen">Unknown prompt</button>');
     video.slot = "other";
-    video.controls = false;
+    video.controls = !video.controls;
     const nested = document.createElement("div");
     nested.innerHTML = "<audio autoplay></audio><video autoplay></video>";
     document.body.append(nested);
@@ -59,7 +60,8 @@ const moduleCode = `
   ready();
   document.body.dataset.ready = "yes";`;
 
-async function launch(t, ua, base = "https://hob32.github.io/MOV732/") {
+async function launch(t, ua, { hasTouch = false } = {}) {
+  const base = "https://hob32.github.io/MOV732/";
   const boot = (channel) => chromium.launch({ channel, chromiumSandbox: true });
   const browser =
     process.env.WM_WEBKIT === "1"
@@ -68,6 +70,7 @@ async function launch(t, ua, base = "https://hob32.github.io/MOV732/") {
   t.after(() => browser.close());
   const p = await browser.newPage({
     serviceWorkers: "block",
+    hasTouch,
     userAgent: ua,
     viewport: { width: 1280, height: 720 },
   });
@@ -155,7 +158,7 @@ test("TV browser projects only native video, including after a delayed prompt or
     "null",
   );
   assert.equal(await p.evaluate(() => localStorage.getItem("frameOnly")), null);
-  await player.locator("video").press("Enter");
+  await player.locator("video[slot=screen]:not([controls])").press("x");
   await player.locator("#trap").waitFor({ state: "attached" });
   assert.equal(
     await player
@@ -179,8 +182,14 @@ test("TV browser projects only native video, including after a delayed prompt or
         onTop,
         sizes.every((n) => n === 0),
       ]),
-    [true, true, true],
+    [false, true, true],
   );
+  // Native iOS fullscreen moves the video outside the custom controls.
+  const projected = player.locator("video[slot=screen]");
+  await projected.dispatchEvent("webkitbeginfullscreen");
+  assert.equal(await projected.evaluate((v) => v.controls), true);
+  await projected.dispatchEvent("webkitendfullscreen");
+  assert.equal(await projected.evaluate((v) => v.controls), false);
   await p.evaluate(() => postMessage({ type: "wee:tv-error" }, "*"));
   await p.waitForFunction(() => document.querySelector("#loadHelp").hidden);
   assert.equal(await p.locator("#screen iframe").count(), 1);
@@ -294,6 +303,238 @@ test("The toolbar controls the active stream and keeps the selected quality, sou
   assert.equal(await quality.locator('option[value="777"]').count(), 0);
 });
 
+// Keep the real sandbox, postMessage path, and browser input events. Only the
+// decoded media clock is simulated, so the tests never depend on a live stream.
+async function overlayPlayer(
+  t,
+  { episode = false, phone = false, tv = false } = {},
+) {
+  const { p } = await launch(
+    t,
+    tv ? "Android TV" : phone ? "Android 14" : "Mozilla/5.0 Chrome/133",
+    { hasTouch: phone },
+  );
+  if (phone) await p.setViewportSize({ width: 390, height: 844 });
+  await p.clock.install();
+  await p.evaluate(
+    (id) => embedPlayer({ id, title: "Test player" }),
+    episode ? "t1396" : "27205",
+  );
+  const video = p
+    .frameLocator("#screen iframe")
+    .locator("video[slot=screen]:not([controls])");
+  await video.evaluate((v) => {
+    let paused = true;
+    Object.defineProperties(v, {
+      paused: { get: () => paused },
+      duration: { value: 300 },
+      currentTime: { writable: true, value: 30 },
+    });
+    v.play = async () => {
+      paused = false;
+      v.dispatchEvent(new Event("playing"));
+    };
+    v.pause = () => {
+      paused = true;
+      v.dispatchEvent(new Event("pause"));
+    };
+    v.pause();
+  });
+  await p.waitForSelector("#screen .screenPlay:enabled");
+  await p.waitForSelector('#screen .screenSeek[max="300"]');
+  const visible = () =>
+    p.waitForSelector("#screen:not(.controlsHidden) .screenPlay:visible");
+  async function idle() {
+    await p.clock.fastForward(3800);
+    await p.waitForSelector("#screen.controlsHidden");
+    // A hidden control must not intercept the tap that should wake the video.
+    await p.waitForFunction(() => {
+      const button = document.querySelector("#screen .screenPlay");
+      const r = button.getBoundingClientRect();
+      return (
+        !r.width ||
+        !button.contains(
+          document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2),
+        )
+      );
+    });
+  }
+  async function start() {
+    await video.evaluate((v) => v.play());
+    await p.waitForFunction(
+      () => document.querySelector("#embedNote").textContent === "Playing",
+    );
+  }
+  return { p, video, visible, idle, start };
+}
+
+test("Inactive playback hides the overlay, mouse movement restores it, and pause and settings keep it open", async (t) => {
+  const { p, video, start, idle, visible } = await overlayPlayer(t);
+  await start();
+  await p.clock.fastForward(1000);
+  await visible();
+  await p.hover(".screenSeek");
+  await p.mouse.down();
+  await p.clock.fastForward(4000);
+  await visible();
+  await p.mouse.up();
+  await video.hover();
+  await idle();
+  await video.evaluate((v) => v.dispatchEvent(new Event("timeupdate")));
+  await p.evaluate(() =>
+    window.postMessage({ type: "wee:interaction", action: "move" }, "*"),
+  );
+  await p.clock.fastForward(100);
+  assert.equal(await p.locator("#screen.controlsHidden").count(), 1);
+  await video.hover({ position: { x: 220, y: 155 } });
+  await visible();
+  await p.click(".screenPlay");
+  await p.waitForFunction(
+    () => document.querySelector("#embedNote").textContent !== "Playing",
+  );
+  assert.ok(await video.evaluate((v) => v.paused));
+  await video.hover();
+  await p.clock.fastForward(5000);
+  await visible();
+  await p.locator(".screenSeek").evaluate((el) => {
+    el.value = "105";
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await video.evaluate(async (v) => {
+    for (let n = 0; n < 30 && v.currentTime !== 105; n++)
+      await new Promise((r) => setTimeout(r, 15));
+  });
+  assert.equal(await video.evaluate((v) => v.currentTime), 105);
+  await p.click(".screenPlay");
+  await p.waitForFunction(
+    () => document.querySelector("#embedNote").textContent === "Playing",
+  );
+  await p.click(".playbackSettings summary");
+  await p.waitForSelector(".playbackSettings[open]");
+  await p.clock.fastForward(5000);
+  await visible();
+  await p.click(".playbackSettings summary");
+  await p.click("dialog .close");
+  await p.clock.fastForward(5000);
+  assert.equal(await p.locator("dialog[open] #screen").count(), 0);
+  assert.equal(await p.locator("#screen iframe").count(), 0);
+});
+
+test("A touch reveals the controls without pausing and the phone menus stay inside the screen", async (t) => {
+  const { p, video, start, idle, visible } = await overlayPlayer(t, {
+    episode: true,
+    phone: true,
+  });
+  await start();
+  await idle();
+  await video.tap();
+  await visible();
+  assert.equal(await video.evaluate((v) => v.paused), false);
+  assert.equal(await p.locator("#screen .serverBar").isVisible(), false);
+  await p.tap("#screen .screenSources");
+  await p.waitForSelector("#screen .serverBar button[data-tv-choice]");
+  await p.waitForSelector('#screen .serverBar [data-tv-choice="audio"]');
+  await p.clock.fastForward(4500);
+  await visible();
+  await p.tap("#screen .screenSources");
+  assert.equal(await p.locator("#screen .episodeControls").isVisible(), false);
+  await p.tap("#screen .screenEpisodes");
+  await p.waitForSelector("#screen .episodeControls #episode:enabled");
+  await p.selectOption("#screen #episode", "2");
+  await p.waitForSelector('#screen iframe[src*="s=1&e=2"]');
+});
+
+test("Remote keys inside the protected video wake the overlay without changing playback", async (t) => {
+  const { p, video, start, idle, visible } = await overlayPlayer(t, {
+    tv: true,
+  });
+  await start();
+  for (const key of ["ArrowDown", "Enter"]) {
+    await idle();
+    await video.press(key);
+    await visible();
+    assert.equal(await video.evaluate((v) => v.paused), false);
+    await video.focus();
+  }
+  await p.focus(".soundLevel");
+  await p.keyboard.press("ArrowLeft");
+  await p.clock.fastForward(4500);
+  await visible();
+  assert.equal(await p.locator(".soundLevel").inputValue(), "99");
+});
+
+test("Fullscreen keeps the same player and exposes transport, quality, servers, audio and episodes", async (t) => {
+  const { p, video, start, idle, visible } = await overlayPlayer(t, {
+    episode: true,
+  });
+  await video.evaluate((v) => (v.dataset.marker = "original"));
+  await p.click("#screen .screenFullscreen");
+  const expanded = () =>
+    p.waitForFunction(
+      () =>
+        document.fullscreenElement === document.querySelector("#screen") ||
+        document.querySelector("#screen.screenExpanded"),
+    );
+  await expanded();
+  if (await p.evaluate(() => document.fullscreenEnabled))
+    assert.equal(
+      await p.evaluate(() => document.fullscreenElement?.id),
+      "screen",
+    );
+  await start();
+  await idle();
+  await video.hover();
+  await visible();
+  for (const selector of [
+    ".filmhead",
+    ".screenPlay",
+    ".screenSeek",
+    ".resolution select",
+    ".soundLevel",
+    ".serverBar button",
+    '[data-tv-choice="audio"]',
+    "#season",
+    "#episode",
+    ".playbackSettings summary",
+  ])
+    await p
+      .locator("#screen " + selector)
+      .first()
+      .waitFor();
+  await p.selectOption('#screen [data-tv-choice="audio"]', "Tamil");
+  await p.waitForSelector(
+    '#screen [data-tv-choice="0"][data-resolution="720p"]',
+  );
+  await p.click('#screen button[data-tv-choice="2"]');
+  await p.waitForSelector('#screen [data-tv-choice="2"][aria-pressed="true"]');
+  await expanded();
+  assert.equal(await video.getAttribute("data-marker"), "original");
+  await p.click("#screen .screenFullscreen");
+  await p.waitForFunction(
+    () =>
+      !document.fullscreenElement &&
+      !document.querySelector("#screen.screenExpanded"),
+  );
+  assert.equal(await video.getAttribute("data-marker"), "original");
+
+  // Some mobile browsers and embedded app views decline element fullscreen.
+  await p.locator("#screen").evaluate((screen) => {
+    screen.requestFullscreen = async () => {
+      throw new DOMException("Fullscreen unavailable", "NotAllowedError");
+    };
+  });
+  await p.click("#screen .screenFullscreen");
+  await p.waitForSelector("#screen.screenExpanded .screenSeek");
+  await p.selectOption("#screen #episode", "2");
+  await p.waitForSelector('#screen.screenExpanded iframe[src*="s=1&e=2"]');
+  await video.waitFor();
+  await p.waitForSelector("#screen.screenExpanded .screenPlay:enabled");
+  await p.keyboard.press("Escape");
+  await p.waitForSelector("dialog[open] #screen:not(.screenExpanded)");
+  assert.equal(await p.locator("#screen #episode").inputValue(), "2");
+});
+
 test("Movie controls align with the video and stay within the dialog from small phones to TV", async (t) => {
   const { p } = await launch(t, "Mozilla/5.0 Chrome/133");
   await p.evaluate(() =>
@@ -318,9 +559,7 @@ test("Movie controls align with the video and stay within the dialog from small 
         .getBoundingClientRect();
       const screen = document.querySelector("#screen").getBoundingClientRect();
       const buttons = Array.from(
-        document.querySelectorAll(
-          ".playerDeck :is(button,select,input,summary)",
-        ),
+        document.querySelectorAll("#screen :is(button,select,input,summary)"),
       )
         .filter(
           (el) => el.matches("summary") || !el.closest("details:not([open])"),
@@ -332,7 +571,11 @@ test("Movie controls align with the video and stay within the dialog from small 
           Math.abs(deck.left - screen.left) < 2 &&
           Math.abs(deck.right - screen.right) < 2,
         fits: buttons.every(
-          (b) => b.left >= deck.left - 1 && b.right <= deck.right + 1,
+          (b) =>
+            b.left >= screen.left - 1 &&
+            b.right <= screen.right + 1 &&
+            b.top >= screen.top - 1 &&
+            b.bottom <= screen.bottom + 1,
         ),
         clear: buttons.every(
           (b, i) =>
@@ -502,7 +745,7 @@ test("Video Shield defaults to the isolated surface on desktop, mobile, extensio
     );
     assert.match(await p.innerText("#shieldState"), /Shield · Server 1$/);
     assert.equal(await p.locator("[data-server]").count(), 0);
-    await player.locator("video").press("Enter");
+    await player.locator("video[slot=screen]:not([controls])").press("x");
     await player.locator("#trap").waitFor({ state: "attached" });
     assert.equal(await player.locator("#trap").isVisible(), false);
     assert.equal(await player.locator("video,audio").count(), 1);
@@ -547,9 +790,8 @@ test("Video Shield keeps fullscreen, device picking and PiP under viewer control
   await p.click(".fullPlayer");
   await p.waitForFunction(
     () =>
-      !!document.fullscreenElement ||
-      document.querySelector(".theatreToggle")?.getAttribute("aria-pressed") ===
-        "true",
+      document.fullscreenElement === document.querySelector("#screen") ||
+      document.querySelector("#screen.screenExpanded"),
   );
   assert.equal(await video.count(), 1);
 });

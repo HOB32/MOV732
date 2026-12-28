@@ -51,7 +51,8 @@
     video.tabIndex = 0;
     const html = document.documentElement;
     const head = document.head;
-    let visible = false;
+    let visible = false,
+      nativeControls = true;
     let action;
     // Hidden autoplay elements can still produce sound. Stop secondary
     // media on insertion and on play without touching the real video's tracks.
@@ -76,7 +77,7 @@
       for (const child of body.children)
         if (child !== video && child.hasAttribute("slot"))
           child.removeAttribute("slot");
-      if (!video.controls) video.controls = true;
+      if (video.controls !== nativeControls) video.controls = nativeControls;
       const name = visible ? slot.name : "";
       if (video.slot !== name) video.slot = name;
       if (video.hasAttribute("poster")) video.removeAttribute("poster");
@@ -167,6 +168,11 @@
     }
     return {
       offer,
+      pickerFocused: () => !!action && view.activeElement === action,
+      useNativeControls(enabled) {
+        nativeControls = enabled;
+        keepMedia();
+      },
       display(show) {
         visible = show;
         if (!visible) action?.remove();
@@ -471,12 +477,11 @@
     video.addEventListener("canplay", () => {
       if (keepPaused && video.paused) restorePosition();
     });
-    video.addEventListener("pointerdown", () => {
+    function allowPlay() {
       keepPaused = false;
-    });
-    video.addEventListener("keydown", () => {
-      keepPaused = false;
-    });
+    }
+    video.addEventListener("pointerdown", allowPlay);
+    video.addEventListener("keydown", allowPlay);
     video.addEventListener("canplay", update);
     window.addEventListener("message", (event) => {
       if (
@@ -488,12 +493,141 @@
       choose(event.data.id, event.data.audio);
     });
     update();
-    return { setQuality, updateQuality, connectHls };
+    return { setQuality, updateQuality, connectHls, allowPlay };
   }
-  function trackVideo(video, offer, sources) {
+  function trackVideo(video, projection, sources) {
+    const { offer, pickerFocused, useNativeControls } = projection;
     let last = 0,
       interacted = false,
       tried = false;
+    // Keep browser controls until the owning page attaches its toolbar. Native
+    // video fullscreen (including iOS) moves the video outside that toolbar.
+    let overlay = false,
+      chrome = true,
+      nativeFullscreen = false;
+    let lastTime = -Infinity,
+      lastMove = -Infinity;
+    const custom = () => overlay && !nativeFullscreen;
+    function time(force = false) {
+      if (!custom() || !chrome || !video.slot || stopped) return;
+      const now = performance.now();
+      if (!force && now - lastTime < 950) return;
+      lastTime = now;
+      notify({
+        type: "wee:time",
+        currentTime: video.currentTime,
+        duration: video.duration,
+        playing: !video.paused && !video.ended,
+      });
+    }
+    function syncControls() {
+      useNativeControls(!custom());
+      if (custom() && !chrome)
+        video.style.setProperty("cursor", "none", "important");
+      else video.style.removeProperty("cursor");
+      time(true);
+    }
+    function fullscreen(e) {
+      nativeFullscreen =
+        e.type === "webkitbeginfullscreen" ||
+        document.fullscreenElement === video ||
+        document.webkitFullscreenElement === video;
+      syncControls();
+    }
+    video.addEventListener("webkitbeginfullscreen", fullscreen);
+    video.addEventListener("webkitendfullscreen", fullscreen);
+    document.addEventListener("fullscreenchange", fullscreen);
+    document.addEventListener("webkitfullscreenchange", fullscreen);
+    // Forward only real gestures on the projected video. Leave the trusted
+    // in-frame AirPlay and PiP buttons in charge of their own gestures.
+    const interaction = (action, fields) =>
+      notify({ type: "wee:interaction", action, ...fields });
+    const onVideo = (e) =>
+      custom() && video.slot && e.isTrusted && e.target === video;
+    video.addEventListener(
+      "pointermove",
+      (e) => {
+        if (!onVideo(e) || e.pointerType === "touch") return;
+        const now = performance.now();
+        if (now - lastMove < 100) return;
+        lastMove = now;
+        interaction("move");
+      },
+      { passive: true },
+    );
+    video.addEventListener("pointerleave", (e) => {
+      if (!onVideo(e) || e.pointerType === "touch") return;
+      lastMove = -Infinity;
+      interaction("leave");
+    });
+    // Click covers both tap and mouse activation. Using it as the sole
+    // activation signal avoids a touchend + compatibility click double tap.
+    let pointerType;
+    video.addEventListener(
+      "pointerdown",
+      (e) => {
+        if (onVideo(e)) pointerType = e.pointerType;
+      },
+      { passive: true },
+    );
+    for (const type of ["click", "dblclick"])
+      window.addEventListener(
+        type,
+        (e) => {
+          if (!onVideo(e)) return;
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          if (type === "click") {
+            // WebKit may label a tap's compatibility click as a mouse event.
+            interaction("tap", {
+              pointerType: pointerType || e.pointerType || "mouse",
+            });
+            pointerType = undefined;
+          }
+        },
+        true,
+      );
+    const forwarded = new Set([
+      "ArrowUp",
+      "ArrowDown",
+      "ArrowLeft",
+      "ArrowRight",
+      "Enter",
+      "Escape",
+      " ",
+      "MediaPlayPause",
+    ]);
+    const aliases = new Map([
+      ["Select", "Enter"],
+      ["OK", "Enter"],
+      ["Spacebar", " "],
+    ]);
+    for (const type of ["keydown", "keyup"])
+      window.addEventListener(
+        type,
+        (e) => {
+          if (
+            !custom() ||
+            !video.slot ||
+            !e.isTrusted ||
+            pickerFocused() ||
+            e.ctrlKey ||
+            e.metaKey ||
+            e.altKey
+          )
+            return;
+          const key = aliases.get(e.key) || e.key;
+          if (!forwarded.has(key)) return;
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          if (type === "keyup" || (e.repeat && !key.startsWith("Arrow")))
+            return;
+          interacted = tried = true;
+          sources.allowPlay();
+          interaction("key", { key });
+        },
+        true,
+      );
     const picker = () =>
       video.disableRemotePlayback
         ? ""
@@ -552,6 +686,7 @@
       notify({
         type: "wee:state",
         controls: true,
+        overlay: true,
         mixer: true,
         pip: pip(),
         picker: picker(),
@@ -575,6 +710,7 @@
     for (const type of ["playing", "pause", "ended", "seeked"])
       video.addEventListener(type, () => report());
     video.addEventListener("timeupdate", () => {
+      time();
       if (video.paused || performance.now() - last < 5000) return;
       last = performance.now();
       report();
@@ -631,6 +767,23 @@
       if (e.source !== parent || e.origin !== location.origin) return;
       const data = e.data;
       if (data?.type !== "wee:control" && data?.type !== "wee:resume") return;
+      if (data.type === "wee:control" && data.command === "overlay") {
+        if (typeof data.enabled !== "boolean" || overlay === data.enabled)
+          return;
+        overlay = data.enabled;
+        chrome = true;
+        return syncControls();
+      }
+      if (data.type === "wee:control" && data.command === "chrome") {
+        if (
+          !overlay ||
+          typeof data.visible !== "boolean" ||
+          chrome === data.visible
+        )
+          return;
+        chrome = data.visible;
+        return syncControls();
+      }
       if (
         data.type === "wee:control" &&
         ["mix", "sound", "fit", "quality"].includes(data.command)
@@ -669,17 +822,26 @@
         });
       }
       if (data.type === "wee:resume" || data.command === "seek") {
-        if (
-          Number.isFinite(data.position) &&
-          data.position > 0 &&
-          data.position < video.duration &&
-          (data.type === "wee:control" || video.currentTime < 4)
-        )
+        if (!Number.isFinite(data.position)) return;
+        if (data.type === "wee:resume") {
+          if (
+            video.currentTime < 4 &&
+            data.position > 0 &&
+            data.position < video.duration
+          )
+            video.currentTime = data.position;
+        } else if (data.position >= 0 && data.position <= video.duration) {
           video.currentTime = data.position;
-      } else if (data.command === "pause") video.pause();
-      else if (data.command === "play")
+          time(true);
+        }
+      } else if (data.command === "pause") {
+        tried = true;
+        video.pause();
+      } else if (data.command === "play") {
+        tried = true;
+        sources.allowPlay();
         video.play().catch(() => report({ playError: true }));
-      else if (data.command === "preferences") {
+      } else if (data.command === "preferences") {
         preferences = data;
         applyPreferences();
       }
@@ -755,13 +917,13 @@
     document.head.append(base);
     document.body.replaceChildren(tree);
     const video = document.querySelector("video");
-    const { display, offer } = projectVideo(video);
+    const projection = projectVideo(video);
     const sources = installSources(
       video,
       document.querySelector("#ap-server-options"),
-      display,
+      projection.display,
     );
-    trackVideo(video, offer, sources);
+    trackVideo(video, projection, sources);
     await script("https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.min.js");
     sources.connectHls();
     await script(host + "/js/main.js", true);

@@ -95,14 +95,51 @@
   let interaction = false,
     styled = false,
     preferences;
-  for (const type of ["pointerdown", "keydown"])
-    document.addEventListener(
-      type,
-      (e) => {
-        if (e.isTrusted) interaction = true;
-      },
-      { capture: true, passive: true },
+  // Leave the embedded player's gestures and keys intact. Only signal activity
+  // to the owning app, without transmitting key values or pointer coordinates.
+  let lastWake = -Infinity;
+  function wakeControls(event) {
+    if (!event.isTrusted) return;
+    if (event.type !== "pointermove" && event.type !== "mousemove")
+      interaction = true;
+    if (!supported || !active?.isConnected || document.hidden) return;
+    const now = performance.now();
+    if (now - lastWake < 150) return;
+    if (
+      event.type === "keydown" &&
+      (event.target?.isContentEditable ||
+        event.target?.matches?.("input, textarea, select"))
+    )
+      return;
+    lastWake = now;
+    const box = active.getBoundingClientRect();
+    if (
+      !box.width ||
+      !box.height ||
+      box.right <= 0 ||
+      box.bottom <= 0 ||
+      box.left >= innerWidth ||
+      box.top >= innerHeight ||
+      active.checkVisibility?.({
+        checkOpacity: true,
+        checkVisibilityCSS: true,
+      }) === false
+    )
+      return;
+    window.top.postMessage(
+      { type: "wee:interaction", action: "move" },
+      appOrigin,
     );
+  }
+  const inputs = window.PointerEvent
+    ? ["pointermove", "pointerdown", "keydown"]
+    : ["mousemove", "touchstart", "keydown"];
+  if (supported)
+    for (const type of inputs)
+      document.addEventListener(type, wakeControls, {
+        capture: true,
+        passive: true,
+      });
   function applyPreferences() {
     if (!active || !preferences) return;
     if (!styled) {

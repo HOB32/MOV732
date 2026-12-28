@@ -2,11 +2,15 @@
 
 [Open WeeMovies](https://hob32.github.io/MOV732/) · [Install the web app](https://hob32.github.io/MOV732/#install)
 
-**Player controls** • Use the resolution menu under the video to choose Auto, Best or a specific resolution when the stream offers more than one. Auto follows your connection. Best chooses the highest available quality for that server and audio track. The number on a server is its listed maximum. A single-resolution video shows its current size. Some external players only allow changes through their own menus.
+**Player controls** • Move the mouse, tap the video or press a direction on the remote to reveal the controls. They fade after three seconds of inactivity during playback. Use the WeeMovies fullscreen button to keep all menus with the video when switching sources or episodes. Devices without element fullscreen use the full browser window. A third-party player's own fullscreen mode can only show its own controls.
+
+On small screens, use the stacked layers icon for servers and audio, the episode list icon for seasons and episodes, and the sliders icon for extra controls. Use the resolution menu for Auto, Best or a specific resolution when the stream offers more than one. Auto follows your connection. Best chooses the highest available quality for that server and audio track. Some external players only allow changes through their own menus.
 
 Use the speaker to mute, the slider for volume and the arrows inside the rectangle to switch between fitting the whole video and filling the frame. Filling can crop the edges. Use the sliders icon for subtitles, binge mode and other playback settings. Quality, volume and sizing are remembered on this device for the current profile. Some phones require the hardware volume buttons.
 
-**Android mini player** • Install the [latest APK](https://github.com/HOB32/MOV732/releases/latest/download/WeeMovies.apk) over the previous version. On supported Android 8+ phones and tablets, play a video and go Home. Use **Auto on Home** below the video to change this behaviour on your device. For players that do not report playback, choose **Mini player** before leaving the app.
+**Android mini player** • Install the [latest APK](https://github.com/HOB32/MOV732/releases/latest/download/WeeMovies.apk) over the previous version. On supported Android 8+ phones and tablets, play a video and go Home. Use **Auto on Home** in the player settings to change this behaviour on your device. For players that do not report playback, choose **Mini player** before leaving the app.
+
+**Search and viewing guides** • Edit the curated picks and help answers in `scripts/build-guides.js`. Run `node scripts/build-guides.js` from the repository root to refresh the movie, TV and help pages, sitemap and robots file. Publish the generated directories and `assets/guides.css` with the app. Both hosts use weemovies.online as the canonical site. Guide links use catalogue IDs, and availability is checked against the active profile.
 
 **TV navigation** • Click a poster to open it or drag the row sideways to browse. From the top menu press Up, then OK to search. Press Down or OK in the search box to move to results. Press Up from the first row to edit the search.
 
