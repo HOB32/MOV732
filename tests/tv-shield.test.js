@@ -229,6 +229,194 @@ test("TV source selection groups resolutions, keeps audio separate and never loa
   );
 });
 
+test("The toolbar controls the active stream and keeps the selected quality, sound and crop on reload", async (t) => {
+  const { p } = await launch(t, "Mozilla/5.0 Chrome/133");
+  await p.evaluate(() => embedPlayer({ id: "27205", title: "Test film" }));
+  const video = p.frameLocator("#screen iframe").locator("video[slot=screen]");
+  const quality = p.locator(".resolution select");
+  const backup = p.locator('button[data-tv-choice="1"]');
+  const source = p.frameLocator("#screen iframe").locator(".active");
+  await quality.waitFor();
+  assert.equal(await quality.isDisabled(), true);
+  await backup.click();
+  await p.waitForSelector('.resolution option[value="2160"]', {
+    state: "attached",
+  });
+  assert.deepEqual(
+    await quality
+      .locator("option")
+      .evaluateAll((opts) => opts.map((o) => o.value)),
+    ["best", "2160", "1080"],
+  );
+  await quality.selectOption("2160");
+  await source.filter({ hasText: "2160" }).waitFor({ state: "attached" });
+  await p.locator(".soundLevel").evaluate((el) => {
+    el.value = "43";
+    el.dispatchEvent(new Event("input"));
+    el.dispatchEvent(new Event("change"));
+  });
+  await p.click(".soundToggle");
+  await p.click(".screenFit");
+  await p.selectOption(".quickSpeed select", "1.5");
+  const verify = () =>
+    video.evaluate(async (el) => {
+      for (
+        let i = 0;
+        i < 50 &&
+        (el.volume !== 0.43 ||
+          !el.muted ||
+          el.playbackRate !== 1.5 ||
+          el.style.objectFit !== "cover");
+        i++
+      )
+        await new Promise((r) => setTimeout(r, 20));
+      return [el.volume, el.muted, el.playbackRate, el.style.objectFit];
+    });
+  assert.deepEqual(await verify(), [0.43, true, 1.5, "cover"]);
+  await p.click("#retry");
+  await p.waitForSelector('[data-tv-choice="0"][aria-pressed="true"]');
+  await quality.waitFor();
+  await backup.click();
+  await source.filter({ hasText: "2160" }).waitFor({ state: "attached" });
+  assert.deepEqual(await verify(), [0.43, true, 1.5, "cover"]);
+  await p.click(".soundToggle");
+  await p.waitForSelector('.soundToggle[aria-pressed="false"]');
+  await p.evaluate(() =>
+    window.postMessage(
+      { type: "wee:media", levels: [777, 888], volume: 1, muted: true },
+      "*",
+    ),
+  );
+  await p.waitForFunction(
+    () => document.querySelector(".resolution select").value === "2160",
+  );
+  assert.equal(await p.locator(".soundLevel").inputValue(), "43");
+  assert.equal(await quality.locator('option[value="777"]').count(), 0);
+});
+
+test("Movie controls align with the video and stay within the dialog from small phones to TV", async (t) => {
+  const { p } = await launch(t, "Mozilla/5.0 Chrome/133");
+  await p.evaluate(() =>
+    embedPlayer({
+      id: "27205",
+      title: "A movie with a very long title ".repeat(4),
+    }),
+  );
+  await p.waitForSelector(".mediaBar:visible");
+  for (const width of [320, 360, 390, 600, 681, 768, 1280, 1920]) {
+    await p.setViewportSize({ width, height: 800 });
+    // WebKit commits resize and dialog centering on separate frames.
+    await p.evaluate(async () => {
+      await document.fonts.ready;
+      await new Promise((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(resolve)),
+      );
+    });
+    const sizes = await p.evaluate(() => {
+      const deck = document
+        .querySelector(".playerDeck")
+        .getBoundingClientRect();
+      const screen = document.querySelector("#screen").getBoundingClientRect();
+      const buttons = Array.from(
+        document.querySelectorAll(
+          ".playerDeck :is(button,select,input,summary)",
+        ),
+      )
+        .filter(
+          (el) => el.matches("summary") || !el.closest("details:not([open])"),
+        )
+        .map((el) => el.getBoundingClientRect())
+        .filter((b) => b.width && b.height);
+      return {
+        edges:
+          Math.abs(deck.left - screen.left) < 2 &&
+          Math.abs(deck.right - screen.right) < 2,
+        fits: buttons.every(
+          (b) => b.left >= deck.left - 1 && b.right <= deck.right + 1,
+        ),
+        clear: buttons.every(
+          (b, i) =>
+            !buttons
+              .slice(i + 1)
+              .some(
+                (a) =>
+                  a.left < b.right - 1 &&
+                  a.right > b.left + 1 &&
+                  a.top < b.bottom - 1 &&
+                  a.bottom > b.top + 1,
+              ),
+        ),
+      };
+    });
+    assert.deepEqual(
+      sizes,
+      { edges: true, fits: true, clear: true },
+      "Player at " + width + "px",
+    );
+  }
+});
+
+test("Live streams switch HLS levels and detach controls on source changes", async (t) => {
+  const { p } = await launch(t, "Mozilla/5.0 Chrome/133");
+  const result = await p.evaluate(() => {
+    const box = document.createElement("div"),
+      screen = document.createElement("div");
+    box.append(screen);
+    document.body.append(box);
+    const video = document.createElement("video");
+    screen.append(video);
+    const events = {};
+    window.Hls = {
+      Events: { MANIFEST_PARSED: "parsed", LEVEL_SWITCHED: "switch" },
+    };
+    const engine = {
+      levels: [{ height: 360 }, { height: 1080 }, { height: 720 }],
+      manualLevel: -1,
+      get autoLevelEnabled() {
+        return this.manualLevel === -1;
+      },
+      set currentLevel(i) {
+        this.manualLevel = i;
+      },
+      on(type, fn) {
+        events[type] = fn;
+      },
+    };
+    const mixer = mediaBar(screen, { live: true });
+    mixer.bindVideo(video);
+    mixer.bindHls(engine);
+    events.parsed();
+    const menu = box.querySelector(".resolution select");
+    const choices = Array.from(menu.options, (o) => o.value);
+    const selected = ["best", "720", "auto"].map((mode) => {
+      menu.value = mode;
+      menu.dispatchEvent(new Event("change"));
+      events.switch();
+      return [engine.manualLevel, engine.capLevelToPlayerSize, menu.value];
+    });
+    mixer.reset();
+    events.parsed();
+    const hidden = box.querySelector(".mediaBar").hidden;
+    mixer.dispose();
+    return {
+      choices,
+      selected,
+      hidden,
+      removed: !box.querySelector(".mediaBar"),
+    };
+  });
+  assert.deepEqual(result, {
+    choices: ["auto", "best", "1080", "720", "360"],
+    selected: [
+      [1, false, "best"],
+      [2, false, "720"],
+      [-1, true, "auto"],
+    ],
+    hidden: true,
+    removed: true,
+  });
+});
+
 test("TV Shield honors disabled fallback and rejects unknown menu sources, even after playing", async (t) => {
   const { p } = await launch(t, "Android TV");
   await p.evaluate(() => {

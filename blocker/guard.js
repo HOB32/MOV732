@@ -172,6 +172,7 @@
       {
         type: "wee:state",
         controls: true,
+        mixer: true,
         pip: pipAllowed(video),
         picker: pickerLabel(video),
         interaction,
@@ -185,6 +186,32 @@
     );
     interaction = false;
   }
+  // Report the visible video's controls, never media addresses or page text.
+  let hardwareVolume = false;
+  function mediaState() {
+    if (!active || !supported) return;
+    window.top.postMessage(
+      {
+        type: "wee:media",
+        volume: Math.round(active.volume * 100),
+        muted: active.muted,
+        locked: hardwareVolume,
+        rate: active.playbackRate,
+        height: active.videoHeight,
+        levels: [],
+        auto: false,
+      },
+      appOrigin,
+    );
+  }
+  for (const type of ["volumechange", "ratechange", "resize"])
+    document.addEventListener(
+      type,
+      (e) => {
+        if (e.target === active) mediaState();
+      },
+      true,
+    );
   window.addEventListener("message", (event) => {
     if (
       !supported ||
@@ -199,6 +226,30 @@
       const video = active;
       const { command, rate, language, size, style } = event.data;
       switch (command) {
+        case "mix":
+        case "sound":
+        case "fit": {
+          const { fit, volume, muted } = event.data;
+          if (
+            command !== "fit" &&
+            Number.isInteger(volume) &&
+            volume >= 0 &&
+            volume <= 100 &&
+            typeof muted === "boolean"
+          ) {
+            if (!hardwareVolume && Math.round(video.volume * 100) !== volume) {
+              try {
+                video.volume = volume / 100;
+              } catch {}
+              hardwareVolume = Math.round(video.volume * 100) !== volume;
+            }
+            video.muted = muted;
+          }
+          if (command !== "sound" && ["cover", "contain"].includes(fit))
+            video.style.setProperty("object-fit", fit, "important");
+          mediaState();
+          break;
+        }
         case "preferences":
           if (
             ![0.5, 0.75, 1, 1.25, 1.5, 1.75, 2].includes(rate) ||
@@ -270,6 +321,7 @@
           active !== video
         ) {
           active = video;
+          hardwareVolume = false;
           video.textTracks.addEventListener("addtrack", applyPreferences);
           applyPreferences();
         }

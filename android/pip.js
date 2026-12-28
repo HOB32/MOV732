@@ -78,7 +78,9 @@ function miniPlayer(hosts, miniEnabled = true) {
       peer = null;
       setPlaying(false);
       if (!screen) return bar.remove();
-      if (miniEnabled && bar.previousElementSibling !== screen) screen.after(bar);
+      const footer=screen.parentElement.querySelector(".playerFooter");
+      if (miniEnabled && footer) footer.querySelector(".transport").before(bar);
+      else if (miniEnabled && bar.previousElementSibling !== screen) screen.after(bar);
       button.disabled = !media;
       if (media instanceof HTMLVideoElement && !media.paused && media.readyState >= 3)
         setPlaying(true);

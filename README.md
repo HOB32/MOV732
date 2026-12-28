@@ -2,6 +2,10 @@
 
 [Open WeeMovies](https://hob32.github.io/MOV732/) · [Install the web app](https://hob32.github.io/MOV732/#install)
 
+**Player controls** • Use the resolution menu under the video to choose Auto, Best or a specific resolution when the stream offers more than one. Auto follows your connection. Best chooses the highest available quality for that server and audio track. The number on a server is its listed maximum. A single-resolution video shows its current size. Some external players only allow changes through their own menus.
+
+Use the speaker to mute, the slider for volume and the arrows inside the rectangle to switch between fitting the whole video and filling the frame. Filling can crop the edges. Use the sliders icon for subtitles, binge mode and other playback settings. Quality, volume and sizing are remembered on this device for the current profile. Some phones require the hardware volume buttons.
+
 **Android mini player** • Install the [latest APK](https://github.com/HOB32/MOV732/releases/latest/download/WeeMovies.apk) over the previous version. On supported Android 8+ phones and tablets, play a video and go Home. Use **Auto on Home** below the video to change this behaviour on your device. For players that do not report playback, choose **Mini player** before leaving the app.
 
 **TV navigation** • Click a poster to open it or drag the row sideways to browse. From the top menu press Up, then OK to search. Press Down or OK in the search box to move to results. Press Up from the first row to edit the search.
