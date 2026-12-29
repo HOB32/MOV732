@@ -7,6 +7,7 @@ const studio = (() => {
     list:"M3 7h18v13H3ZM5 4h14m-7 7v5m-2.5-2.5h5",
     hide:"M3 3l18 18M9 6q7-3 13 6l-3 4M5 8l-3 4q6 9 14 5M9 10a3 3 0 0 0 4 5",
     tv:"M3 4h18v13H3zM7 21h10m-5-4v4",
+    remote:"M8 2.5h8a2 2 0 0 1 2 2v15a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2v-15a2 2 0 0 1 2-2Zm3 15.5h2M10 8a2 2 0 1 0 4 0 2 2 0 1 0-4 0",
     stats:"M4 19V9m8 10V4m8 15v-6",
     heart:"M12 20 3 11A5.5 5.5 0 0 1 12 5a5.5 5.5 0 0 1 9 6Z"
   };
@@ -55,10 +56,15 @@ const studio = (() => {
   function bar() {
     const follow=get("following");
     const alerts=follow.filter(x=>x.new).length;
-    return '<div class="stStrip" aria-label="Viewing tools">'+
-      button("tonight","Tonight","moon")+button("channels","WeeMovies Live","tv")+button("calendar","Coming soon"+(alerts?" · "+alerts:""),"calendar")+
+    const shortcut=(key,label,short,glyph)=>'<button class="stAction" data-st="'+key+'" aria-label="'+label+'">'+mark(glyph)+'<span>'+label+'</span><span class="shortLabel">'+short+'</span></button>';
+    return '<div class="stStrip" role="group" aria-label="Viewing tools">'+
+      '<button class="stAction" id="genreSwitch" aria-expanded="false" aria-controls="homeGenres">'+icon("Home",17)+' Genres '+icon("down",14)+'</button>'+
+      button("tonight","Tonight","moon")+shortcut("channels","WeeMovies Live","Live TV","tv")+
+      (!viewer.kids?shortcut("remote",television()?"Pair phone":"WeeRemote","Remote","remote"):"")+
+      '<button class="stAction" id="moreShortcuts" aria-expanded="false">'+icon("down",15)+' More</button>'+
+      button("calendar","Coming soon"+(alerts?" · "+alerts:""),"calendar")+
       button("collections","Collections","list")+
-      (!viewer.kids?button("together","Watch together","group")+button("remote",television()?"Pair phone":"WeeRemote","tv"):"")+
+      (!viewer.kids?button("together","Watch together","group"):"")+
       button("hide",hidden()?"Show watched":"Hide watched","hide",'aria-pressed="'+hidden()+'"')+'</div>';
   }
   function rails(ongoing) {
