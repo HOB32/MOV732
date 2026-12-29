@@ -90,15 +90,78 @@ const path = (t) => (series(t) ? "tv/" + t.id.slice(1) : "movie/" + t.id);
 const has = (t) => saved.some((x) => x.id === t.id);
 const score = (t) =>
   t.rating ? `<strong>${icon("star", 16)} ${t.rating.toFixed(1)}</strong>` : "";
-const meta = (t) =>
-  `<div class="meta">${[score(t), esc(t.year), series(t) ? "TV Series" : esc(t.duration), esc(t.genres.slice(0, 2).join(" • ").replace("Science Fiction", "Sci-Fi"))].filter(Boolean).join("<i></i>")}</div>`;
+function meta(t, featured = false) {
+  const facts = [score(t), esc(t.year), series(t) ? (featured ? "" : "TV Series") : esc(t.duration)].filter(Boolean);
+  const genre = t.genres.slice(0, 2).join(" • ").replace("Science Fiction", "Sci-Fi");
+  return `<div class="meta">${facts.join("<i></i>")}${genre ? `<span class="metaGenres">${facts.length ? "<i></i>" : ""}${esc(genre)}</span>` : ""}</div>`;
+}
 const listLabel = (t) =>
   icon(has(t) ? "check" : "bookmark", 18) + (has(t) ? "In My List" : "My List");
 const playable = (t) => t.stream || t.episodes;
 const actions = (t) =>
   `<div class="actions"><button class="primary" data-${series(t) ? "choose" : playable(t) ? "play" : t.full ? "trailer" : "embed"}="${t.id}">${icon(series(t) ? "film" : "play", 19)} ${series(t) ? "Choose episode" : "Watch here"}</button><button class="secondary" data-save="${t.id}">${listLabel(t)}</button></div>`;
 let features = [];
-function feature() {
+const reducedEffects = () => document.documentElement.classList.contains("lite");
+const sceneSize = (url, size) => String(url).replace(
+  /^https:\/\/image\.tmdb\.org\/t\/p\/w\d+\//,
+  "https://image.tmdb.org/t/p/" + size + "/",
+);
+function featurePicker() {
+  if (features.length < 2) return "";
+  return `<div class="spotPicker${navigator.connection?.saveData ? " compact" : ""}" role="group" aria-label="Featured titles">
+    <button class="spotArrow" data-shift="-1" aria-label="Previous feature">${icon("left",18)}</button>
+    ${features.map((item,i) => {
+      const thumb = navigator.connection?.saveData ? "" :
+        `<picture><source media="(min-width: 961px)" srcset="${esc(sceneSize(item.back, "w300"))}"><img alt="" decoding="async" fetchpriority="low"></picture>`;
+      return `<button class="spotTile" data-slide="${i}" aria-label="${esc(item.title)}" title="${esc(item.title)}">${thumb}</button>`;
+    }).join("")}
+    <button class="spotArrow" data-shift="1" aria-label="Next feature">${icon("right",18)}</button>
+  </div>`;
+}
+function changeFeature(index) {
+  if (features.length < 2 || index === slide) return;
+  slide = (index + features.length) % features.length;
+  feature(true);
+}
+function showBackdrop(t) {
+  // Keep the last loaded still visible while decoding. A slow result from
+  // an earlier selection must never cover the current feature.
+  const old = hero.querySelector(".scene");
+  const previous = hero.querySelector(".leaving");
+  const still = old?.naturalWidth ? old : previous;
+  for (const el of [old,previous]) {
+    if (!el) continue;
+    if (el === still) el.className = "leaving";
+    else el.remove();
+  }
+  const scene = new Image();
+  scene.alt = "";
+  scene.className = "scene pending";
+  scene.fetchPriority = "high";
+  scene.decoding = "async";
+  const original = t.back;
+  const large = !constrainedHardware() && innerWidth >= 960;
+  const sources = [...new Set([large ? sceneSize(original, "w1280") : original, original, t.poster])];
+  const ready = () => {
+    if (!scene.isConnected || !scene.classList.contains("scene")) return;
+    scene.classList.remove("pending");
+    if (!still) return;
+    if (reducedEffects() && !document.documentElement.classList.contains("tvFade")) still.remove();
+    else {
+      scene.addEventListener("animationend", () => still.remove(), {once:true});
+      setTimeout(() => still.remove(), 800);
+    }
+  };
+  scene.onload = ready;
+  scene.onerror = () => {
+    if (!scene.isConnected) return;
+    if (sources.length) scene.src = sources.shift();
+    else { still?.remove(); scene.hidden = true; }
+  };
+  hero.querySelector(".shade").before(scene);
+  scene.src = sources.shift();
+}
+function feature(changing = false) {
   if (!features.length) {
     hero.innerHTML = charts
       ? '<div class="emptyFeature"><h2>No featured titles here</h2><button class="secondary" data-market>Change region or language</button></div>'
@@ -107,14 +170,16 @@ function feature() {
         "…</div>";
     return;
   }
-  const t = features[slide],
-    upcoming = features[(slide + 1) % features.length];
-  hero.innerHTML = `<img class="scene" alt="" src="${t.back}"><div class="shade"></div><div class="intro"><div class="featureType"><span>W</span> ${series(t) ? "Series" : "Film"}</div>
+  const t = features[slide];
+  if (!changing || !hero.querySelector(".shade")) {
+    hero.innerHTML = '<div class="shade"></div><div class="intro"></div>' + featurePicker();
+  }
+  hero.querySelector(".intro").outerHTML = `<div class="intro">
 ${t.id === "693134" ? `<h1 class="dune" aria-label="Dune Part Two"><svg viewBox="0 0 440 74" fill="none" stroke="currentColor" stroke-width="6"><path d="M3 4h31a33 33 0 0 1 0 66H3M126 4v33a33 33 0 0 0 66 0V4M249 70V37a33 33 0 0 1 66 0v33M438 4h-31a33 33 0 0 0 0 66h31"/><circle cx="413" cy="37" r="6" fill="currentColor" stroke="none"/></svg><span>PART TWO</span></h1>` : `<h1 class="${t.title.length > 30 ? "longTitle" : ""}" title="${esc(t.title)}">${esc(t.title)}</h1>`}
-${meta(t)}<p>${esc(t.summary)}</p><div class="buttons">${actions(t)}<button class="info round" data-detail="${t.id}" aria-label="Title details">${icon("info", 23)}</button></div></div>
-<div class="pager" aria-label="Featured titles">
- <button class="upcoming" data-slide="${(slide + 1) % features.length}" aria-label="Show next feature, ${esc(upcoming.title)}"><img alt="" src="${upcoming.back}"><span><small>Up next</small>${esc(upcoming.title)}</span>${icon("right", 18)}</button><div class="chapters"><span>0${slide + 1}</span>${features.map((x, i) => `<button class="dot ${slide === i ? "on" : ""}" data-slide="${i}" aria-label="${esc(x.title)}" aria-pressed="${slide === i}" title="${esc(x.title)}"></button>`).join("")}<span>0${features.length}</span></div>
- <button class="round" aria-label="Previous feature" data-slide="${(slide + features.length - 1) % features.length}">${icon("left", 18)}</button><button class="round" aria-label="Next feature" data-slide="${(slide + 1) % features.length}">${icon("right", 18)}</button></div>`;
+${meta(t,true)}<p>${esc(t.summary)}</p><div class="buttons">${actions(t)}<button class="info round" data-detail="${t.id}" aria-label="Title details">${icon("info", 23)}</button></div></div>`;
+  hero.querySelectorAll(".spotTile").forEach((el,i) =>
+    el.setAttribute("aria-pressed", String(i === slide)));
+  showBackdrop(t);
   decorateFeature(t);
   studio.backdrop(t);
 }
@@ -416,6 +481,25 @@ function setupCategories(left = 0) {
   adjust();
 }
 window.addEventListener("resize", () => $(".categories")?.onscroll?.());
+function homeTools() {
+  const button = $("#genreSwitch"), genres = $("#homeGenres");
+  const more = $("#moreShortcuts");
+  more.onclick = () => {
+    const open = more.getAttribute("aria-expanded") === "false";
+    more.setAttribute("aria-expanded", String(open));
+    if (open && !genres.hidden) button.click();
+    if (open && television()) more.nextElementSibling.focus();
+  };
+  button.onclick = () => {
+    const open = genres.hidden;
+    button.setAttribute("aria-expanded", String(open));
+    genres.hidden = !open;
+    if (open) {
+      more.setAttribute("aria-expanded", "false");
+      if (television()) genres.querySelector("[data-page]").focus({preventScroll:true});
+    }
+  };
+}
 function matchesGenre(t, name) {
   return t.genres.some(
     (g) =>
@@ -954,9 +1038,10 @@ function homeRows() {
     el.dataset.row,
     el.scrollLeft,
   ]);
-  const categoryOffset = $(".categories")?.scrollLeft || 0;
+  const expanded = $("#genreSwitch")?.getAttribute("aria-expanded") === "true";
+  const extra = $("#moreShortcuts")?.getAttribute("aria-expanded") === "true";
   browse.innerHTML =
-    studio.bar() + personalizedRows() +
+    studio.bar() + '<div id="homeGenres" hidden>' + strip() + '</div>' + personalizedRows() +
     (charts?.offline
       ? '<p class="offlineMarket">Saved catalog · Regional listings are unavailable. <button data-refresh-market>Retry</button></p>'
       : "") +
@@ -976,7 +1061,12 @@ function homeRows() {
       .join("");
   if (rows["Trending Now"].length && !rows["TV Shows"].length)
     browse.insertAdjacentHTML("beforeend", interactiveRow("era"));
-  setupCategories(categoryOffset);
+  homeTools();
+  if (expanded) {
+    $("#homeGenres").hidden = false;
+    $("#genreSwitch").setAttribute("aria-expanded", "true");
+  }
+  if (extra) $("#moreShortcuts").setAttribute("aria-expanded", "true");
   bindHomeShelves();
   fillPersonal();
   for (const [name, left] of scrolls) {
@@ -1009,6 +1099,32 @@ const pages = [
   recentPage,
   "My List",
 ];
+function updateNavigation() {
+  const nav = $("nav");
+  const previous = nav.querySelector(".active");
+  if (!nav.childElementCount || nav.dataset.kids !== String(!!viewer.kids)) {
+    nav.dataset.kids = String(!!viewer.kids);
+    nav.innerHTML = pages.map((p,i) =>
+      viewer.kids && ["Actors","Sports"].includes(p) ? "" :
+        `<button data-page="${p}" aria-label="${p}">${icon(pageIcons[i],21)}<span>${p === recentPage ? "Recent" : p}</span></button>`
+    ).join("");
+  }
+  const next = Array.from(nav.children).find(el => el.dataset.page === page);
+  if (previous === next) return;
+  if (previous) {
+    previous.removeAttribute("aria-current");
+    previous.classList.remove("active", "glide");
+  }
+  if (!next) return;
+  next.setAttribute("aria-current","page");
+  next.classList.add("active");
+  if (previous?.isConnected && !reducedEffects() && innerWidth > 820 && next.offsetWidth) {
+    const dx = previous.offsetLeft - next.offsetLeft + (previous.offsetWidth - next.offsetWidth) / 2;
+    next.style.setProperty("--from-x", dx + "px");
+    next.style.setProperty("--from-scale", previous.offsetWidth / next.offsetWidth);
+    next.classList.add("glide");
+  }
+}
 function render(next, restore = false, initial = {}) {
   studio.stopTeaser();
   dismissQuick();
@@ -1028,13 +1144,7 @@ function render(next, restore = false, initial = {}) {
   page = next;
   version++;
   clearTimeout(timer);
-  $("nav").innerHTML = pages
-    .map((p, i) =>
-      viewer.kids && ["Actors", "Sports"].includes(p)
-        ? ""
-        : `<button data-page="${p}" aria-label="${p}" ${p === page ? 'aria-current="page"' : ""} class="${p === page ? "active" : ""}">${icon(pageIcons[i], 21)}<span>${p === recentPage ? "Recent" : p}</span></button>`,
-    )
-    .join("");
+  updateNavigation();
   hero.hidden = page !== "Home";
   $(".guideLinks").hidden = viewer.kids;
   browse.className = hero.hidden ? "inner" : "";
@@ -2114,7 +2224,7 @@ function personalizedRows() {
         ongoing.map(resumeCard).join(""),
       )
     : "";
-  html += strip() + studio.rails(ongoing);
+  html += studio.rails(ongoing);
   if (picks.length || genres.length) {
     const title = genres[0]
       ? "More " + genres[0].toLowerCase() + " for you"
@@ -4677,8 +4787,7 @@ hero.addEventListener(
       Math.abs(dx) > 65 &&
       Math.abs(dx) > 2 * Math.abs(dy)
     ) {
-      slide = (slide + (dx < 0 ? 1 : features.length - 1)) % features.length;
-      feature();
+      changeFeature(slide + (dx < 0 ? 1 : -1));
     }
   },
   { passive: true },
@@ -4750,7 +4859,7 @@ document.addEventListener("click", (e) => {
     weeBack();
     return;
   }
-  if ("top" in d) window.scrollTo({ top: 0, behavior: "smooth" });
+  if ("top" in d) window.scrollTo({ top: 0, behavior: reducedEffects() ? "instant" : "smooth" });
   if ("market" in d) profile();
   if ("refreshMarket" in d) loadCharts();
   if (d.step) {
@@ -4764,7 +4873,7 @@ document.addEventListener("click", (e) => {
           : dir > 0 && rail.scrollLeft >= end - 2
             ? 0
             : rail.scrollLeft + dir * rail.clientWidth,
-      behavior: television() ? "instant" : "smooth",
+      behavior: reducedEffects() ? "instant" : "smooth",
     });
   }
   if ("random" in d) {
@@ -4783,19 +4892,8 @@ document.addEventListener("click", (e) => {
     else render(d.page);
   }
   if ("close" in d) b.closest("dialog")?.close();
-  if (d.slide !== undefined) {
-    const control = b.classList.contains("dot")
-      ? ".dot.on"
-      : b.classList.contains("upcoming")
-        ? ".upcoming"
-        : b.matches(":last-child")
-          ? ".pager .round:last-child"
-          : ".pager .round";
-    slide = +d.slide;
-    feature();
-    if (e.detail === 0)
-      hero.querySelector(control)?.focus({ preventScroll: true });
-  }
+  if (d.slide !== undefined) changeFeature(+d.slide);
+  if (d.shift !== undefined) changeFeature(slide + Number(d.shift));
   if (d.quickplay) {
     quickPlay(titles.get(d.quickplay));
     return;
@@ -5532,18 +5630,19 @@ const television = () =>
   window.weeClient?.platform === "tv" ||
   (!window.weeClient && tvBrowserMode) ||
   /WeeMoviesTV|Smart[ -]?TV|Android[ -]?TV|Google[ -]?TV|TV[ -]?Bro|Tizen|Web[0O]S|HbbTV|NetCast|Viera|BRAVIA|VIDAA|NetTV|\bAFT[A-Z0-9]+\b|Silk\/.*\bTV\b/i.test(navigator.userAgent);
-const liteMode = () =>
-  matchMedia("(prefers-reduced-motion: reduce)").matches ||
+const motionPreference = matchMedia("(prefers-reduced-motion: reduce)");
+const constrainedHardware = () =>
   navigator.connection?.saveData ||
   navigator.deviceMemory <= 4 ||
-  navigator.hardwareConcurrency <= 4 ||
-  television();
+  navigator.hardwareConcurrency <= 4;
+const liteMode = () => motionPreference.matches || constrainedHardware() || television();
 function setMotion() {
-  document.documentElement.classList.toggle(
-    "lite",
-    liteMode() || localStorage.weeLite === "yes",
-  );
+  const off = motionPreference.matches || constrainedHardware() || localStorage.weeLite === "yes";
+  document.documentElement.classList.toggle("lite", off || television());
+  // Keep TV focus instant. Only fade stills on displays with known headroom.
+  document.documentElement.classList.toggle("tvFade", television() && navigator.hardwareConcurrency > 4 && !off);
 }
+motionPreference.addEventListener?.("change", setMotion);
 function syncClient() {
   setMotion();
   document.body.classList.toggle("tv", television());
@@ -5720,6 +5819,12 @@ function weeBack() {
     backToActors();
     return true;
   }
+  const openTools = $(".stStrip [aria-expanded=true]");
+  if (page === "Home" && openTools?.offsetWidth) {
+    openTools.click();
+    openTools.focus();
+    return true;
+  }
   if (page !== "Home") {
     render("Home", true);
     $(".brand").focus({ preventScroll: true });
@@ -5848,7 +5953,9 @@ document.addEventListener("keydown", (e) => {
     best = television() && !foreground ? $("nav .active") : targets[0];
   else if (
     horizontal &&
-    ((el.matches(".card") && el.closest(".rail")) || el.closest(".categories"))
+    ((el.matches(".card") && el.closest(".rail")) ||
+      el.closest(".spotPicker") ||
+      (el.closest(".categories") && !el.closest("#homeGenres")))
   )
     best = sign === 1 ? el.nextElementSibling : el.previousElementSibling;
   else {
