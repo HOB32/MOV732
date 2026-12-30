@@ -22,6 +22,24 @@
   const path = series ? "tv/" + [id, season, episode].join("/") : "movie/" + id;
   const notify = (payload) => parent.postMessage(payload, location.origin);
   let stopped = false;
+  let expectedSeconds = 0, recheck;
+  // Ask the owner for a reference while this frame loads the player document.
+  // Only the parent, for this exact title and episode, can supply it.
+  const identity = new Promise(resolve => {
+    if (params.get("check") !== "1") return resolve();
+    const timeout = setTimeout(resolve, 2500);
+    window.addEventListener("message", event => {
+      const data = event.data;
+      if (event.source !== parent || event.origin !== location.origin ||
+          data?.type !== "wee:identity" || data.path !== path ||
+          !Number.isInteger(data.seconds) || data.seconds < 0 || data.seconds >= 86400) return;
+      clearTimeout(timeout);
+      expectedSeconds = data.seconds;
+      resolve();
+      recheck?.();
+    });
+    notify({type:"wee:tv-check",path});
+  });
   function failed() {
     if (stopped) return;
     stopped = true;
@@ -333,7 +351,7 @@
       }
       return { choices, active };
     }
-    function choose(id, audio, qualityChange = false) {
+    function choose(id, audio, qualityChange = false, restart = false) {
       const { sources, selected } = sourceMenu(menu);
       const family = sources.get(id);
       const variants =
@@ -350,7 +368,10 @@
         selected.key === item.key
       )
         return;
-      if (!switching && !restore) {
+      if (restart) {
+        restore = 0;
+        keepPaused = false;
+      } else if (!switching && !restore) {
         restore = video.currentTime || 0;
         keepPaused =
           qualityChange &&
@@ -494,6 +515,21 @@
     findPanel();
     new MutationObserver(()=>{if(!panel?.isConnected)findPanel()}).observe(document.body,{subtree:true,childList:true});
     video.addEventListener("resize", () => updateQuality());
+    const rejected = new Set();
+    function validate(selected) {
+      if (stopped || switching || !selected || video.readyState < 1) return false;
+      const label = document.getElementById("ap-video-title")?.textContent || "";
+      if (!rejected.has(selected.id) &&
+          !playerPlus.wrongMedia(path,{title:label}) &&
+          !playerPlus.wrongLength(expectedSeconds,video.duration)) return true;
+      display(false);
+      video.pause();
+      if (!rejected.has(selected.id)) {
+        rejected.add(selected.id);
+        notify({ type:"wee:tv-mismatch", path, id:selected.id });
+      }
+      return false;
+    }
     function update() {
       const { sources, selected } = sourceMenu(menu);
       if (!selected) {
@@ -550,11 +586,19 @@
         )
           return choose(selected.id);
       }
-      if (!switching && video.readyState >= 2) {
+      if (!switching && video.readyState >= 2 && validate(selected)) {
         display(true);
         updateQuality();
       }
     }
+    recheck = update;
+    // A new rendition can change duration without recreating the video element.
+    video.addEventListener("durationchange", () => {
+      if (video.readyState >= 2 && !switching) update();
+    });
+    video.addEventListener("playing", () => {
+      if (!switching) update();
+    });
     const observer = new MutationObserver(update);
     observer.observe(menu, {
       subtree: true,
@@ -619,7 +663,7 @@
         requested = quality;
         return choose(id, audio, true);
       }
-      choose(id, audio);
+      choose(id, audio, false, event.data.restart === true);
     });
     update();
     return { setQuality, updateQuality, connectHls, allowPlay };
@@ -1061,6 +1105,7 @@
     if (
       !response.ok ||
       new URL(response.url).origin !== host ||
+      new URL(response.url).pathname !== "/embed/" + path ||
       !response.headers.get("content-type")?.includes("text/html")
     )
       throw Error();
@@ -1101,7 +1146,7 @@
       projection.display,
     );
     trackVideo(video, projection, sources);
-    await script("https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.min.js");
+    await Promise.all([identity, script("https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.min.js")]);
     sources.connectHls();
     await script(host + "/js/main.js", true);
   } catch {
