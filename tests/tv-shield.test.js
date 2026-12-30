@@ -177,6 +177,7 @@ test("When every source for the film is an episode the player fails closed, whil
   await p.evaluate(()=>embedPlayer({id:"522627",year:"2020",title:"The Gentlemen",genres:["Comedy"]}));
   await p.waitForSelector(".loadFailure");
   assert.match(await p.innerText(".loadFailure"),/didn’t match The Gentlemen.*film/);
+  assert.equal(await p.textContent(".loadFailure .primary"), "Back to details");
   assert.equal(await p.locator("#screen iframe").count(),0);
   await p.click("dialog .close");
   await p.evaluate(()=>embedPlayer({id:"t236235",year:"2024",title:"The Gentlemen",genres:["Comedy"]}));
@@ -191,6 +192,65 @@ test("A different movie with an unrelated runtime is blocked using its live cata
   await p.evaluate(()=>embedPlayer({id:"1234567",year:"2017",title:"Feature"}));
   await p.waitForSelector(".loadFailure");
   assert.match(await p.innerText(".loadFailure"),/didn’t match Feature/);
+});
+
+test("An explicit mismatched ID on a direct player cannot save progress or switch titles", async t=>{
+  const {p}=await launch(t,"Mozilla/5.0 Chrome/133");
+  await p.route("https://cinesrc.st/**",r=>r.fulfill({contentType:"text/html",body:"Backup"}));
+  await p.evaluate(()=>{
+    setTVShield(false);
+    savePlayback({fallback:true,server:"3"});
+    embedPlayer({id:"522627",title:"The Gentlemen",year:"2020"});
+  });
+  await p.frameLocator("#screen iframe").locator("body").evaluate(()=>parent.postMessage({
+    type:"PLAYER_EVENT",data:{event:"timeupdate",tmdbId:236235,mediaType:"tv",currentTime:60,duration:6780}
+  },"https://hob32.github.io"));
+  await p.waitForSelector('#screen iframe[src*="cinesrc.st/embed/movie/522627"]');
+  assert.equal(await p.evaluate(()=>progress({id:"522627"})?.position || 0),0);
+  assert.equal(await p.evaluate(()=>playbackPrefs().server),"3");
+});
+test("A stale film lookup cannot interrupt another movie with the same display title", async t=>{
+  const {p}=await launch(t,"Android TV",{playerScript:versionFixture(4080,4080)});
+  let release, started;
+  const waiting=new Promise(resolve=>{release=resolve});
+  const requested=new Promise(resolve=>{started=resolve});
+  const headers={"access-control-allow-origin":"*"};
+  await p.route("**/catalog/identity/movie/991",async r=>{
+    started();
+    await waiting;
+    await r.fulfill({headers,json:{path:"movie/991",seconds:6900}});
+  });
+  await p.route("**/catalog/identity/movie/992",r=>r.fulfill({headers,json:{path:"movie/992",seconds:4080}}));
+  await p.evaluate(()=>embedPlayer({id:"991",title:"Shared title"}));
+  await requested;
+  await p.evaluate(()=>embedPlayer({id:"992",title:"Shared title"}));
+  const video=p.frameLocator('#screen iframe[src*="id=992"]').locator("video[slot=screen]");
+  await video.waitFor();
+  release();
+  await p.evaluate(()=>playbackReference("movie/991"));
+  assert.equal(await video.evaluate(el=>el.duration),4080);
+  assert.equal(await p.locator(".loadFailure").count(),0);
+});
+test("A duration correction after playback starts blocks the incompatible cut and discards only its resume point", async t=>{
+  const {p}=await launch(t,"Android TV",{playerScript:versionFixture(6780,4080)
+    .replace("?6780:4080","?Number(video.dataset.length||6780):4080")});
+  await p.evaluate(()=>{
+    savePlayback({fallback:false});
+    checkpoint({id:"522627"},51,6780);
+    embedPlayer({id:"522627",title:"The Gentlemen",year:"2020"});
+  });
+  const video=p.frameLocator("#screen iframe").locator("video[slot=screen]");
+  await video.evaluate(el=>{
+    Object.defineProperty(el,"currentTime",{value:107});
+    el.dispatchEvent(new Event("pause"));
+  });
+  await p.waitForFunction(()=>progress({id:"522627"})?.position===107);
+  await video.evaluate(el=>{
+    el.dataset.length="4080";
+    el.dispatchEvent(new Event("durationchange"));
+  });
+  await p.waitForSelector(".loadFailure");
+  assert.equal(await p.evaluate(()=>progress({id:"522627"})?.position||0),51);
 });
 
 test("TV browser projects only native video, including after a delayed prompt or a slot injection", async (t) => {
@@ -880,6 +940,21 @@ test("A touch reveals the controls without pausing and the phone menus stay insi
   await p.waitForSelector("#screen .episodeControls #episode:enabled");
   await p.selectOption("#screen #episode", "2");
   await p.waitForSelector('#screen iframe[src*="s=1&e=2"]');
+});
+
+test("TV Back in a menu or focused video consumes just one layer without leaving the domain", async t => {
+  const {p,video,start} = await overlayPlayer(t, {tv:true});
+  await start();
+  await p.click(".playbackSettings summary");
+  await p.waitForSelector(".playbackSettings[open]");
+  await p.goBack();
+  await p.waitForSelector(".playbackSettings:not([open])");
+  assert.ok(await video.isVisible());
+  assert.equal(await video.evaluate(v=>v.paused),false);
+  await video.press("Backspace");
+  await p.waitForSelector("dialog[open]", {state:"hidden"});
+  assert.equal(await p.evaluate(()=>page),"Home");
+  assert.equal(new URL(p.url()).hostname,"hob32.github.io");
 });
 
 test("Remote keys inside the protected video wake the overlay without changing playback", async (t) => {

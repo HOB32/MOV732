@@ -38,7 +38,7 @@ const server = http.createServer(async (req, res) => {
     const file = url.pathname.slice(1) + (url.pathname.endsWith("/") ? "index.html" : "");
     const guide = /^(?:(?:movies|tv-shows)\/(?:[a-z0-9-]+\/)?|help\/)index\.html$/.test(file);
     if (
-      !guide && !["assets/guides.css","assets/studio.css","assets/companion.js","assets/companion.css","robots.txt","sitemap.xml","assets/tv-player.html","assets/tv-player.js"].includes(file) &&
+      !guide && !["assets/guides.css","assets/studio.css","assets/companion.js","assets/companion.css","robots.txt","sitemap.xml","assets/tv-player.html","assets/tv-player.js","assets/tv-navigation.js"].includes(file) &&
       !/^(assets\/sports-feeds\.json|assets\/(supabase|hls-light|sports|studio|connect|player-plus|qr|player-controls|player-overlay)\.js|manifest\.webmanifest|sw\.js|discover\.json|index\.html|style\.css|app\.js|catalog\.js|assets\/[\w-]+\.(jpg|svg|woff2|txt|png))$/.test(
         file,
       )

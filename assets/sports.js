@@ -375,7 +375,7 @@ const when = new Intl.DateTimeFormat(undefined, {
   hour: "numeric",
   minute: "2-digit",
 });
-export function guide(root) {
+export function guide(root, previous) {
   if (viewer.kids) return;
   root.innerHTML = `<div class="sportsTop"><h1>Live sports</h1><button id="liveRefresh">Refresh</button></div>
  <div class="sportsFilters"><div role="group" aria-label="Schedule">
@@ -389,8 +389,8 @@ export function guide(root) {
  <button id="checkMore" hidden>Check more channels</button><button id="moreEvents" hidden>Show more</button>
  <p class="sportsNote">Channels play here and may include commercials or replays. Live scores and upcoming fixtures are separate from video coverage. All times are local.</p>`;
   let events = [], guideRows = [], directory = [], loadingChannels=false, directoryFailed=false, lastMarkup="",
-    filter = "Watch now",
-    sport = "All sports",
+    filter = previous?.tab || "Watch now",
+    sport = previous?.sport || "All sports",
     limit = 24,
     busy = 0,
     failed = 0;
@@ -402,6 +402,11 @@ export function guide(root) {
     more = $("#moreEvents"),
     picks = $("#sportPicks"),
     refresh = $("#liveRefresh");
+  if (previous) {
+    input.value = previous.query || "";
+    for (const button of tabs)
+      button.setAttribute("aria-pressed", String(button.textContent === filter));
+  }
   const options = () => {
     const shortlist=featured;
     const sports = [
