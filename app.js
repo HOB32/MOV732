@@ -1267,6 +1267,7 @@ async function api(endpoint) {
   } catch {}
   if (
     endpoint.startsWith("segments/") ||
+    endpoint.startsWith("identity/") ||
     /^actors?[/?]/.test(endpoint) ||
     endpoint.startsWith("browse?") ||
     endpoint.startsWith("weekly-list?")
@@ -2451,6 +2452,7 @@ function checkpoint(
   episode = "",
   done = false,
   local = false,
+  discard = false,
 ) {
   if (window.weeProtected) return;
   const valid =
@@ -2460,7 +2462,7 @@ function checkpoint(
     position >= 0 &&
     position <= duration;
   const old = progress(t);
-  if (!valid && !done && old && !old.done && old.episode === episode) return;
+  if (!valid && !done && !discard && old && !old.done && old.episode === episode) return;
   const value = {
     position: valid ? Math.round(position) : 0,
     duration: valid ? Math.round(duration) : 0,
@@ -3741,6 +3743,30 @@ function setTVShield(on) {
   tvShieldChoice = on ? "on" : "off";
   try { localStorage.setItem("weeTVShield", tvShieldChoice); } catch {}
 }
+// Only cache public catalogue metadata. Never cache a provider's chosen file,
+// and never share the results of a movie lookup with TV or another episode.
+const playbackReferences = new Map();
+function playbackReference(key) {
+  if (playbackReferences.has(key)) return playbackReferences.get(key);
+  const task = api("identity/" + key).then(data => {
+    if (data?.path === key && Number.isInteger(data.seconds) &&
+        data.seconds > 0 && data.seconds < 86400) return data;
+    if (playbackReferences.get(key) === task) playbackReferences.delete(key);
+    return null;
+  });
+  if (playbackReferences.size >= 32)
+    playbackReferences.delete(playbackReferences.keys().next().value);
+  playbackReferences.set(key, task);
+  return task;
+}
+function savedRuntime(t, key) {
+  // Runtime fallback for the confirmed film/series collision if TMDB is down.
+  if (key === "movie/522627") return 113 * 60;
+  if (key === "tv/236235/1/1") return 68 * 60;
+  if (series(t)) return 0;
+  const duration = /^(?:(\d+)h\s*)?(?:(\d+)m)?$/.exec(t.duration || "");
+  return duration ? ((Number(duration[1]) || 0) * 60 + (Number(duration[2]) || 0)) * 60 : 0;
+}
 function tvPlayerURL(path) {
   const [type, id, season, episode] = path.split("/");
   const url = new URL("assets/tv-player.html", document.baseURI);
@@ -3751,6 +3777,7 @@ function tvPlayerURL(path) {
     url.searchParams.set("e", episode);
   }
   url.searchParams.set("autoplay", "true");
+  url.searchParams.set("check", "1");
   return url;
 }
 // Keep the saved IDs stable when the order of the server buttons changes.
@@ -3876,6 +3903,7 @@ function embedPlayer(t) {
  <div id="loadHelp" hidden><span role="status"></span><button type="button"></button></div>
  <div class="serverLine">
  <div class="serverBar" role="group" aria-label="Playback server">${available.map((i) => `<button type="button" aria-pressed="${server === playbackServers[i]}" data-server="${i}">${optionsById.get(i)}</button>`).join("")}</div>
+ <button type="button" id="wrongTitle" title="Stop this copy and try another source for the same title" hidden>Wrong title?</button>
  <div class="shieldInfo" title="${shieldLabel()}">${filteredTV ? icon("protect",16) : ""}<span id="shieldState">${shieldLabel()}</span><span id="embedNote" role="status"></span></div>
  </div>
  ${tv ? '<div class="episodeControls"><div class="selectors"><select id="season" aria-label="Season" disabled><option>Loading seasons…</option></select><select id="episode" aria-label="Episode" disabled><option>Loading episodes…</option></select></div><button id="next" title="Play next episode" aria-label="Play next episode" disabled>'+icon("nextEpisode",18)+'<span>Next episode</span></button></div>' : ""}
@@ -3955,20 +3983,46 @@ function embedPlayer(t) {
       : "Try again";
     help.hidden = false;
   }
-  function failed(allowBackup = false) {
+  let reference, expectedSeconds = 0, reportedDuration = 0, mismatched = false;
+  const rejectedTV = new Set();
+  const wrongTitle = $("#wrongTitle");
+  wrongTitle.onclick = () => {
+    if (wrongTitle.closest(".sheetOpen")) screen.playbackUI.back();
+    wrongVersion(tvPending ?? tvActive, true);
+  };
+  function wrongVersion(source, manual = false) {
     if (!frame || ended || !screen.isConnected) return;
-    playerPlus.note(sourceId(),"failed");
+    if (filteredTV && Number.isInteger(source)) {
+      if (rejectedTV.has(source)) return;
+      rejectedTV.add(source);
+      triedTV.add(source);
+    }
+    mismatched = true;
+    const saved = progress(t);
+    if (saved && !saved.local && saved.episode === code() &&
+        ((manual && lastPoint && saved.at >= lastPoint - 100) ||
+        playerPlus.wrongLength(expectedSeconds, saved.duration)))
+      checkpoint(t, 0, 0, code(), false, false, true);
+    reportedDuration = 0;
+    recentPosition = null;
+    failed(true, true, manual);
+  }
+  function failed(allowBackup = false, wrong = false, manual = false) {
+    if (!frame || ended || !screen.isConnected) return;
+    // A bad match belongs to this title, not every title on this server.
+    if (!wrong) playerPlus.note(sourceId(),"failed");
+    const auto = manual || playbackPrefs().fallback;
     savePosition();
     clearStartup();
     clock.pause();
-    if (filteredTV && allowBackup && playbackPrefs().fallback) {
+    if (filteredTV && allowBackup && auto) {
       const start = tvSources.findIndex((item) => item.id === (tvPending ?? tvActive)) + 1;
       const backup = tvSources.slice(start).concat(tvSources.slice(0,start))
         .sort((a,b)=>playerPlus.rank(10+a.id)-playerPlus.rank(10+b.id))
-        .find((item) => !triedTV.has(item.id));
-      if (backup) return switchTV(backup.id, tvAudio, true);
+        .find((item) => !triedTV.has(item.id) && !rejectedTV.has(item.id));
+      if (backup) return switchTV(backup.id, tvAudio, true, undefined, wrong);
     }
-    if (playbackPrefs().fallback && alternate()) {
+    if (auto && alternate()) {
       const previous = server;
       tryAnother();
       note.textContent =
@@ -3981,6 +4035,7 @@ function embedPlayer(t) {
       : "Playback failed. Reload or choose a server.";
     frame.remove();
     frame = null;
+    wrongTitle.hidden = true;
     resetTV();
     cancelCountdown();
     tools.start("");
@@ -3990,6 +4045,12 @@ function embedPlayer(t) {
       '<strong role="alert">This server couldn’t start the video.</strong><button class="primary"></button><button class="files" data-detail="' +
       t.id +
       '">Back to details</button>';
+    if (mismatched) {
+      const label = tv ? "S" + code().replace(":", " E") : "film";
+      failure.querySelector("strong").textContent =
+        "The source didn’t match " + t.title + " (" + [t.year,label].filter(Boolean).join(" · ") + "). Playback stopped.";
+      note.textContent = "Wrong version blocked";
+    }
     const action = failure.querySelector(".primary");
     action.textContent = alternate()
       ? "Try " + serverLabel(alternate())
@@ -4120,6 +4181,22 @@ function embedPlayer(t) {
     }
     if (filteredTV) {
       if (!frame || e.source !== frame.contentWindow || e.origin !== "null") return;
+      if (e.data?.type === "wee:tv-check" && e.data.path === current) {
+        const owner = frame;
+        const respond = () => {
+          if (frame === owner && owner.isConnected)
+            owner.contentWindow.postMessage({ type:"wee:identity", path:current, seconds:expectedSeconds }, "*");
+        };
+        if (expectedSeconds) respond();
+        else reference.then(respond);
+        return;
+      }
+      if (e.data?.type === "wee:tv-mismatch" && e.data.path === current) {
+        const id = e.data.id;
+        if (id === (tvPending ?? tvActive) && tvSources.some(s => s.id === id))
+          wrongVersion(id);
+        return;
+      }
       if (e.data?.type === "wee:tv-sources") return showTVSources(e.data);
       if (e.data?.type === "wee:tv-changing") {
         const loading = frame;
@@ -4150,6 +4227,7 @@ function embedPlayer(t) {
       server === playbackServers[4] &&
       e.data?.type !== "wee:state"
     ) {
+      if (typeof e.data?.type === "string" && e.data.type.startsWith("cinesrc:") && conflict(e.data)) return;
       switch (e.data?.type) {
         case "cinesrc:ready":
           cineCommand("setPlaybackRate", [playbackPrefs().rate]);
@@ -4207,6 +4285,7 @@ function embedPlayer(t) {
         if (tv && [item.season, item.episode].join(":") !== code()) return;
         const pos = item.progress?.watched,
           total = item.progress?.duration;
+        if (conflict({duration: total})) return;
         if (
           !ended &&
           Number.isFinite(pos) &&
@@ -4219,6 +4298,7 @@ function embedPlayer(t) {
       }
       if (msg?.type !== "PLAYER_EVENT") return;
       const evt = msg.data;
+      if (conflict(evt)) return;
       if (evt?.event === "error") return failed();
       if (evt?.event === "ended") {
         finished();
@@ -4252,6 +4332,7 @@ function embedPlayer(t) {
         ) {
           if (source === frame.contentWindow) {
             if (e.data.failed === true) return failed();
+            if (conflict(e.data)) return;
             // Opaque frames have no addressable target origin. Only send media
             // commands to this specific frame, never credentials or user data.
             const peer = filteredTV ? {data:e.data, source:e.source, origin:"*"} : e;
@@ -4299,6 +4380,7 @@ function embedPlayer(t) {
       e.origin !== server.origin
     )
       return;
+    if (conflict(e.data)) return;
     report(e.data);
     switch (e.data?.type) {
       case "vidzee:play":
@@ -4339,6 +4421,13 @@ function embedPlayer(t) {
   const sourceBar = screen.parentElement.querySelector(".serverBar");
   const triedTV = new Set();
   let tvSources = [], tvActive, tvAudio, tvPending;
+  function conflict(data) {
+    if (Number.isFinite(data?.duration) && data.duration > 0) reportedDuration = data.duration;
+    if (!playerPlus.wrongMedia(current, data) &&
+        !playerPlus.wrongLength(expectedSeconds, reportedDuration)) return false;
+    wrongVersion(tvPending ?? tvActive);
+    return true;
+  }
   function resetTV() {
     if (!filteredTV) return;
     tvSources = [];
@@ -4349,13 +4438,15 @@ function embedPlayer(t) {
     $("#shieldState").parentElement.title = $("#shieldState").textContent = shieldLabel();
   }
   resetTV();
-  function switchTV(id, audio, automatic = false, quality) {
-    if (!frame || !tvSources.some((item) => item.id === id)) return;
+  function switchTV(id, audio, automatic = false, quality, restart = false) {
+    if (!frame || rejectedTV.has(id) || !tvSources.some((item) => item.id === id)) return;
+    reportedDuration = 0;
     if (!automatic) triedTV.clear();
     savePosition();
     started=false;canResume=true;
     triedTV.add(id);
     tvPending = id;
+    wrongTitle.hidden = true;
     clearStartup();
     clock.pause();
     note.textContent = "Switching source…";
@@ -4363,7 +4454,7 @@ function embedPlayer(t) {
     loadTimer = setTimeout(() => {
       if (frame === loading) failed(true);
     }, 18000);
-    loading.contentWindow.postMessage({ type: "wee:tv-select", id, audio, quality }, "*");
+    loading.contentWindow.postMessage({ type: "wee:tv-select", id, audio, quality, restart }, "*");
   }
   function showTVSources({ list, active, audio }) {
     // Only numeric choices and known audio labels cross the sandbox boundary.
@@ -4374,13 +4465,16 @@ function embedPlayer(t) {
           !item.audio.every((name) => ["Original", "English", "Hindi", "Tamil", "Telugu", "Malayalam", "Kannada"].includes(name)))) return;
     const selected = list.find((item) => item.id === active);
     if (!selected?.audio.includes(audio) || (tvPending !== undefined && active !== tvPending)) return;
+    list = list.filter(item => !rejectedTV.has(item.id));
+    if (rejectedTV.has(active)) return;
     tvSources = list;
     tvActive = active;
     tvAudio = audio;
+    wrongTitle.hidden = false;
     triedTV.add(active);
     const focused = sourceBar.contains(document.activeElement) ? document.activeElement.dataset.tvChoice : null;
     sourceBar.replaceChildren();
-    if (list.length > 1) list.forEach(({ id, max }, index) => {
+    if (list.length > 1 || rejectedTV.size) list.forEach(({ id, max }, index) => {
       const button = document.createElement("button");
       button.type = "button";
       button.dataset.tvChoice = String(id);
@@ -4437,7 +4531,12 @@ function embedPlayer(t) {
     closeCast();
     clearStartup();
     resetTV();
-    if (!keepAttempts) attempted.clear();
+    if (!keepAttempts) {
+      attempted.clear();
+      rejectedTV.clear();
+      mismatched = false;
+    }
+    reportedDuration = 0;
     ended = false;
     attempted.add(server);
     markServer();
@@ -4446,6 +4545,7 @@ function embedPlayer(t) {
     canResume = true;
     clock.pause();
     current = path;
+    wrongTitle.hidden = stopped || filteredTV;
     if (stopped) {
       tools.start("");
       stop.hidden = retry.hidden = true;
@@ -4461,6 +4561,7 @@ function embedPlayer(t) {
     // Vidzee requires a standard iframe in a locked-down native WebView.
     $("#shieldState").parentElement.title = $("#shieldState").textContent = shieldLabel();
     retry.hidden = stop.hidden = false;
+    expectedSeconds = savedRuntime(t, path);
     const url = filteredTV ? tvPlayerURL(path) : playerURL(server, path, t.imdb_id);
     const language = playbackPrefs().language;
     if (server === playbackServers[0] && /^[a-z]{2}$/.test(language))
@@ -4470,6 +4571,7 @@ function embedPlayer(t) {
       savedPoint &&
       !savedPoint.done &&
       savedPoint.episode === code() &&
+      !playerPlus.wrongLength(expectedSeconds, savedPoint.duration) &&
       savedPoint.position > 3
     ) {
       const time = Math.floor(savedPoint.position);
@@ -4504,6 +4606,13 @@ function embedPlayer(t) {
       );
     frame.src = url.href;
     const loading = frame;
+    reference = playbackReference(path).then(data => {
+      if (!data || loading !== frame || current !== path || !screen.isConnected) return;
+      expectedSeconds = data.seconds;
+      if (filteredTV)
+        loading.contentWindow?.postMessage({type:"wee:identity",path,seconds:expectedSeconds},"*");
+      if (playerPlus.wrongLength(expectedSeconds,reportedDuration)) wrongVersion(tvPending ?? tvActive);
+    });
     const onError = () => {
       if (frame === loading) failed();
     };

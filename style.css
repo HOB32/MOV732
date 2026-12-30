@@ -4939,6 +4939,16 @@ dialog:is(.theatre,.screenMax) .cinema #screen.watchScreen,
 .watchScreen .playerDeck > [role=status]:empty {display:none;}
 .watchScreen .serverWarning {display:flex;align-items:center;justify-content:space-between;flex-basis:100%;}
 .watchScreen .serverLine:has(.serverWarning) {flex-wrap:wrap;}
+.watchScreen #wrongTitle {
+  flex:none;
+  min-height:36px;
+  padding:0 10px;
+  font-size:13px;
+  color:#ddd;
+  border-radius:8px;
+  background:#ffffff0e;
+}
+.watchScreen #wrongTitle:is(:hover,:focus-visible) {background:#ffffff28;color:white;}
 .watchScreen .mediaCredit {display:none;}
 .watchScreen .filmhead :is(.screenSources,.screenEpisodes),
 .watchScreen.compactControls :is(.serverLine,.episodeControls):not(.sheetOpen) {display:none;}

@@ -267,6 +267,27 @@ export async function api(url, key, token) {
       )
     );
   }
+  // Look up exactly the film or episode requested. TMDB film and series IDs
+  // occupy separate namespaces. A series average cannot identify an episode.
+  const identity = method.match(/^identity\/(movie|tv)\/([1-9]\d{0,9})(?:\/([1-9]\d{0,4})\/([1-9]\d{0,4}))?$/);
+  if (identity) {
+    const [, type, id, season, episode] = identity;
+    const tv = type === "tv";
+    if (tv !== Boolean(season)) return null;
+    // Reuse the season response cached for the episode picker. The standalone
+    // episode endpoint doesn't include the parent show's ID.
+    const entry = await get(tv ? "tv/" + id + "/season/" + season : "movie/" + id);
+    const data = tv ? entry.episodes?.find(x => x.episode_number === Number(episode)) : entry;
+    if (!data || data.adult || (tv
+      ? data.show_id !== Number(id) || data.season_number !== Number(season)
+      : data.id !== Number(id))) return null;
+    return {
+      path: identity[0].slice(9),
+      seconds: Number.isInteger(data.runtime) && data.runtime > 0 && data.runtime < 1440
+        ? data.runtime * 60 : 0,
+      ...(!tv && /^tt\d{7,12}$/.test(data.imdb_id) ? { imdb: data.imdb_id } : {}),
+    };
+  }
   const episodes = method.match(/^airing\/([1-9]\d{0,9})$/);
   if (episodes) {
     const data = await get("tv/" + episodes[1]);

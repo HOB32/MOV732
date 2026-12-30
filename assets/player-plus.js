@@ -228,5 +228,32 @@ const playerPlus=(()=>{
     const result=await db?.rpc?.("wee_dashboard");
     if(box.isConnected)box.querySelector(".stHealth").innerHTML=Array.isArray(result?.data)?stats(result.data):"Shared counts unavailable.";
   }
-  return {apply,inspect,mount,note,rank,dashboard,filmstrip};
+  // All runtimes here are in seconds. Ignore unknown/live durations, and
+  // allow for credits, broadcast speed and small differences between cuts.
+  function wrongLength(seconds, duration) {
+    if (!Number.isFinite(seconds) || seconds <= 0 ||
+        !Number.isFinite(duration) || duration <= 0) return false;
+    return Math.abs(seconds - duration) > Math.max(90, Math.min(900, seconds * .13));
+  }
+  // The numeric part of a TMDB ID alone is ambiguous. Only check fields that
+  // identify the active media, never a provider's account or playback history.
+  function wrongMedia(path, data) {
+    if (!data || typeof data !== "object") return false;
+    const [kind, id, season, episode] = path.split("/");
+    const type = data.mediaType ?? data.media_type ?? data.videoType ?? data.type;
+    if (type === "movie" && kind !== "movie") return true;
+    if ((type === "tv" || type === "series") && kind !== "tv") return true;
+    const tmdb = data.tmdbId ?? data.tmdb_id;
+    const number = n => (typeof n === "number" || typeof n === "string") && /^\d{1,10}$/.test(n) ? Number(n) : 0;
+    if (number(tmdb) && number(tmdb) !== +id) return true;
+    const s = data.seasonNumber ?? data.season_number ?? data.season;
+    const e = data.episodeNumber ?? data.episode_number ?? data.episode;
+    if (kind === "tv" && ((number(s) && number(s) !== +season) || (number(e) && number(e) !== +episode))) return true;
+    // Some film APIs supply s=1 and e=1 as defaults even for a film.
+    // A labelled episode, unlike those two fields, is an explicit conflict.
+    if (typeof data.title !== "string") return false;
+    const tag = /\bS(\d{1,5})\s*[·.:–-]?\s*E(\d{1,5})\b/i.exec(data.title.slice(0,250));
+    return !!tag && (kind !== "tv" || +tag[1] !== +season || +tag[2] !== +episode);
+  }
+  return {apply,inspect,mount,note,rank,dashboard,filmstrip,wrongLength,wrongMedia};
 })();

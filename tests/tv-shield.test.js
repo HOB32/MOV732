@@ -145,6 +145,54 @@ async function launch(
   return { p, docs, embeds };
 }
 
+
+const versionFixture = (main,backup)=>moduleCode
+  .replace("const ready=()=>", "Object.defineProperty(video,'duration',{get:()=>document.querySelector('.active')===document.querySelector('.ap-menu-option')?"+main+":"+backup+"});const ready=()=>");
+test("Wrong title switches a same-length bad copy on request, preserving the episode and viewer preferences", async t => {
+  const {p,embeds}=await launch(t,"Android TV",{playerScript:versionFixture(4080,4080)});
+  await p.evaluate(()=>{
+    savePlayback({fallback:false});
+    embedPlayer({id:"t236235",year:"2024",title:"The Gentlemen"});
+  });
+  await p.waitForSelector('[data-tv-choice="0"][aria-pressed=true]',{state:"attached"});
+  if (await p.isVisible(".screenSources")) await p.click(".screenSources");
+  await p.click("#wrongTitle");
+  await p.frameLocator("#screen iframe").locator("button.ap-menu-option.active").filter({hasText:"Swift"}).waitFor({state:"attached"});
+  assert.equal(await p.locator('button[data-tv-choice="0"]').count(),0);
+  assert.equal(await p.evaluate(()=>playbackPrefs().fallback),false);
+  assert.deepEqual(embeds,["/embed/tv/236235/1/1"]);
+});
+test("A TV episode under The Gentlemen movie ID is hidden, then a matching film backup is shown", async t=>{
+  const {p,embeds}=await launch(t,"Android TV",{playerScript:versionFixture(4080,6772)});
+  await p.evaluate(()=>embedPlayer({id:"522627",year:"2020",title:"The Gentlemen",genres:["Comedy"]}));
+  await p.waitForSelector('button[data-tv-choice="1"][aria-pressed=true]');
+  assert.equal(await p.locator('button[data-tv-choice="0"]').count(),0);
+  const v=p.frameLocator("#screen iframe").locator('video[slot="screen"]');
+  assert.equal(await v.evaluate(v=>v.duration),6772);
+  assert.deepEqual(embeds,["/embed/movie/522627"]);
+  assert.equal(await p.evaluate(()=>progress({id:"522627"})?.duration||0),0);
+});
+test("When every source for the film is an episode the player fails closed, while the actual episode opens", async t=>{
+  const {p,embeds}=await launch(t,"Mozilla/5.0 (SMART-TV; Linux; Tizen 8.0)",{playerScript:versionFixture(4080,4080)});
+  await p.evaluate(()=>embedPlayer({id:"522627",year:"2020",title:"The Gentlemen",genres:["Comedy"]}));
+  await p.waitForSelector(".loadFailure");
+  assert.match(await p.innerText(".loadFailure"),/didn’t match The Gentlemen.*film/);
+  assert.equal(await p.locator("#screen iframe").count(),0);
+  await p.click("dialog .close");
+  await p.evaluate(()=>embedPlayer({id:"t236235",year:"2024",title:"The Gentlemen",genres:["Comedy"]}));
+  const v=p.frameLocator("#screen iframe").locator('video[slot="screen"]');
+  await v.waitFor();
+  assert.equal(await v.evaluate(v=>v.duration),4080);
+  assert.deepEqual(embeds,["/embed/movie/522627","/embed/tv/236235/1/1"]);
+});
+test("A different movie with an unrelated runtime is blocked using its live catalogue reference",async t=>{
+  const {p}=await launch(t,"Android TV",{playerScript:versionFixture(3700,3720)});
+  await p.route("**/catalog/identity/movie/1234567",r=>r.fulfill({headers:{"access-control-allow-origin":"*"},json:{path:"movie/1234567",seconds:7150}}));
+  await p.evaluate(()=>embedPlayer({id:"1234567",year:"2017",title:"Feature"}));
+  await p.waitForSelector(".loadFailure");
+  assert.match(await p.innerText(".loadFailure"),/didn’t match Feature/);
+});
+
 test("TV browser projects only native video, including after a delayed prompt or a slot injection", async (t) => {
   const { p, docs, embeds } = await launch(
     t,
