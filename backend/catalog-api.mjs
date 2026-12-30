@@ -267,6 +267,27 @@ export async function api(url, key, token) {
       )
     );
   }
+  // Exact searches take validated identifiers, never URLs to fetch. Keep the
+  // film and series namespaces independent even for equal numeric IDs.
+  const lookup = method.match(/^lookup\/(?:(movie|tv)\/([1-9]\d{0,9})|imdb\/(tt\d{7,12}))$/);
+  if (lookup) {
+    const [, kind, id, imdb] = lookup;
+    let records;
+    if (imdb) {
+      const data = await get("find/" + imdb, { external_source:"imdb_id" });
+      records = [
+        ...clean(data.movie_results || [], "movie"),
+        ...clean(data.tv_results || [], "tv")
+      ];
+    } else {
+      const title = await get(kind + "/" + id);
+      if (title.id !== Number(id)) return null;
+      records = clean([{ ...title, genre_ids: (title.genres || []).map(g => g.id) }], kind);
+    }
+    const items = records.filter(t => t.title && (!kids || familyTitle(t)));
+    return { items, page:1, pages:1, total:items.length };
+  }
+
   // Look up exactly the film or episode requested. TMDB film and series IDs
   // occupy separate namespaces. A series average cannot identify an episode.
   const identity = method.match(/^identity\/(movie|tv)\/([1-9]\d{0,9})(?:\/([1-9]\d{0,4})\/([1-9]\d{0,4}))?$/);

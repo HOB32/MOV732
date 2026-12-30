@@ -207,7 +207,8 @@ const studio = (() => {
       if(e.target.hasAttribute("data-wipe"))put("search",[],true);
       show();
     };
-    if(by)by.onchange=()=>{input.placeholder=by.value==="title"?"Search titles or a year":"Enter a "+by.selectedOptions[0].text.toLowerCase()+" name";load()};
+    const titleHint=input.placeholder;
+    if(by)by.onchange=()=>{input.placeholder=by.value==="title"?titleHint:"Enter a "+by.selectedOptions[0].text.toLowerCase()+" name";load()};
     input.addEventListener("input",show);show();
   }
   async function search(f,by){

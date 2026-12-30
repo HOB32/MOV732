@@ -1,5 +1,5 @@
 const prefix = "weemovies-shell-";
-const cacheName = prefix + "63";
+const cacheName = prefix + "64";
 // Refresh the document and its executable assets together. A partial deploy
 // or failed request must leave the last working offline player intact.
 const bundle = [

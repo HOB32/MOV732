@@ -313,3 +313,93 @@ test("A delayed Back from closing a title cannot close a newly picked movie", as
   await p.goBack();
   await at(p, "Home");
 });
+test("A worldwide search finds missing titles without changing preferences and TV Back restores the local query", async (t) => {
+  const p = await open(t);
+  const initial = await p.evaluate(() => [region, preferredLanguage]);
+  const calls = [];
+  await p.route("**/catalog/browse?**", (r) => {
+    const params = new URL(r.request().url()).searchParams;
+    if (!params.get("q")) return r.fallback();
+    calls.push([params.get("region"), params.get("lang"), params.get("q"), params.get("kids")]);
+    const items = params.has("region") ? [] : [example(), example(true)];
+    return r.fulfill({
+      headers: { "access-control-allow-origin": "*" },
+      json: { items, page: 1, pages: 1, total: items.length },
+    });
+  });
+  await p.click("#search");
+  await p.fill(".query input", "The Gentlemen");
+  await p.keyboard.press("Enter");
+  await p.waitForSelector("#results .noMatches");
+  await p.click("[data-worldwide]");
+  await p.waitForSelector('#results [data-detail="522627"]');
+  await p.waitForSelector('#results [data-detail="t236235"]');
+  assert.match(await p.textContent(".resultLine"), /Worldwide/);
+  assert.deepEqual(calls, [
+    [...initial, "The Gentlemen", "0"],
+    [null, "", "The Gentlemen", "0"],
+  ]);
+  assert.deepEqual(await p.evaluate(() => [region, preferredLanguage]), initial);
+  await p.goBack();
+  await p.waitForSelector("#results .noMatches");
+  assert.equal(await p.inputValue(".query input"), "The Gentlemen");
+  assert.equal(await p.inputValue("[data-filter=lang]"), initial[1]);
+  assert.equal(await p.isEnabled("[data-filter=lang]"), true);
+  assert.ok(await p.isVisible(".resultLine [data-market]"));
+  await p.click("[data-worldwide]");
+  await p.waitForSelector('#results [data-detail="t236235"]');
+  await p.fill(".query input", "");
+  await p.waitForSelector("#results .card");
+  assert.equal(await p.inputValue("[data-filter=lang]"), initial[1]);
+  assert.equal(await p.locator("[data-worldwide]").count(), 0);
+});
+test("IMDb and TMDB links return only the selected type without sending pasted tracking data", async (t) => {
+  const p = await open(t);
+  const calls = [];
+  await p.route("**/catalog/lookup/**", (r) => {
+    const url = new URL(r.request().url());
+    const lookup = url.pathname.split("/lookup/")[1];
+    calls.push(lookup + url.search);
+    const tv = lookup.includes("tv/") || lookup.includes("tt13210838");
+    return r.fulfill({
+      headers: { "access-control-allow-origin": "*" },
+      json: { items: [example(tv)], page: 1, pages: 1, total: 1 },
+    });
+  });
+  await p.click("#search");
+  await p.click('[data-kind="movie"]');
+  for (const [q, key, id] of [
+    ["https://www.imdb.com/title/tt8367814/?ref_=private", "imdb/tt8367814", "522627"],
+    ["tt13210838", "imdb/tt13210838", "t236235"],
+    [
+      "https://www.themoviedb.org/movie/522627-the-gentlemen?language=en-GB",
+      "movie/522627",
+      "522627",
+    ],
+    ["themoviedb.org/tv/236235-the-gentlemen", "tv/236235", "t236235"],
+  ]) {
+    await p.fill(".query input", q);
+    await p.keyboard.press("Enter");
+    await p.waitForSelector('#results [data-detail="' + id + '"]');
+    assert.match(await p.textContent(".resultLine"), /Exact ID/);
+    assert.equal(await p.locator("#results .card").count(), 1);
+    assert.equal(calls.at(-1), key + "?kids=0");
+  }
+  assert.equal(
+    await p.evaluate(() => studio.get("search").some((q) => q.includes("private"))),
+    false,
+  );
+  assert.deepEqual(
+    await p.evaluate(() =>
+      [
+        "www.imdb.com.example/title/tt8367814",
+        "https://www.themoviedb.org@evil.example/movie/522627",
+        "tt12",
+      ].map(titleLookup),
+    ),
+    ["", "", ""],
+  );
+  await p.fill(".query input", "The Gentlemen");
+  await p.waitForSelector("[data-worldwide]");
+  assert.equal(await p.isEnabled('[data-kind="movie"]'), true);
+});
