@@ -1514,3 +1514,125 @@ test("The TV frame never loads third-party content as a normal, unsandboxed page
   );
   assert.equal(embeds.length, 0);
 });
+
+// Different provider files can carry exactly the same quality label.
+const alternateFiles = moduleCode.replace(
+  "const ready=()=>",
+  `
+  const initial=document.querySelector("#ap-server-options .active");
+  const second=initial.cloneNode(true);
+  second.classList.remove("active");
+  second.dataset.copy="second";
+  const third=second.cloneNode(true);
+  third.dataset.copy="third";
+  third.textContent="Crown Original Audio 720p";
+  initial.after(second,third);
+  document.body.dataset.checked="";
+  const active=()=>document.querySelector("#ap-server-options .active");
+  document.addEventListener("click",e=>{
+    if(e.target.matches("button.ap-menu-option"))
+      document.body.dataset.checked+=e.target.dataset.copy||"unexpected";
+  },true);
+  Object.defineProperty(video,"duration",{get:()=>active()===second ? 6776 : 4080});
+  const ready=()=>`,
+);
+
+test("A second copy with identical quality and audio can save a movie without leaving Server 1", async (t) => {
+  const { p, embeds } = await launch(t, "Android TV", { playerScript: alternateFiles });
+  await p.evaluate(() =>
+    embedPlayer({ id: "522627", year: "2020", title: "The Gentlemen", genres: ["Comedy"] }),
+  );
+  const frame = p.frameLocator("#screen iframe");
+  const v = frame.locator('video[slot="screen"]');
+  await v.waitFor();
+  assert.equal(await v.evaluate((el) => el.duration), 6776);
+  assert.equal(await frame.locator("body").getAttribute("data-checked"), "second");
+  assert.equal(await p.getAttribute('[data-tv-choice="0"]', "aria-pressed"), "true");
+  assert.deepEqual(embeds, ["/embed/movie/522627"]);
+  assert.equal(await p.locator(".loadFailure").count(), 0);
+});
+
+test("Server 1 checks the same-language lower resolution when two identical labels are both wrong", async (t) => {
+  const { p, embeds } = await launch(t, "Mozilla/5.0 Chrome/133", {
+    playerScript: alternateFiles.replace("active()===second", "active()===third"),
+  });
+  await p.evaluate(() => embedPlayer({ id: "522627", year: "2020", title: "The Gentlemen" }));
+  const frame = p.frameLocator("#screen iframe");
+  await frame.locator('video[slot="screen"]').waitFor();
+  assert.equal(await frame.locator("body").getAttribute("data-checked"), "secondthird");
+  assert.equal(await p.getAttribute('[data-tv-choice="0"]', "data-resolution"), "720p");
+  assert.equal(await p.getAttribute('[data-tv-choice="0"]', "aria-pressed"), "true");
+  assert.deepEqual(embeds, ["/embed/movie/522627"]);
+});
+
+test("Turning off automatic fallback also stops retries on the same server", async (t) => {
+  const { p, embeds } = await launch(t, "Android TV", { playerScript: alternateFiles });
+  await p.evaluate(() => {
+    savePlayback({ fallback: false });
+    embedPlayer({ id: "522627", year: "2020", title: "The Gentlemen" });
+  });
+  await p.waitForSelector(".loadFailure");
+  assert.match(await p.innerText(".loadFailure"), /didn’t match The Gentlemen/);
+  assert.equal(await p.locator("#screen iframe").count(), 0);
+  assert.deepEqual(embeds, ["/embed/movie/522627"]);
+});
+
+test("An offline label and a matching error skip only one bad duplicate and keep the episode", async (t) => {
+  const script = alternateFiles.replace("active()===second ? 6776 : 4080", "4080").replace(
+    'document.body.dataset.ready = "yes";',
+    `
+       document.body.dataset.ready="yes";
+       setTimeout(()=>{
+         initial.disabled=true;
+         initial.textContent="Crown Original Audio 🔒 Offline";
+         video.dispatchEvent(new Event("error"));
+       },20);
+    `,
+  );
+  const { p, embeds } = await launch(t, "Android TV", { playerScript: script });
+  await p.evaluate(() => embedPlayer({ id: "t236235", year: "2024", title: "The Gentlemen" }));
+  const frame = p.frameLocator("#screen iframe");
+  await frame.locator("body[data-checked=second]").waitFor({ state: "attached" });
+  await frame.locator('video[slot="screen"]').waitFor();
+  assert.equal(await frame.locator("body").getAttribute("data-checked"), "second");
+  assert.equal(await p.getAttribute('[data-tv-choice="0"]', "aria-pressed"), "true");
+  assert.deepEqual(embeds, ["/embed/tv/236235/1/1"]);
+  assert.equal(await p.locator(".loadFailure").count(), 0);
+});
+
+test("When a known file becomes Offline without a media error the existing backup still takes over", async (t) => {
+  const { p, embeds } = await launch(t, "Android TV", { playerScript: versionFixture(6780, 6780) });
+  await p.evaluate(() => embedPlayer({ id: "522627", year: "2020", title: "The Gentlemen" }));
+  const frame = p.frameLocator("#screen iframe");
+  await frame.locator('video[slot="screen"]').waitFor();
+  await frame.locator("button.ap-menu-option.active").evaluate((el) => {
+    el.textContent = "👑 Crown English 🔒 Offline";
+  });
+  await p.waitForSelector('[data-tv-choice="1"][aria-pressed=true]', { state: "attached" });
+  await frame.locator('video[slot="screen"]').waitFor();
+  assert.deepEqual(embeds, ["/embed/movie/522627"]);
+});
+test("An existing backup that accepts IMDb uses the verified film ID when switching", async (t) => {
+  const { p } = await launch(t, "Mozilla/5.0 Chrome/133");
+  await p.route("https://multiembed.mov/**", (r) =>
+    r.fulfill({ contentType: "text/html", body: "Backup" }),
+  );
+  await p.route("**/catalog/identity/movie/522627", (r) =>
+    r.fulfill({
+      headers: { "access-control-allow-origin": "*" },
+      json: { path: "movie/522627", seconds: 6780, imdb: "tt8367814" },
+    }),
+  );
+  await p.evaluate(async () => {
+    setTVShield(false);
+    savePlayback({ server: "3" });
+    embedPlayer({ id: "522627", title: "The Gentlemen", year: "2020" });
+    await playbackReference("movie/522627");
+  });
+  await p.locator('[data-server="1"]').evaluate((b) => b.click());
+  await p.waitForSelector('#screen iframe[src*="multiembed.mov/?video_id=tt8367814"]');
+  const search = new URL(await p.getAttribute("#screen iframe", "src")).searchParams;
+  assert.equal(search.has("tmdb"), false);
+  assert.equal(search.has("s"), false);
+  assert.equal(search.has("e"), false);
+});
