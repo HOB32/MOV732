@@ -1271,6 +1271,7 @@ async function api(endpoint) {
   if (
     endpoint.startsWith("segments/") ||
     endpoint.startsWith("identity/") ||
+    endpoint.startsWith("lookup/") ||
     /^actors?[/?]/.test(endpoint) ||
     endpoint.startsWith("browse?") ||
     endpoint.startsWith("weekly-list?")
@@ -1440,6 +1441,15 @@ function filterLocally(f) {
     offline: true,
   };
 }
+// Parse title identifiers locally. Tracking queries, fragments and pasted
+// hostnames never become part of an exact catalogue request.
+function titleLookup(q) {
+  if (/^tt\d{7,12}$/i.test(q)) return "imdb/" + q.toLowerCase();
+  const imdb = q.match(/^(?:https?:\/\/)?(?:(?:www|m)\.)?imdb\.com\/title\/(tt\d{7,12})(?:[/?#].*)?$/i);
+  if (imdb) return "imdb/" + imdb[1].toLowerCase();
+  const tmdb = q.match(/^(?:https?:\/\/)?(?:www\.)?themoviedb\.org\/(movie|tv)\/([1-9]\d{0,9})(?:[-/?#].*)?$/i);
+  return tmdb ? tmdb[1].toLowerCase() + "/" + tmdb[2] : "";
+}
 const pageCache = new Map();
 async function catalogPage(f) {
   f = { lang: preferredLanguage, ...f };
@@ -1464,13 +1474,21 @@ async function catalogPage(f) {
     "page",
   ])
     if (f[k]) params.set(k, f[k]);
-  const key = f.weekly ? "weekly-list?" + params : "browse?" + params;
+  if (f.worldwide && f.q) params.delete("region");
+  const key = f.lookup
+    ? "lookup/" + f.lookup + "?kids=" + params.get("kids")
+    : (f.weekly ? "weekly-list?" : "browse?") + params;
   const cached = pageCache.get(key);
   if (cached && Date.now() < cached.until) return cached.request;
   const request = api(key).then((data) => {
     if (data && Array.isArray(data.items))
       return { ...data, items: data.items.filter(allowed) };
     pageCache.delete(key);
+    if (f.lookup) {
+      const items = unique([...titles.values(), ...catalog]).filter(t =>
+        allowed(t) && (path(t) === f.lookup || (t.imdb_id && "imdb/" + t.imdb_id === f.lookup)));
+      return { items, page: 1, pages: 1, total: items.length, offline: true };
+    }
     return filterLocally(f);
   });
   if (pageCache.size >= 16) pageCache.delete(pageCache.keys().next().value);
@@ -1494,6 +1512,7 @@ function discover(name, initial = {}) {
     name === "TV Shows" ? "tv" : name === "Movies" ? "movie" : "all";
   const defaults = {
     kind: fixedKind,
+    worldwide: false,
     year: "",
     mood: "",
     runtime: "",
@@ -1522,7 +1541,7 @@ function discover(name, initial = {}) {
   <div class="catalogPanel">
   ${
     searching
-      ? `<div class="query">${icon("search")}<input maxlength="150" placeholder="Search titles or a year" aria-label="Search titles" type="search"><button data-return aria-label="Close search">${icon("close")}</button></div>`
+      ? `<div class="query">${icon("search")}<input maxlength="150" placeholder="Title, year or IMDb / TMDB link" aria-label="Search titles" type="search"><button data-return aria-label="Close search">${icon("close")}</button></div>`
       : `<div class="heading"><h2>${esc(name)}</h2><button id="lookup">${icon("search", 17)} Search titles</button></div>`
   }
   ${fixedKind === "all" ? `<div class="searchModes" role="group" aria-label="Title type">${tabs()}${searching && !viewer.kids ? '<button data-actor-search data-page="Actors">Actors</button>' : ""}</div>` : ""}
@@ -1661,12 +1680,33 @@ function discover(name, initial = {}) {
     }
     yearSelect.value = f.year;
     f.q = q.replace(/^"(.+)"$/, "$1");
+    if (!f.q || ($("#findBy")?.value || "title") !== "title") {
+      state.worldwide = f.worldwide = false;
+    } else {
+      f.lookup = titleLookup(f.q);
+      if (f.lookup) {
+        f.worldwide = false;
+        f.year = "";
+      }
+    }
+    if (f.worldwide || f.lookup) f.lang = "";
     return f;
   }
   async function populate(f, seq, move) {
-    const data = input ? await studio.search(f,$("#findBy")?.value) : await catalogPage(f);
+    const by = $("#findBy")?.value || "title";
+    const data = input ? await studio.search(f,by) : await catalogPage(f);
     if (seq !== version || !results.isConnected) return;
-    const items = remember(studio.visible(data.items));
+    const items = remember(f.lookup ? data.items : studio.visible(data.items));
+    const scopeLabel = f.lookup ? "Exact ID · " : f.worldwide ? "Worldwide · " : "";
+    const widen = input && by === "title" && f.q && !f.lookup;
+    const market = f.lookup || f.worldwide ? "" :
+      `<button data-market class="activeMarket" aria-label="Change viewing region, ${esc(countryOptions[region])}">${esc(countryOptions[region])} · ${esc(languages[f.lang] || "Any language")} ${icon("down", 13)}</button>`;
+    const emptyInfo = data.offline
+      ? "Live results are unavailable. Try again or browse saved titles."
+      : f.lookup ? "Check the title link or ID."
+      : widen && !f.worldwide ? "Try all regions and languages without changing your account."
+      : data.pageTotal && data.pages > 1 ? "Try another page, year or language."
+      : "Try a different year or language.";
     state.page = data.page;
     const total = Number(data.total) || 0;
     const extra = data.offline
@@ -1675,13 +1715,14 @@ function discover(name, initial = {}) {
         ? "First 500 pages · "
         : "";
     results.removeAttribute("aria-busy");
-    results.innerHTML = `<div class="resultLine"><span role="status">${extra}${total.toLocaleString()} ${total === 1 ? "title" : "titles"}${data.pageTotal && data.pages > 1 ? " on this page" : ""}${f.year ? " · " + esc(f.year) : ""}</span>
-      ${data.offline ? "<button data-again>Retry live</button>" : `<button data-market class="activeMarket" aria-label="Change viewing region, ${esc(countryOptions[region])}">${esc(countryOptions[region])} · ${esc(languages[f.lang] || "Any language")} ${icon("down", 13)}</button>`}
+    results.innerHTML = `<div class="resultLine"><span role="status">${extra}${scopeLabel}${total.toLocaleString()} ${total === 1 ? "title" : "titles"}${data.pageTotal && data.pages > 1 ? " on this page" : ""}${f.year ? " · " + esc(f.year) : ""}</span>
+      ${data.offline ? "<button data-again>Retry live</button>" : market}
+      ${widen ? `<button data-worldwide class="activeMarket">${f.worldwide ? "Back to " + esc(countryOptions[region]) : "Search all regions &amp; languages"}</button>` : ""}
       ${input && f.year && !state.year ? "<button data-literal>Search as a title</button>" : ""}
       ${data.pages > 1 ? `<form class="jump">Page <input aria-label="Page number" type="number" inputmode="numeric" value="${data.page}" min="1" max="${data.pages}" required> of ${data.pages} <button aria-label="Go to page">Go</button></form>` : ""}</div>
-      ${items.length ? `<div class="grid">${cards(items)}</div>` : `<div class="noMatches"><h2>${data.offline ? "No saved matches" : "No matches"}</h2><p>${data.offline ? "Live results are unavailable. Try again or browse saved titles." : data.pageTotal && data.pages > 1 ? "Try another page, year or language." : "Try a different year or language."}</p><button class="secondary" data-clear>Reset filters</button></div>`}
+      ${items.length ? `<div class="grid">${cards(items)}</div>` : `<div class="noMatches"><h2>${data.offline ? "No saved matches" : "No matches"}</h2><p>${emptyInfo}</p><button class="secondary" data-clear>Reset filters</button></div>`}
       ${pageLinks(data.page, data.pages)}`;
-    if (input) studio.searchHelp(f,data,results);
+    if (input && !f.lookup) studio.searchHelp(f,data,results);
     const jump = results.querySelector(".jump");
     if (jump)
       jump.onsubmit = (e) => {
@@ -1700,6 +1741,16 @@ function discover(name, initial = {}) {
     results.innerHTML =
       '<div class="catalogLoading" role="status">Finding titles…</div>';
     const f = read();
+    if (input) {
+      const lang = $("[data-filter=lang]");
+      lang.value = f.lang;
+      lang.disabled = !!f.lookup || f.worldwide;
+      yearSelect.disabled = !!f.lookup;
+      for (const tab of browse.querySelectorAll("[data-kind]")) {
+        tab.disabled = !!f.lookup;
+        tab.setAttribute("aria-pressed", String(!f.lookup && tab.dataset.kind === f.kind));
+      }
+    }
     for (const el of browse.querySelectorAll("select[data-filter]"))
       el.classList.toggle("filtered", !!el.value && el.value !== "popular");
     if (delay) timer = setTimeout(() => populate(f, seq, move), delay);
@@ -1726,6 +1777,7 @@ function discover(name, initial = {}) {
   }
   $(".catalogPanel").addEventListener("market", (e) => {
     defaults.lang = preferredLanguage;
+    state.worldwide = false;
     if (e.detail.langChanged) state.lang = preferredLanguage;
     sync();
   });
@@ -1779,6 +1831,12 @@ function discover(name, initial = {}) {
     if (b.dataset.pg) changePage(Number(b.dataset.pg));
     if (b.hasAttribute("data-again")) load();
     if (b.hasAttribute("data-clear")) reset();
+    if (input && b.hasAttribute("data-worldwide")) {
+      tvNavigation.visit(name, {}, true);
+      state.worldwide = !state.worldwide;
+      state.page = 1;
+      load(0, true);
+    }
     if (input && b.hasAttribute("data-literal")) {
       input.value = '"' + input.value.trim() + '"';
       state.page = 1;
