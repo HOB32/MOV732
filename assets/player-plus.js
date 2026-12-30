@@ -237,22 +237,35 @@ const playerPlus=(()=>{
   }
   // The numeric part of a TMDB ID alone is ambiguous. Only check fields that
   // identify the active media, never a provider's account or playback history.
-  function wrongMedia(path, data) {
+  function wrongMedia(path, data, expected = {}) {
     if (!data || typeof data !== "object") return false;
     const [kind, id, season, episode] = path.split("/");
-    const type = data.mediaType ?? data.media_type ?? data.videoType ?? data.type;
-    if (type === "movie" && kind !== "movie") return true;
-    if ((type === "tv" || type === "series") && kind !== "tv") return true;
+    const mediaType = data.mediaType ?? data.media_type ?? data.videoType ?? data.type;
+    const type = typeof mediaType === "string" ? mediaType.toLowerCase() : "";
+    if (["movie", "film"].includes(type) && kind !== "movie") return true;
+    if (["tv", "series", "tvshow", "episode"].includes(type) && kind !== "tv") return true;
     const tmdb = data.tmdbId ?? data.tmdb_id;
     const number = n => (typeof n === "number" || typeof n === "string") && /^\d{1,10}$/.test(n) ? Number(n) : 0;
     if (number(tmdb) && number(tmdb) !== +id) return true;
+    const title = typeof data.title === "string" ? data.title.slice(0,250) : "";
+    if (kind === "movie") {
+      const imdb = data.imdbId ?? data.imdb_id;
+      if (expected.imdb && typeof imdb === "string" && /^tt\d{7,12}$/.test(imdb) &&
+          imdb !== expected.imdb) return true;
+      // Accept adjacent premiere and local release years. Only explicit
+      // dates count, since a number such as 1917 can be the actual name.
+      const year = number(data.releaseYear ?? data.year) ||
+        number(/\(((?:18|19|20)\d{2})\)(?:\s|$)/.exec(title)?.[1]);
+      if (year >= 1880 && year < 2100 && number(expected.year) &&
+          Math.abs(year - number(expected.year)) > 1) return true;
+    }
     const s = data.seasonNumber ?? data.season_number ?? data.season;
     const e = data.episodeNumber ?? data.episode_number ?? data.episode;
     if (kind === "tv" && ((number(s) && number(s) !== +season) || (number(e) && number(e) !== +episode))) return true;
     // Some film APIs supply s=1 and e=1 as defaults even for a film.
     // A labelled episode, unlike those two fields, is an explicit conflict.
-    if (typeof data.title !== "string") return false;
-    const tag = /\bS(\d{1,5})\s*[·.:–-]?\s*E(\d{1,5})\b/i.exec(data.title.slice(0,250));
+    if (!title) return false;
+    const tag = /\bS(?:eason)?\s*(\d{1,5})\s*[·.:–-]?\s*E(?:p(?:isode)?)?\s*(\d{1,5})\b/i.exec(title.replace(/_/g," "));
     return !!tag && (kind !== "tv" || +tag[1] !== +season || +tag[2] !== +episode);
   }
   return {apply,inspect,mount,note,rank,dashboard,filmstrip,wrongLength,wrongMedia};

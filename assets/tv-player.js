@@ -22,7 +22,7 @@
   const path = series ? "tv/" + [id, season, episode].join("/") : "movie/" + id;
   const notify = (payload) => parent.postMessage(payload, location.origin);
   let stopped = false;
-  let expectedSeconds = 0, recheck;
+  let expectedSeconds = 0, releaseYear, recheck;
   // Ask the owner for a reference while this frame loads the player document.
   // Only the parent, for this exact title and episode, can supply it.
   const identity = new Promise(resolve => {
@@ -35,6 +35,7 @@
           !Number.isInteger(data.seconds) || data.seconds < 0 || data.seconds >= 86400) return;
       clearTimeout(timeout);
       expectedSeconds = data.seconds;
+      releaseYear = data.year;
       resolve();
       recheck?.();
     });
@@ -520,7 +521,7 @@
       if (stopped || switching || !selected || video.readyState < 1) return false;
       const label = document.getElementById("ap-video-title")?.textContent || "";
       if (!rejected.has(selected.id) &&
-          !playerPlus.wrongMedia(path,{title:label}) &&
+          !playerPlus.wrongMedia(path,{title:label},{year:releaseYear}) &&
           !playerPlus.wrongLength(expectedSeconds,video.duration)) return true;
       display(false);
       video.pause();
@@ -586,7 +587,7 @@
         )
           return choose(selected.id);
       }
-      if (!switching && video.readyState >= 2 && validate(selected)) {
+      if (!switching && validate(selected) && video.readyState >= 2) {
         display(true);
         updateQuality();
       }
@@ -770,6 +771,7 @@
       "ArrowRight",
       "Enter",
       "Escape",
+      "GoBack",
       " ",
       "MediaPlayPause",
     ]);
@@ -792,7 +794,9 @@
             e.altKey
           )
             return;
-          const key = aliases.get(e.key) || e.key;
+          const back = ["BrowserBack","Back","Backspace","XF86Back","Esc"].includes(e.key) ||
+            [4,8,27,166,461,10009].includes(e.keyCode || e.which);
+          const key = back ? "GoBack" : aliases.get(e.key) || e.key;
           if (!forwarded.has(key)) return;
           e.preventDefault();
           e.stopImmediatePropagation();
@@ -1102,13 +1106,14 @@
       credentials: "omit",
       referrerPolicy: "no-referrer",
     });
-    if (
-      !response.ok ||
-      new URL(response.url).origin !== host ||
-      new URL(response.url).pathname !== "/embed/" + path ||
-      !response.headers.get("content-type")?.includes("text/html")
-    )
+    const destination = new URL(response.url);
+    if (!response.ok || destination.origin !== host ||
+        !response.headers.get("content-type")?.includes("text/html")) throw Error();
+    if (destination.pathname.replace(/\/$/, "") !== "/embed/" + path) {
+      if (/^\/embed\/(?:movie|tv)\//.test(destination.pathname))
+        return notify({ type:"wee:tv-wrong-path", path });
       throw Error();
+    }
     const template = document.createElement("template");
     template.innerHTML = await response.text();
     const tree = template.content;

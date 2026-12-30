@@ -91,7 +91,7 @@ const has = (t) => saved.some((x) => x.id === t.id);
 const score = (t) =>
   t.rating ? `<strong>${icon("star", 16)} ${t.rating.toFixed(1)}</strong>` : "";
 function meta(t, featured = false) {
-  const facts = [score(t), esc(t.year), series(t) ? (featured ? "" : "TV Series") : esc(t.duration)].filter(Boolean);
+  const facts = [score(t), esc(t.year), series(t) ? (featured ? "" : "TV Series") : esc(t.duration || (featured ? "" : "Film"))].filter(Boolean);
   const genre = t.genres.slice(0, 2).join(" • ").replace("Science Fiction", "Sci-Fi");
   return `<div class="meta">${facts.join("<i></i>")}${genre ? `<span class="metaGenres">${facts.length ? "<i></i>" : ""}${esc(genre)}</span>` : ""}</div>`;
 }
@@ -489,6 +489,7 @@ function homeTools() {
     more.setAttribute("aria-expanded", String(open));
     if (open && !genres.hidden) button.click();
     if (open && television()) more.nextElementSibling.focus();
+    tvNavigation.tools();
   };
   button.onclick = () => {
     const open = genres.hidden;
@@ -498,6 +499,7 @@ function homeTools() {
       more.setAttribute("aria-expanded", "false");
       if (television()) genres.querySelector("[data-page]").focus({preventScroll:true});
     }
+    tvNavigation.tools();
   };
 }
 function matchesGenre(t, name) {
@@ -1129,9 +1131,10 @@ function render(next, restore = false, initial = {}) {
   studio.stopTeaser();
   dismissQuick();
   if (viewer.kids && ["Actors", "Sports"].includes(next)) next = "Home";
-  if (location.hash === "#sports" && next !== "Sports")
+  tvNavigation.visit(next, initial);
+  if (!tvNavigation.active() && location.hash === "#sports" && next !== "Sports")
     history.replaceState(null, "", location.pathname + location.search);
-  if (next !== "Actors" && actorRoute())
+  if (!tvNavigation.active() && next !== "Actors" && actorRoute())
     history.replaceState(null, "", location.pathname + location.search);
   shelfObserver?.disconnect();
   if (page === "Home" && next !== "Home") {
@@ -1164,14 +1167,14 @@ function render(next, restore = false, initial = {}) {
     const root = $("#sports");
     import("./assets/sports.js")
       .then(({ guide }) => {
-        if (root.isConnected) guide(root);
+        if (root.isConnected) guide(root, initial.tvView?.sports);
       })
       .catch(() => {
         root.innerHTML =
           '<p>Couldn’t load the sports guide.</p><button class="secondary" data-page="Sports">Try again</button>';
       });
   } else if (page === "Actors") {
-    actorScreen();
+    actorScreen(initial.tvView?.credits);
   } else if (
     [
       "Search",
@@ -1502,7 +1505,9 @@ function discover(name, initial = {}) {
     sort: name === "Top Rated" ? "rating" : "popular",
     collection: Object.hasOwn(lists, name) ? lists[name] : "",
   };
-  const state = { ...defaults, ...initial, weekly, page: 1 };
+  const { tvView: view, ...filters } = initial;
+  const tvView = view?.catalog;
+  const state = { ...defaults, ...filters, weekly, page: 1, ...tvView?.state };
   const tabs = () =>
     Object.entries(mediaOptions)
       .map(
@@ -1622,6 +1627,28 @@ function discover(name, initial = {}) {
       if (!extra.hidden && !services.length) loadServices();
     };
 
+  if (tvNavigation.active()) {
+    $(".catalogPanel").tvSnapshot = () => ({
+      state: {...state},
+      query: input?.value,
+      mode: $("#findBy")?.value,
+      expanded: !!extra && !extra.hidden,
+      provider: extra?.querySelector("[data-filter=provider] option:checked")?.textContent,
+      region
+    });
+    if (tvView) {
+      if (state.provider && region !== tvView.region) state.provider = "";
+      const provider = extra?.querySelector("[data-filter=provider]");
+      if (provider && state.provider) {
+        provider.add(new Option(tvView.provider, state.provider));
+        serviceRegion = region;
+      }
+      for (const el of browse.querySelectorAll("[data-filter]")) el.value = state[el.dataset.filter];
+      if (tvView.expanded) more?.click();
+      else if (provider && state.provider) loadServices();
+      if (input) input.value = tvView.query || "";
+    }
+  }
   const yearSelect = $("[data-filter=year]");
   function read() {
     const f = { ...state };
@@ -1680,6 +1707,7 @@ function discover(name, initial = {}) {
   }
   function changePage(n) {
     if (n === state.page || !Number.isInteger(n) || n < 1 || n > 500) return;
+    tvNavigation.visit(name, {}, true);
     state.page = n;
     load(0, true);
   }
@@ -1759,6 +1787,7 @@ function discover(name, initial = {}) {
   };
   if (input) {
     studio.suggestions(input,results,()=>{state.page=1;load()});
+    if (tvView?.mode && $("#findBy")) $("#findBy").value = tvView.mode;
     input.oninput = () => {
       state.page = 1;
       load(300);
@@ -1777,7 +1806,7 @@ function discover(name, initial = {}) {
         $("#search").focus();
       }
     };
-    input.focus();
+    if (!tvView) input.focus();
   } else
     $("#lookup").onclick = () =>
       render("Search", false, { kind: state.kind, year: state.year });
@@ -1826,7 +1855,7 @@ function visitActors(id, query = "") {
   if (id) {
     actorList.scroll = scrollY;
     actorList.focus = id;
-    history.pushState({ fromActors: true }, "", "#actors/" + id);
+    if (!tvNavigation.active()) history.pushState({ fromActors: true }, "", "#actors/" + id);
   } else {
     if (query !== actorList.query || page !== "Actors") {
       Object.assign(actorList, {
@@ -1840,10 +1869,12 @@ function visitActors(id, query = "") {
         focus: null,
       });
     }
-    if (!actorRoute()) history.pushState(null, "", "#actors");
-    else history.replaceState(null, "", "#actors");
+    if (!tvNavigation.active()) {
+      if (!actorRoute()) history.pushState(null, "", "#actors");
+      else history.replaceState(null, "", "#actors");
+    }
   }
-  render("Actors");
+  render("Actors", false, {actor: id || 0});
 }
 function backToActors() {
   if (history.state?.fromActors) history.back();
@@ -1853,12 +1884,13 @@ function backToActors() {
   }
 }
 window.addEventListener("popstate", () => {
+  if (tvNavigation.active()) return;
   const route = actorRoute();
   if (!route && page !== "Actors") return;
   frontDialog()?.close();
   render(route ? "Actors" : "Home", true);
 });
-async function actorScreen() {
+async function actorScreen(credits) {
   const id = Number(actorRoute()?.[1] || 0),
     seq = version;
   browse.innerHTML = `<button class="return" data-return>${icon("left", 15)} Back to ${id ? "actors" : "browse"}</button>
@@ -1872,7 +1904,7 @@ async function actorScreen() {
     for (const person of directory) people.set(person.id, person);
   } catch {}
   if (seq !== version || !root.isConnected) return;
-  if (id) return showFilmography(root, id);
+  if (id) return showFilmography(root, id, credits);
   root.innerHTML = `<div class="actorTitle"><h2>Actors</h2>
     <div class="query">${icon("search", 20)}<input type="search" autocomplete="off" aria-label="Search actors" maxlength="100" placeholder="Search by actor name" value="${esc(actorList.query)}"></div></div>
     <div class="actorToolbar"><span role="status" class="actorCount"></span>
@@ -2024,7 +2056,7 @@ async function actorScreen() {
     state.focus = null;
   }
 }
-async function showFilmography(root, id) {
+async function showFilmography(root, id, credits) {
   const savedActor = people.get(id);
   let result = filmographies.get(id);
   if (!result) {
@@ -2083,8 +2115,18 @@ async function showFilmography(root, id) {
   const output = root.querySelector(".filmography"),
     input = root.querySelector("input"),
     [year, sort] = root.querySelectorAll("select");
-  let kind = "all";
+  let kind = credits?.kind || "all";
+  if (credits) {
+    input.value = credits.query;
+    year.value = credits.year;
+    sort.value = credits.sort;
+    for (const b of root.querySelectorAll("[data-credit-kind]"))
+      b.setAttribute("aria-pressed", String(b.dataset.creditKind === kind));
+  }
   function draw(current = 1) {
+    if (tvNavigation.active()) root.tvCredits = () => ({
+      kind, query:input.value, year:year.value, sort:sort.value, current
+    });
     const q = normalizeName(input.value);
     const filtered = entries.filter(
       (t) =>
@@ -2112,7 +2154,7 @@ async function showFilmography(root, id) {
     ${count ? `<div class="grid">${cards(items)}</div>` : "<p>No matching acting credits.</p>"}
     ${pageLinks(current, Math.ceil(count / 24))}`;
   }
-  root.querySelector("[data-retry]")?.addEventListener("click", actorScreen);
+  root.querySelector("[data-retry]")?.addEventListener("click", () => actorScreen());
   root.querySelector(".searchModes").onclick = (e) => {
     const b = e.target.closest("button");
     if (!b) return;
@@ -2125,11 +2167,12 @@ async function showFilmography(root, id) {
   output.onclick = (e) => {
     const b = e.target.closest("[data-pg]");
     if (!b) return;
+    tvNavigation.visit("Actors", {actor:id}, true);
     draw(Number(b.dataset.pg));
     output.scrollIntoView({ block: "start", behavior: "instant" });
     output.querySelector(".card")?.focus({ preventScroll: true });
   };
-  draw();
+  draw(credits?.current || 1);
 }
 
 // Only the active feature requests a transparent title treatment.
@@ -2452,7 +2495,6 @@ function checkpoint(
   episode = "",
   done = false,
   local = false,
-  discard = false,
 ) {
   if (window.weeProtected) return;
   const valid =
@@ -2462,7 +2504,7 @@ function checkpoint(
     position >= 0 &&
     position <= duration;
   const old = progress(t);
-  if (!valid && !done && !discard && old && !old.done && old.episode === episode) return;
+  if (!valid && !done && old && !old.done && old.episode === episode) return;
   const value = {
     position: valid ? Math.round(position) : 0,
     duration: valid ? Math.round(duration) : 0,
@@ -2471,8 +2513,12 @@ function checkpoint(
     local,
     at: Date.now(),
   };
+  saveResume(t, value);
+  return value.at;
+}
+function saveResume(t, value) {
   localWrite("resume:" + t.id, JSON.stringify(value));
-  if (user && !local) sendChanges({ ["resume:" + t.id]: value });
+  if (user && !value.local) sendChanges({ ["resume:" + t.id]: value });
   refreshAfterPlay = true;
 }
 function resumeCard(t) {
@@ -3136,12 +3182,12 @@ function sharedLink() {
   if (location.hash.startsWith("#title/")) {
     if (!profileReady) return;
     const id = location.hash.slice(7);
-    history.replaceState(null, "", location.pathname + location.search);
+    history.replaceState(tvNavigation.active() ? history.state : null, "", location.pathname + location.search);
     return guideTitle(id);
   }
   if (!location.hash.startsWith("#watch/")) return;
   const value = location.hash.slice(7);
-  history.replaceState(null, "", location.pathname + location.search);
+  history.replaceState(tvNavigation.active() ? history.state : null, "", location.pathname + location.search);
   if (!receiveTitle(value))
     openDialog(
       '<div class="body"><h2>Title unavailable</h2><p>Check the link and the active profile.</p></div>',
@@ -3353,7 +3399,8 @@ function installCast(t, episode) {
     $("#doneCast").focus();
   };
 }
-function openDialog(html, titleOnly = false) {
+function openDialog(html, titleOnly = false, title = null) {
+  tvNavigation.panel(title);
   studio.stopTeaser();
   dismissQuick();
   const content =
@@ -3422,6 +3469,7 @@ function selectedEpisode(t) {
   return /^\d{1,5}:\d{1,5}$/.test(value) ? value : "";
 }
 async function showEpisodes(t, panel) {
+  const restore = tvNavigation.episodeView();
   panel.innerHTML = '<p role="status">Loading seasons…</p>';
   const source = "show/" + t.id.slice(1);
   const seasons = t.episodes
@@ -3439,8 +3487,8 @@ async function showEpisodes(t, panel) {
   const select = panel.querySelector("select"),
     status = panel.querySelector("span"),
     rows = panel.querySelector(".episodeRows");
-  if (seasons.some((x) => x.number === Number(last.split(":")[0])))
-    select.value = last.split(":")[0];
+  const previous = restore?.season || last.split(":")[0];
+  if (seasons.some((x) => x.number === Number(previous))) select.value = previous;
   let revision = 0;
   async function update() {
     const request = ++revision,
@@ -3469,11 +3517,12 @@ async function showEpisodes(t, panel) {
     }
     let offset = 0;
     function more() {
+      const count = !offset && request === 1 && restore?.rows ? Math.max(30,restore.rows) : 30;
       rows.querySelector(".moreEpisodes")?.remove();
       rows.insertAdjacentHTML(
         "beforeend",
         episodes
-          .slice(offset, offset + 30)
+          .slice(offset, offset + count)
           .map((ep) => {
             const code = season + ":" + ep.number;
             const active = code === last;
@@ -3481,7 +3530,7 @@ async function showEpisodes(t, panel) {
           })
           .join(""),
       );
-      offset += 30;
+      offset += count;
       if (offset < episodes.length) {
         const button = document.createElement("button");
         button.className = "moreEpisodes";
@@ -3560,10 +3609,10 @@ function titlePanels(t, modal) {
 }
 
 function details(t) {
-  if (!t || !allowed(t)) return;
+  if (!t || !allowed(t) || tvNavigation.returnToTitle(t.id)) return;
   const panel = openDialog(
     `<div class="art" style="background-image:linear-gradient(transparent 32%,#141416),${t.back || t.poster ? `url('${esc(t.back || t.poster)}')` : "none"}"></div><div class="body titleBody"><h2>${esc(t.title)}</h2>${meta(t)}${actions(t)}<div class="overview"><p>${esc(t.summary)}</p></div></div>`,
-    true,
+    true, t,
   );
   addFilePicker(t, null, panel);
   const local = panel.querySelector(".local");
@@ -3983,8 +4032,14 @@ function embedPlayer(t) {
       : "Try again";
     help.hidden = false;
   }
+  const expected = {year:t.year, imdb:t.imdb_id};
   let reference, expectedSeconds = 0, reportedDuration = 0, mismatched = false;
   const rejectedTV = new Set();
+  let previousPoint, lastWritten;
+  function beginCopy() {
+    previousPoint = progress(t);
+    lastWritten = undefined;
+  }
   const wrongTitle = $("#wrongTitle");
   wrongTitle.onclick = () => {
     if (wrongTitle.closest(".sheetOpen")) screen.playbackUI.back();
@@ -3999,10 +4054,15 @@ function embedPlayer(t) {
     }
     mismatched = true;
     const saved = progress(t);
-    if (saved && !saved.local && saved.episode === code() &&
-        ((manual && lastPoint && saved.at >= lastPoint - 100) ||
-        playerPlus.wrongLength(expectedSeconds, saved.duration)))
-      checkpoint(t, 0, 0, code(), false, false, true);
+    // Roll back only progress written by this copy. A late correction must
+    // leave a prior good position, or a newer sync from another device, alone.
+    if (!window.weeProtected && saved && !saved.local && saved.episode === code() &&
+        (saved.at === lastWritten || playerPlus.wrongLength(expectedSeconds, saved.duration))) {
+      const previous = previousPoint && (previousPoint.episode !== code() ||
+        !playerPlus.wrongLength(expectedSeconds, previousPoint.duration)) ? previousPoint : null;
+      saveResume(t, {position:0,duration:0,episode:code(),done:false,local:false,
+        ...previous,at:Date.now()});
+    }
     reportedDuration = 0;
     recentPosition = null;
     failed(true, true, manual);
@@ -4052,19 +4112,26 @@ function embedPlayer(t) {
       note.textContent = "Wrong version blocked";
     }
     const action = failure.querySelector(".primary");
-    action.textContent = alternate()
-      ? "Try " + serverLabel(alternate())
-      : "Retry playback";
-    action.onclick = () => {
-      if (alternate()) tryAnother();
-      else {
-        server = selectedServer(playbackPrefs().server);
-        show(current);
-      }
-    };
+    const detailsButton = failure.querySelector("[data-detail]");
+    if (mismatched && !alternate()) {
+      // All offered versions failed the match. Don't encourage a retry loop.
+      action.remove();
+      detailsButton.className = "primary";
+    } else {
+      action.textContent = alternate()
+        ? "Try " + serverLabel(alternate())
+        : "Retry playback";
+      action.onclick = () => {
+        if (alternate()) tryAnother();
+        else {
+          server = selectedServer(playbackPrefs().server);
+          show(current);
+        }
+      };
+    }
     screen.playbackUI.replace(failure);
     if (!window.weeProtected) addFilePicker(t, failure);
-    action.focus({ preventScroll: true });
+    (action.isConnected ? action : detailsButton).focus({ preventScroll: true });
   }
   function frameBlocked(event) {
     if (
@@ -4150,7 +4217,7 @@ function embedPlayer(t) {
         data.playing === false ||
         data.event === "pause")
     ) {
-      checkpoint(t, position, duration, code());
+      lastWritten = checkpoint(t, position, duration, code());
       lastPoint = Date.now();
     }
   }
@@ -4185,12 +4252,14 @@ function embedPlayer(t) {
         const owner = frame;
         const respond = () => {
           if (frame === owner && owner.isConnected)
-            owner.contentWindow.postMessage({ type:"wee:identity", path:current, seconds:expectedSeconds }, "*");
+            owner.contentWindow.postMessage({ type:"wee:identity", path:current, seconds:expectedSeconds, year:t.year }, "*");
         };
         if (expectedSeconds) respond();
         else reference.then(respond);
         return;
       }
+      if (e.data?.type === "wee:tv-wrong-path" && e.data.path === current && !tvSources.length)
+        return wrongVersion();
       if (e.data?.type === "wee:tv-mismatch" && e.data.path === current) {
         const id = e.data.id;
         if (id === (tvPending ?? tvActive) && tvSources.some(s => s.id === id))
@@ -4285,7 +4354,7 @@ function embedPlayer(t) {
         if (tv && [item.season, item.episode].join(":") !== code()) return;
         const pos = item.progress?.watched,
           total = item.progress?.duration;
-        if (conflict({duration: total})) return;
+        if (conflict({duration:total, title:item.title, imdb_id:item.imdb_id, year:item.year})) return;
         if (
           !ended &&
           Number.isFinite(pos) &&
@@ -4423,7 +4492,7 @@ function embedPlayer(t) {
   let tvSources = [], tvActive, tvAudio, tvPending;
   function conflict(data) {
     if (Number.isFinite(data?.duration) && data.duration > 0) reportedDuration = data.duration;
-    if (!playerPlus.wrongMedia(current, data) &&
+    if (!playerPlus.wrongMedia(current, data, expected) &&
         !playerPlus.wrongLength(expectedSeconds, reportedDuration)) return false;
     wrongVersion(tvPending ?? tvActive);
     return true;
@@ -4443,6 +4512,7 @@ function embedPlayer(t) {
     reportedDuration = 0;
     if (!automatic) triedTV.clear();
     savePosition();
+    beginCopy();
     started=false;canResume=true;
     triedTV.add(id);
     tvPending = id;
@@ -4465,6 +4535,7 @@ function embedPlayer(t) {
           !item.audio.every((name) => ["Original", "English", "Hindi", "Tamil", "Telugu", "Malayalam", "Kannada"].includes(name)))) return;
     const selected = list.find((item) => item.id === active);
     if (!selected?.audio.includes(audio) || (tvPending !== undefined && active !== tvPending)) return;
+    const menu = list;
     list = list.filter(item => !rejectedTV.has(item.id));
     if (rejectedTV.has(active)) return;
     tvSources = list;
@@ -4474,7 +4545,8 @@ function embedPlayer(t) {
     triedTV.add(active);
     const focused = sourceBar.contains(document.activeElement) ? document.activeElement.dataset.tvChoice : null;
     sourceBar.replaceChildren();
-    if (list.length > 1 || rejectedTV.size) list.forEach(({ id, max }, index) => {
+    if (list.length > 1 || rejectedTV.size) list.forEach(({ id, max }) => {
+      const index = menu.findIndex(item => item.id === id);
       const button = document.createElement("button");
       button.type = "button";
       button.dataset.tvChoice = String(id);
@@ -4500,7 +4572,7 @@ function embedPlayer(t) {
     }
     sourceBar.hidden = !sourceBar.childElementCount;
     if (focused) Array.from(sourceBar.children).find((el) => el.dataset.tvChoice === focused)?.focus({preventScroll:true});
-    const index = list.indexOf(selected);
+    const index = menu.indexOf(selected);
     $("#shieldState").parentElement.title = $("#shieldState").textContent = (index ? shieldName() + " · Backup " + index : shieldLabel()) +
       (selected.audio.length === 1 && !["Original","English"].includes(audio) ? " · " + audio : "");
   }
@@ -4545,6 +4617,7 @@ function embedPlayer(t) {
     canResume = true;
     clock.pause();
     current = path;
+    beginCopy();
     wrongTitle.hidden = stopped || filteredTV;
     if (stopped) {
       tools.start("");
@@ -4585,7 +4658,7 @@ function embedPlayer(t) {
     }
     if (!window.weeProtected && t.genres) {
       rememberOpening(t);
-      checkpoint(t, 0, 0, code());
+      lastWritten = checkpoint(t, 0, 0, code());
     }
     frame = document.createElement("iframe");
     frame.title = t.title + " · " + serverLabel(server);
@@ -4609,8 +4682,9 @@ function embedPlayer(t) {
     reference = playbackReference(path).then(data => {
       if (!data || loading !== frame || current !== path || !screen.isConnected) return;
       expectedSeconds = data.seconds;
+      if (data.imdb) expected.imdb = data.imdb;
       if (filteredTV)
-        loading.contentWindow?.postMessage({type:"wee:identity",path,seconds:expectedSeconds},"*");
+        loading.contentWindow?.postMessage({type:"wee:identity",path,seconds:expectedSeconds,year:t.year},"*");
       if (playerPlus.wrongLength(expectedSeconds,reportedDuration)) wrongVersion(tvPending ?? tvActive);
     });
     const onError = () => {
@@ -5898,7 +5972,7 @@ if (location.protocol === "https:" && "serviceWorker" in navigator)
   navigator.serviceWorker
     .register("./sw.js", { updateViaCache: "none" })
     .catch(() => {});
-function weeBack() {
+function consumeOverlay() {
   const pairing = document.querySelector("dialog.wrPairDialog[open]");
   if (pairing) {
     pairing.close();
@@ -5906,6 +5980,7 @@ function weeBack() {
   }
   if (modal.classList.contains("tvDock")) {
     const preview = frontDialog();
+    if (preview && tvNavigation.active()) return false;
     if (preview) preview.close();
     else modal.querySelector("#screen")?.playbackUI?.restorePlayer();
     return true;
@@ -5921,10 +5996,17 @@ function weeBack() {
       modal.querySelector(".theatreToggle").click();
       return true;
     }
+  }
+  return false;
+}
+function weeBack() {
+  if (consumeOverlay()) return true;
+  if (modal.open) {
+    if (tvNavigation.back()) return true;
     modal.close();
     return true;
   }
-  if (page === "Actors" && actorRoute()?.[1]) {
+  if (!tvNavigation.active() && page === "Actors" && actorRoute()?.[1]) {
     backToActors();
     return true;
   }
@@ -5934,6 +6016,7 @@ function weeBack() {
     openTools.focus();
     return true;
   }
+  if (tvNavigation.back()) return true;
   if (page !== "Home") {
     render("Home", true);
     $(".brand").focus({ preventScroll: true });
@@ -6102,6 +6185,8 @@ if (window.weeProtected) {
   $(".filmhead button").textContent = "Close player";
 } else {
   initViewer();
+  tvNavigation.start();
+  window.addEventListener("weeclient",tvNavigation.start);
   studio.init();
   render(
     location.hash === "#sports"

@@ -379,11 +379,13 @@ function playerOverlay(screen) {
     modal.dataset.corner=studio.get("corner","auto");
     screen.inert = true;
     modal.show();
+    tvNavigation.closed();
     ($("nav .active") || $("#search"))?.focus({preventScroll:true});
   }
   function restorePlayer() {
     if (disposed || !docked() || !modal.open) return;
     closeTVDetails();
+    tvNavigation.panel();
     modal.close();
     modal.classList.remove("tvDock", "dockLeft");
     screen.inert = false;
@@ -597,7 +599,10 @@ function playerOverlay(screen) {
     if (data.action === "tap" || data.action === "key")
       cinema.lastInput = Date.now();
     if (data.action === "tap") tap(data.pointerType);
-    if (data.action === "key" && typeof data.key === "string") remote(data.key);
+    if (data.action === "key" && typeof data.key === "string") {
+      if (tvNavigation.active() && (data.key === "GoBack" || data.key === "Escape")) weeBack();
+      else remote(data.key);
+    }
   });
   on(
     document,
