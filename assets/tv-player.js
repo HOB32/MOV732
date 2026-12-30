@@ -232,6 +232,12 @@
   function levelHeight(level){
     return parseHeight(level.height)||parseHeight(level.attrs?.RESOLUTION)||parseHeight(level.name);
   }
+  // A server can list multiple encodes of the same quality and language.
+  // Assign duplicate keys before filtering so a rebuild can't recycle a bad
+  // key for the next copy. The sandbox exists for one film or episode only.
+  const rejectedCopies = new Set();
+  const copySlots = new WeakMap();
+  const trackKey = ({ id, audio, key }) => [id, audio, key].join(":");
   function sourceMenu(menu) {
     const sources = new Map();
     let selected;
@@ -257,10 +263,22 @@
       // even when the provider replaces the buttons on each switch.
       let variants = family.get(audio);
       if (!variants) family.set(audio, (variants = new Map()));
-      item.key=quality;
+      const prior = copySlots.get(button);
+      item.key = prior?.id === id && prior.audio === audio && prior.quality === quality
+        ? prior.key : quality;
       for(let n=2;variants.has(item.key);n++)item.key=quality+"#"+n;
+      copySlots.set(button, item);
       variants.set(item.key,item);
       if (button.classList.contains("active")) selected = item;
+    }
+    for (const family of sources.values()) {
+      for (const variants of family.values()) {
+        for (const [key, item] of variants) {
+          // Retain the last entry as a placeholder while the parent switches
+          // servers. validate() never lets a rejected file reach the screen.
+          if (variants.size > 1 && rejectedCopies.has(trackKey(item))) variants.delete(key);
+        }
+      }
     }
     return { sources, selected };
   }
@@ -275,11 +293,10 @@
     // Keep the routing key separate from the actual heights. A single Auto
     // button can have many HLS levels, even alongside separate video files.
     const measured = new Map();
-    const trackKey = ({ id, audio, key }) => [id, audio, key].join(":");
     const staleOptions = new WeakSet();
     function available(variants) {
       const routes = new Map();
-      let adaptive = variants.has(0) ? 0 : undefined;
+      let adaptive = [...variants.values()].find(item => item.quality === 0)?.key;
       for (const [key, item] of variants) {
         const known = measured.get(trackKey(item));
         if (known?.auto && adaptive === undefined) adaptive = key;
@@ -396,7 +413,7 @@
     function updateQuality(apply = false) {
       if (switching || stopped) return;
       const { sources, selected } = sourceMenu(menu);
-      if (!selected) return;
+      if (!selected || rejectedCopies.has(trackKey(selected))) return;
       const variants = sources.get(selected.id).get(selected.audio);
       const height = video.videoHeight;
       const { choices, active } = renditions();
@@ -516,26 +533,51 @@
     findPanel();
     new MutationObserver(()=>{if(!panel?.isConnected)findPanel()}).observe(document.body,{subtree:true,childList:true});
     video.addEventListener("resize", () => updateQuality());
-    const rejected = new Set();
-    function validate(selected) {
-      if (stopped || switching || !selected || video.readyState < 1) return false;
-      const label = document.getElementById("ap-video-title")?.textContent || "";
-      if (!rejected.has(selected.id) &&
-          !playerPlus.wrongMedia(path,{title:label},{year:releaseYear}) &&
-          !playerPlus.wrongLength(expectedSeconds,video.duration)) return true;
+    let lastChoice;
+    function reject(item, sources, type) {
+      const key = trackKey(item);
       display(false);
       video.pause();
-      if (!rejected.has(selected.id)) {
-        rejected.add(selected.id);
-        notify({ type:"wee:tv-mismatch", path, id:selected.id });
-      }
+      if (rejectedCopies.has(key)) return;
+      rejectedCopies.add(key);
+      const variants = new Map(sources.get(item.id)?.get(item.audio));
+      for (const [slot, candidate] of variants)
+        if (rejectedCopies.has(trackKey(candidate))) variants.delete(slot);
+      const next = variants.size ? variants.get(target(variants)) : null;
+      // On a connection error, try a duplicate or lower rendition, never
+      // force a higher bitrate. A wrong title can be fixed at any quality.
+      const more = !!next && (type === "wee:tv-mismatch" || order(next.quality) <= order(item.quality));
+      notify({ type, path, id:item.id, more });
+    }
+    function unavailable() {
+      const { sources, selected } = sourceMenu(menu);
+      const item = switching || selected || lastChoice;
+      if (item) reject(item, sources, "wee:tv-unavailable");
+      else notify({ type: "wee:tv-unavailable" });
+    }
+    function validate(selected, sources) {
+      if (stopped || switching || !selected || video.readyState < 1) return false;
+      const label = document.getElementById("ap-video-title")?.textContent || "";
+      const copy = trackKey(selected);
+      if (!rejectedCopies.has(copy) &&
+          !playerPlus.wrongMedia(path,{title:label},{year:releaseYear}) &&
+          !playerPlus.wrongLength(expectedSeconds,video.duration)) return true;
+      reject(selected, sources, "wee:tv-mismatch");
       return false;
     }
     function update() {
       const { sources, selected } = sourceMenu(menu);
       if (!selected) {
         display(false);
-        if (menu.querySelector(".active") && !switching) failed();
+        const active = menu.querySelector(".active");
+        const item = switching || lastChoice;
+        // Providers can disable the active button before the video error
+        // arrives. Treat those two signals as one failure of the same copy.
+        if (active && item && active === item.button &&
+            (active.disabled || active.getAttribute("aria-disabled") === "true" ||
+             /\b(offline|unavailable)\b/i.test(active.textContent)))
+          reject(item, sources, "wee:tv-unavailable");
+        else if (active && !switching) failed();
         return;
       }
       if (
@@ -545,6 +587,7 @@
           selected.key !== switching.key)
       )
         return;
+      lastChoice = selected;
       const list = families.flatMap((_, id) => {
         const family = sources.get(id);
         if (!family) return [];
@@ -587,7 +630,7 @@
         )
           return choose(selected.id);
       }
-      if (!switching && validate(selected) && video.readyState >= 2) {
+      if (!switching && validate(selected, sources) && video.readyState >= 2) {
         display(true);
         updateQuality();
       }
@@ -667,7 +710,7 @@
       choose(id, audio, false, event.data.restart === true);
     });
     update();
-    return { setQuality, updateQuality, connectHls, allowPlay };
+    return { setQuality, updateQuality, connectHls, allowPlay, unavailable };
   }
   function trackVideo(video, projection, sources) {
     const { offer, pickerFocused, useNativeControls } = projection;
@@ -919,7 +962,7 @@
     let stalled;
     const unavailable = () => {
       clearTimeout(stalled);
-      notify({ type: "wee:tv-unavailable" });
+      sources.unavailable();
     };
     video.addEventListener("error", unavailable);
     video.addEventListener("waiting", () => {
