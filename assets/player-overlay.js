@@ -198,7 +198,8 @@ function playerOverlay(screen) {
   function menuOpen() {
     return (
       settings?.open ||
-      find(".sheetOpen,#castPanel,#upNext,.idleCheck,#loadHelp:not([hidden])")
+      find(".sheetOpen,.backupPicker,#castPanel,#upNext,.idleCheck") ||
+      (!screen.classList.contains("adBackup") && find("#loadHelp:not([hidden])"))
     );
   }
   function visible(show) {
@@ -213,11 +214,16 @@ function playerOverlay(screen) {
     screen.classList.toggle("controlsHidden", !show);
     if (peer?.overlay) send("chrome", { visible: show });
   }
+  function canFade() {
+    // Some third-party frames never send playback events. Let the viewer
+    // reach their own transport bar. The reveal button stays available.
+    return playing || (!peer && screen.matches(".adBackup.externalFrame"));
+  }
   function schedule() {
     clearTimeout(timer);
-    if (!playing || disposed) return;
+    if (!canFade() || disposed) return;
     timer = setTimeout(() => {
-      if (!playing || menuOpen() || dragging || pressed || keyboardAdjust)
+      if (!canFade() || menuOpen() || dragging || pressed || keyboardAdjust)
         return;
       if (
         window.CSS?.supports?.("selector(select:open)") &&
@@ -397,6 +403,11 @@ function playerOverlay(screen) {
   on(document, "fullscreenchange", fullChanged);
   on(document, "webkitfullscreenchange", fullChanged);
   function back() {
+    const backupBack = find(".backupBack");
+    if (backupBack) {
+      backupBack.click();
+      return true;
+    }
     if (closeMenus()) {
       wake();
       return true;
@@ -417,6 +428,7 @@ function playerOverlay(screen) {
     screen.classList.toggle("compactControls", width < 900 || height < 465);
     screen.classList.toggle("narrowControls", small);
     screen.style.setProperty("--screenHeight", height + "px");
+    screen.style.setProperty("--deckHeight", deck.offsetHeight + "px");
     screen.style.setProperty(
       "--sheetHeight",
       Math.max(
@@ -687,6 +699,7 @@ function playerOverlay(screen) {
     screen,
     "pointermove",
     (e) => {
+      if (reveal.contains(e.target)) return;
       if (
         e.pointerType !== "touch" &&
         (e.movementX ||
@@ -698,8 +711,8 @@ function playerOverlay(screen) {
     { passive: true },
   );
   on(screen, "pointerenter", (e) => {
-    if (e.pointerType === "mouse" && screen.classList.contains("externalFrame"))
-      wake();
+    if (e.pointerType === "mouse" && screen.classList.contains("externalFrame") &&
+        !reveal.contains(document.elementFromPoint(e.clientX, e.clientY))) wake();
   });
   on(
     screen,
@@ -708,7 +721,7 @@ function playerOverlay(screen) {
       keyboardAdjust = false;
       pressed = true;
       dragging = e.target === seek;
-      if (e.target !== video) wake();
+      if (e.target !== video && !reveal.contains(e.target)) wake();
     },
     { passive: true },
   );
@@ -721,7 +734,7 @@ function playerOverlay(screen) {
   on(window, "pointerup", up, true);
   on(window, "pointercancel", up, true);
   on(screen, "focusin", (e) => {
-    if (e.target !== screen && !e.target.matches("iframe,video")) wake();
+    if (e.target !== screen && e.target !== reveal && !e.target.matches("iframe,video")) wake();
   });
   on(screen, "focusout", () => {
     keyboardAdjust = false;
@@ -757,8 +770,9 @@ function playerOverlay(screen) {
     if (e.target.closest("#castToggle")) closeMenus(find("#castPanel"));
   });
   on(screen, "pointerleave", schedule);
+  // Keep this button under the finger until click. Revealing on touch-down
+  // places the close button underneath the rest of the same tap on WebKit.
   reveal.onclick = wake;
-  reveal.onpointerenter = wake;
   on(document, "visibilitychange", () => {
     if (!document.hidden) wake();
     else pauseHiddenTV();
@@ -786,7 +800,7 @@ function playerOverlay(screen) {
   }
   const observer = new MutationObserver(() => {
     if (!screen.isConnected) return;
-    if (!menuOpen() && playing && !screen.classList.contains("controlsHidden"))
+    if (!menuOpen() && canFade() && !screen.classList.contains("controlsHidden"))
       schedule();
   });
   observer.observe(screen, { childList: true });

@@ -3917,9 +3917,10 @@ function weeFrameError(url, isFrame) {
 }
 // Older native installs have a fixed frame allowlist. Do not route
 // them to the new player until their bundled Shield supports it.
-function availableServers() {
-  // Never fall back to a third-party document while TV Shield is active.
-  if (tvShield()) return [[3, "Server 1"]];
+function availableServers(includeBackups = false) {
+  // Shielded sessions start in the video-only frame. A third-party player
+  // needs an explicit selection in the current player, never a profile edit.
+  if (tvShield() && !includeBackups) return [[3, "Server 1"]];
   const client = window.weeClient;
   const native =
     client && ["windows", "android", "tv"].includes(client.platform);
@@ -3980,9 +3981,19 @@ function embedPlayer(t) {
   // Only current native builds enforce frame navigation, permissions and popup
   // policy at the WebView boundary. Never infer this capability from a user agent.
   const nativeFrames = nativePlayback();
-  const filteredTV = tvShield();
-  const optionsById = new Map(availableServers());
-  const available = Array.from(optionsById.keys());
+  const protectedStart = tvShield();
+  let filteredTV = protectedStart;
+  const defaultServers = availableServers();
+  const optionsById = new Map(defaultServers);
+  // Offer regular players that can open in our sandbox. Keep the full
+  // legacy server list and its saved IDs separate from this temporary menu.
+  const backups = protectedStart
+    ? availableServers(true).filter(([id]) => id === 4 || id === 2)
+    : [];
+  backups.forEach(([id], index) => optionsById.set(id, "Server " + (index + 2)));
+  const backupIds = backups.map(([id]) => id);
+  let available = defaultServers.map(([id]) => id);
+  const disclosure = "Third-party players may show their own ads. WeeMovies doesn’t add them.";
   const serverLabel = (source) =>
     optionsById.get(playbackServers.indexOf(source));
   const selectedServer = (value) =>
@@ -4010,11 +4021,12 @@ function embedPlayer(t) {
  <div id="loadHelp" hidden><span role="status"></span><button type="button"></button></div>
  <div class="serverLine">
  <div class="serverBar" role="group" aria-label="Playback server">${available.map((i) => `<button type="button" aria-pressed="${server === playbackServers[i]}" data-server="${i}">${optionsById.get(i)}</button>`).join("")}</div>
+ ${backups.length ? '<button type="button" id="backupMenu" aria-haspopup="dialog">Backups · May show ads</button>' : ""}
  <button type="button" id="wrongTitle" title="Stop this copy and try another source for the same title" hidden>Wrong title?</button>
  <div class="shieldInfo" title="${shieldLabel()}">${filteredTV ? icon("protect",16) : ""}<span id="shieldState">${shieldLabel()}</span><span id="embedNote" role="status"></span></div>
  </div>
  ${tv ? '<div class="episodeControls"><div class="selectors"><select id="season" aria-label="Season" disabled><option>Loading seasons…</option></select><select id="episode" aria-label="Episode" disabled><option>Loading episodes…</option></select></div><button id="next" title="Play next episode" aria-label="Play next episode" disabled>'+icon("nextEpisode",18)+'<span>Next episode</span></button></div>' : ""}
- ${filteredTV ? "" : '<div class="serverWarning">Never install software offered inside a video.'+(canFilterTV()?'<button type="button" id="enableTVShield">Use ' + shieldName() + '</button>':"")+'</div>'}
+ <div class="serverWarning"${protectedStart ? " hidden" : ""}><span>${disclosure} Never install software offered inside a video.</span>${protectedStart ? '<button type="button" id="returnShield">Back to Server 1</button>' : canFilterTV() ? '<button type="button" id="enableTVShield">Use ' + shieldName() + '</button>' : ""}</div>
  </div>
  </article>`);
   const screen = $("#screen"),
@@ -4042,7 +4054,78 @@ function embedPlayer(t) {
     const following = seasons[season.selectedIndex + 1];
     if (following) return episodeInfo(t, following.number, 1);
   }
+  const backupMenu = $("#backupMenu");
+  let backupSheet;
+  function activeLabel() {
+    return protectedStart && !filteredTV ? serverLabel(server) + " · May show ads" : shieldLabel();
+  }
+  function closeBackupMenu(focus = false) {
+    if (!backupSheet) return;
+    backupSheet.remove();
+    backupSheet = null;
+    screen.classList.remove("choosingSource");
+    if (frame) frame.inert = false;
+    if (focus) (backupMenu.offsetWidth ? backupMenu : screen.querySelector(".screenSources"))?.focus();
+  }
+  function selectBackup(id) {
+    if (!protectedStart || (id !== 3 && !backupIds.includes(id)) || !current) return;
+    closeBackupMenu();
+    if (screen.querySelector(".sheetOpen")) screen.playbackUI.back();
+    filteredTV = id === 3;
+    available = filteredTV ? [3] : backupIds;
+    server = playbackServers[id];
+    // Keep the current screen, episode and fullscreen session. Never change
+    // the viewer's saved server or disable protection on another title.
+    show(current);
+    screen.focus({preventScroll:true});
+  }
+  function backupButtons(offerShield = true) {
+    const group = document.createElement("div");
+    group.className = "backupChoices";
+    const warning = document.createElement("p");
+    warning.id = offerShield ? "backupNotice" : "failureNotice";
+    warning.textContent = disclosure;
+    const buttons = document.createElement("div");
+    buttons.className = "backupList";
+    for (const id of offerShield ? [3, ...backupIds] : backupIds) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.dataset.backup = id;
+      button.textContent = optionsById.get(id) + (id === 3 ? " · Ad-free" : "");
+      if (id !== 3) button.setAttribute("aria-describedby", warning.id);
+      if (frame && playbackServers[id] === server) button.setAttribute("aria-pressed","true");
+      button.onclick = () => selectBackup(id);
+      buttons.append(button);
+    }
+    group.append(warning, buttons);
+    return group;
+  }
+  function openBackupMenu() {
+    if (backupSheet || !backups.length || !current) return;
+    if (screen.querySelector(".sheetOpen")) screen.playbackUI.back();
+    backupSheet = document.createElement("section");
+    backupSheet.className = "backupPicker";
+    backupSheet.setAttribute("role", "dialog");
+    backupSheet.setAttribute("aria-modal", "true");
+    if (frame) frame.inert = true;
+    backupSheet.setAttribute("aria-label","Choose a server");
+    backupSheet.innerHTML = `<div><button type="button" class="files backupBack">${icon("left",17)} Back</button><h3>Choose a server</h3></div>`;
+    backupSheet.firstChild.append(backupButtons());
+    backupSheet.querySelector(".backupBack").onclick = () => closeBackupMenu(true);
+    screen.classList.add("choosingSource");
+    screen.prepend(backupSheet);
+    (backupSheet.querySelector('[aria-pressed="true"]') ||
+      backupSheet.querySelector("[data-backup]")).focus({preventScroll:true});
+  }
+  if (backupMenu) backupMenu.onclick = openBackupMenu;
+  const returnShield = $("#returnShield");
+  if (returnShield) returnShield.onclick = () => selectBackup(3);
   function markServer() {
+    if (protectedStart) {
+      screen.querySelector(".serverWarning").hidden = filteredTV;
+      screen.classList.toggle("adBackup", !filteredTV);
+      if (backupMenu) backupMenu.textContent = filteredTV ? "Backups · May show ads" : activeLabel();
+    }
     for (const item of choices)
       item.setAttribute(
         "aria-pressed",
@@ -4062,7 +4145,26 @@ function embedPlayer(t) {
   const help = $("#loadHelp"),
     hint = help.querySelector("span"),
     switchButton = help.querySelector("button");
-  let hintTimer;
+  let hintTimer, startupUntil = 0, autoRefreshed = false, playableHere = false;
+  // One shared deadline per initial start, including all automatic switches.
+  // Only explicit viewer actions or an already-started video get a new budget.
+  function beginStartup() {
+    startupUntil = Date.now() + 13500;
+    autoRefreshed = false;
+    playableHere = false;
+  }
+  function watchStart(delay) {
+    const loading = frame;
+    clearTimeout(loadTimer);
+    loadTimer = setTimeout(() => {
+      if (frame === loading && screen.isConnected && !ended)
+        failed(true, false, false, "timeout");
+    }, Math.max(0, Math.min(delay, startupUntil - Date.now())));
+  }
+  function confirmed() {
+    playableHere = true;
+    clearStartup();
+  }
   function clearStartup() {
     clearTimeout(loadTimer);
     clearTimeout(hintTimer);
@@ -4080,9 +4182,15 @@ function embedPlayer(t) {
     server = target;
     show(current, false, true);
   }
-  switchButton.onclick = tryAnother;
+  switchButton.onclick = () => filteredTV && backups.length ? openBackupMenu() : tryAnother();
   function offerHelp() {
     if (!frame || ended || !screen.isConnected) return;
+    if (filteredTV && backups.length) {
+      hint.textContent = autoRefreshed ? "Retrying Server 1…" : "Checking Server 1…";
+      switchButton.textContent = "Backups · May show ads";
+      help.hidden = false;
+      return;
+    }
     hint.textContent = "Still loading?";
     const other = alternate();
     switchButton.textContent = other
@@ -4092,6 +4200,12 @@ function embedPlayer(t) {
   }
   const expected = {year:t.year, imdb:t.imdb_id};
   let reference, expectedSeconds = 0, reportedDuration = 0, mismatched = false;
+  function sendIdentity(owner) {
+    owner.contentWindow?.postMessage({
+      type: "wee:identity", path: current, seconds: expectedSeconds, year: t.year,
+      seriesTitle: tv ? t.title : undefined,
+    }, "*");
+  }
   const rejectedTV = new Set();
   let previousPoint, lastWritten;
   function beginCopy() {
@@ -4132,15 +4246,27 @@ function embedPlayer(t) {
     }
     failed(true, true, manual);
   }
-  function failed(allowBackup = false, wrong = false, manual = false) {
+  function failed(allowBackup = false, wrong = false, manual = false, reason = "failed") {
     if (!frame || ended || !screen.isConnected) return;
     // A bad match belongs to this title, not every title on this server.
     if (!wrong) playerPlus.note(sourceId(),"failed");
-    const auto = manual || playbackPrefs().fallback;
+    // The Shield preference covers protected copies only. A temporary
+    // third-party player must not silently send viewers to other providers.
+    const auto = (manual || playbackPrefs().fallback) && (!protectedStart || filteredTV);
     savePosition();
     clearStartup();
     clock.pause();
-    if (filteredTV && allowBackup && auto) {
+    const remaining = startupUntil - Date.now();
+    // On a silent start, rebuild the whole frame once. Its menu can load
+    // successfully even if the provider never attaches the video.
+    if (filteredTV && !playableHere && !autoRefreshed && !mismatched && remaining > 2000 &&
+        (reason === "timeout" || reason === "network") && navigator.onLine !== false) {
+      autoRefreshed = true;
+      show(current, false, true);
+      offerHelp();
+      return;
+    }
+    if (filteredTV && allowBackup && auto && (playableHere || manual || remaining > 400)) {
       const start = tvSources.findIndex((item) => item.id === (tvPending ?? tvActive)) + 1;
       const backup = tvSources.slice(start).concat(tvSources.slice(0,start))
         .sort((a,b)=>playerPlus.rank(10+a.id)-playerPlus.rank(10+b.id))
@@ -4155,9 +4281,8 @@ function embedPlayer(t) {
       return;
     }
     // A definite failure should never leave an empty cross-origin document.
-    note.textContent = filteredTV
-      ? shieldName() + " is still on. Retry or choose another title."
-      : "Playback failed. Reload or choose a server.";
+    note.textContent = filteredTV ? "" : "Playback failed. Reload or choose a server.";
+    closeBackupMenu();
     frame.remove();
     frame = null;
     wrongTitle.hidden = true;
@@ -4170,6 +4295,16 @@ function embedPlayer(t) {
       '<strong role="alert">This server couldn’t start the video.</strong><button class="primary"></button><button class="files" data-detail="' +
       t.id +
       '">Back to details</button>';
+    if (filteredTV) {
+      const item = tv ? "this episode" : "this film";
+      const message = reason === "no-match" ? "No matching ad-free video is available for " + item + "."
+        : reason === "empty" || reason === "unavailable"
+        ? "No ad-free video is available for " + item + "."
+        : reason === "timeout" ? "Ad-free playback didn’t start in time."
+        : navigator.onLine === false ? "You’re offline. Reconnect to start playback."
+        : "The ad-free player couldn’t start " + item + ".";
+      failure.querySelector("strong").textContent = message;
+    }
     if (mismatched) {
       const label = tv ? "S" + code().replace(":", " E") : "film";
       failure.querySelector("strong").textContent =
@@ -4189,13 +4324,34 @@ function embedPlayer(t) {
       action.onclick = () => {
         if (alternate()) tryAnother();
         else {
-          server = selectedServer(playbackPrefs().server);
+          if (!protectedStart || filteredTV) server = selectedServer(playbackPrefs().server);
           show(current);
         }
       };
     }
+    if (backups.length) {
+      failure.classList.add("withBackups");
+      const actions = document.createElement("div");
+      actions.className = "failureActions";
+      if (action.parentNode) actions.append(action);
+      actions.append(detailsButton);
+      if (filteredTV) failure.append(backupButtons(false));
+      else {
+        const warning = document.createElement("p");
+        warning.className = "backupNotice";
+        warning.textContent = disclosure;
+        failure.append(warning);
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "files";
+        button.textContent = "Back to Server 1 · Ad-free";
+        button.onclick = () => selectBackup(3);
+        actions.prepend(button);
+      }
+      failure.append(actions);
+    }
     screen.playbackUI.replace(failure);
-    if (!window.weeProtected) addFilePicker(t, failure);
+    if (!window.weeProtected) addFilePicker(t, failure.querySelector(".failureActions") || failure);
     (action.isConnected ? action : detailsButton).focus({ preventScroll: true });
   }
   function frameBlocked(event) {
@@ -4271,7 +4427,10 @@ function embedPlayer(t) {
       recentPosition={position,duration,episode:code()};
     }
     tools.sync(position, duration);
-    if (Number.isFinite(duration) && duration > 0) clearStartup();
+    // Metadata and pause messages can precede usable video. Shield has an
+    // explicit ready event. Advancing playback is also sufficient on older TVs.
+    if (Number.isFinite(duration) && duration > 0 &&
+        (!filteredTV || (data.playing === true && position > 0))) confirmed();
     if (
       Number.isFinite(position) &&
       Number.isFinite(duration) &&
@@ -4317,7 +4476,7 @@ function embedPlayer(t) {
         const owner = frame;
         const respond = () => {
           if (frame === owner && owner.isConnected)
-            owner.contentWindow.postMessage({ type:"wee:identity", path:current, seconds:expectedSeconds, year:t.year }, "*");
+            sendIdentity(owner);
         };
         if (expectedSeconds) respond();
         else reference.then(respond);
@@ -4333,28 +4492,31 @@ function embedPlayer(t) {
       }
       if (e.data?.type === "wee:tv-sources") return showTVSources(e.data);
       if (e.data?.type === "wee:tv-changing") {
-        const loading = frame;
+        if (playableHere) beginStartup();
         clearStartup();
         clock.pause();
         note.textContent = "Changing quality…";
-        loadTimer = setTimeout(() => {
-          if (frame === loading) failed(true);
-        }, 18000);
+        watchStart(8000);
         return;
       }
       if (e.data?.type === "wee:tv-unavailable") {
-        const { id, path, more } = e.data;
+        const { id, path, more, reason } = e.data;
+        if (path && path !== current) return;
         if (id !== undefined) {
           if (path !== current || id !== (tvPending ?? tvActive) || !tvSources.some(s => s.id === id)) return;
           if (more === true && playbackPrefs().fallback) return switchTV(id, tvAudio, true);
         }
-        return failed(true);
+        return failed(true, false, false, reason === "network" ? "network" : "unavailable");
       }
-      if (e.data?.type === "wee:tv-error") return failed();
+      if (e.data?.type === "wee:tv-error") {
+        if (e.data.path && e.data.path !== current) return;
+        return failed(false, false, false, e.data.reason);
+      }
       if (e.data?.type === "wee:tv-ready") {
+        if (e.data.path && e.data.path !== current) return;
         if (tvPending !== undefined && tvActive !== tvPending) return;
         tvPending = undefined;
-        clearStartup();
+        confirmed();
         note.textContent = "";
         return;
       }
@@ -4552,6 +4714,7 @@ function embedPlayer(t) {
     version++;
     window.removeEventListener("message", message);
     clearStartup();
+    closeBackupMenu();
     tools.dispose();
     frame?.remove();
     frame = null;
@@ -4570,18 +4733,19 @@ function embedPlayer(t) {
     return true;
   }
   function resetTV() {
-    if (!filteredTV) return;
+    if (!protectedStart) return;
     tvSources = [];
     tvActive = tvAudio = tvPending = undefined;
     triedTV.clear();
     sourceBar.replaceChildren();
     sourceBar.hidden = true;
-    $("#shieldState").parentElement.title = $("#shieldState").textContent = shieldLabel();
+    $("#shieldState").parentElement.title = $("#shieldState").textContent = activeLabel();
   }
   resetTV();
   function switchTV(id, audio, automatic = false, quality, restart = false) {
     if (!frame || rejectedTV.has(id) || !tvSources.some((item) => item.id === id)) return;
     reportedDuration = 0;
+    if (!automatic || playableHere) beginStartup();
     if (!automatic) triedTV.clear();
     savePosition();
     beginCopy();
@@ -4593,9 +4757,8 @@ function embedPlayer(t) {
     clock.pause();
     note.textContent = "Switching source…";
     const loading = frame;
-    loadTimer = setTimeout(() => {
-      if (frame === loading) failed(true);
-    }, 18000);
+    watchStart(5800);
+    hintTimer = setTimeout(offerHelp, 3200);
     loading.contentWindow.postMessage({ type: "wee:tv-select", id, audio, quality, restart }, "*");
   }
   function showTVSources({ list, active, audio }) {
@@ -4673,9 +4836,11 @@ function embedPlayer(t) {
     savePosition();
     recentPosition=null;started=false;
     closeCast();
+    if (!keepAttempts) closeBackupMenu();
     clearStartup();
     resetTV();
     if (!keepAttempts) {
+      beginStartup();
       attempted.clear();
       rejectedTV.clear();
       mismatched = false;
@@ -4704,7 +4869,7 @@ function embedPlayer(t) {
     }
     tools.start(code());
     // Vidzee requires a standard iframe in a locked-down native WebView.
-    $("#shieldState").parentElement.title = $("#shieldState").textContent = shieldLabel();
+    $("#shieldState").parentElement.title = $("#shieldState").textContent = activeLabel();
     retry.hidden = stop.hidden = false;
     expectedSeconds = savedRuntime(t, path);
     const url = filteredTV ? tvPlayerURL(path) : playerURL(server, path, expected.imdb);
@@ -4733,6 +4898,7 @@ function embedPlayer(t) {
       lastWritten = checkpoint(t, 0, 0, code());
     }
     frame = document.createElement("iframe");
+    if (backupSheet) frame.inert = true;
     frame.title = t.title + " · " + serverLabel(server);
     frame.allow =
       "autoplay; fullscreen; picture-in-picture; encrypted-media; camera 'none'; microphone 'none'; geolocation 'none'; payment 'none'; clipboard-read 'none'; clipboard-write 'none'";
@@ -4755,17 +4921,17 @@ function embedPlayer(t) {
       if (!data || loading !== frame || current !== path || !screen.isConnected) return;
       expectedSeconds = data.seconds;
       if (data.imdb) expected.imdb = data.imdb;
-      if (filteredTV)
-        loading.contentWindow?.postMessage({type:"wee:identity",path,seconds:expectedSeconds,year:t.year},"*");
+      if (filteredTV) sendIdentity(loading);
       if (playerPlus.wrongLength(expectedSeconds,reportedDuration)) wrongVersion(tvPending ?? tvActive);
     });
     const onError = () => {
-      if (frame === loading) failed();
+      if (frame === loading) failed(false, false, false, "network");
     };
-    loadTimer = setTimeout(() => {
+    if (filteredTV) watchStart(6700);
+    else loadTimer = setTimeout(() => {
       if (frame === loading) failed(true);
-    }, 18000);
-    hintTimer = setTimeout(offerHelp, 7500);
+    }, 11000);
+    hintTimer = setTimeout(offerHelp, filteredTV ? 3200 : 6500);
     loading.addEventListener("error", onError, { once: true });
     note.textContent = "Starting player…";
     frame.addEventListener(
@@ -4774,7 +4940,9 @@ function embedPlayer(t) {
         if (frame !== loading) return;
         if (filteredTV) {
           // Any further document navigation leaves the video-only surface.
-          loading.addEventListener("load", onError, { once: true });
+          loading.addEventListener("load", () => {
+            if (frame === loading) failed();
+          }, { once: true });
           return;
         }
         clearTimeout(loadTimer);
