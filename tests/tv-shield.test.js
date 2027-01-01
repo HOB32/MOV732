@@ -755,9 +755,13 @@ test("Unknown manifest heights fall back to enabled HD choices, and Auto can coe
     window.qaHls.listeners.parsed();
   });
   await quality.selectOption("360");
-  await p.waitForFunction(
-    () => document.querySelector(".resolution select").value === "360",
+  // Selecting the option is synchronous. The actual level change crosses
+  // the sandbox boundary and is acknowledged on the following message.
+  const applied = level => p.frame({ url: /\/assets\/tv-player\.html/ }).waitForFunction(
+    expected => window.qaHls.manualLevel === expected, level,
   );
+  await applied(0);
+  assert.equal(await quality.inputValue(), "360");
   assert.equal(await video.evaluate(() => window.qaHls.manualLevel), 0);
   assert.deepEqual(
     await quality
@@ -774,11 +778,11 @@ test("Unknown manifest heights fall back to enabled HD choices, and Auto can coe
     .locator("#ap-server-options .active")
     .filter({ hasText: "Auto" })
     .waitFor({ state: "attached" });
+  await applied(1);
   assert.equal(await video.evaluate(() => window.qaHls.manualLevel), 1);
   await quality.selectOption("auto");
-  await p.waitForFunction(
-    () => document.querySelector(".resolution select").value === "auto",
-  );
+  await applied(-1);
+  assert.equal(await quality.inputValue(), "auto");
   assert.equal(await video.evaluate(() => window.qaHls.manualLevel), -1);
 });
 
@@ -1352,6 +1356,8 @@ test("Android protected video arms PiP and wake signals, excluding other opaque 
   assert.equal(await p.locator(".filmhead").isVisible(), false);
   await p.evaluate(() => dispatchEvent(new Event("wee:mini-exit")));
   await p.click("dialog .close");
+  // The Android bridge releases PiP in a MutationObserver when the dialog closes.
+  await p.waitForFunction(() => !document.querySelector("dialog[open] #screen") && signals.at(-1) === "off");
   assert.deepEqual(await p.evaluate(() => signals.slice(-2)), [
     "screen:off",
     "off",
@@ -1635,4 +1641,496 @@ test("An existing backup that accepts IMDb uses the verified film ID when switch
   assert.equal(search.has("tmdb"), false);
   assert.equal(search.has("s"), false);
   assert.equal(search.has("e"), false);
+});
+
+const testMovie = { id: "27205", title: "Test film", year: "2010", genres: ["Drama"] };
+const noSourceMarkup =
+  '<div id="app-error" class="app-error hidden"><p id="app-error-msg">This movie or episode is not available. Change server.</p></div>';
+const preparedPage =
+  '<script src="/js/main.js" type="module"></script><video playsinline></video><div id="ap-server-options"></div>' +
+  noSourceMarkup;
+const readyBeforeMenu = `
+  const video=document.querySelector("video");
+  let starts=0;
+  video.play=()=>{document.body.dataset.starts=String(++starts);return Promise.resolve()};
+  Object.defineProperty(video,"readyState",{get:()=>4});
+  Object.defineProperty(video,"duration",{get:()=>8880});
+  video.dispatchEvent(new Event("loadedmetadata"));
+  video.dispatchEvent(new Event("canplay"));
+  setTimeout(()=>{
+    document.querySelector("#ap-server-options").innerHTML='<button class="ap-menu-option active">Crown Original Audio 1080p</button>';
+  },75);
+`;
+const embedResponse = (body, status = 200) => ({
+  status,
+  headers: { "access-control-allow-origin": "*" },
+  contentType: "text/html",
+  body,
+});
+test("A ready video starts even when its server menu arrives after canplay", async (t) => {
+  const { p } = await launch(t, "Android TV", { playerScript: readyBeforeMenu });
+  await p.route("https://playapi.cyou/embed/**", (r) => r.fulfill(embedResponse(preparedPage)));
+  await p.evaluate((t) => embedPlayer(t), testMovie);
+  const child = p.frameLocator("#screen iframe");
+  await child.locator("video[slot=screen]").waitFor();
+  await child.locator('body[data-starts="1"]').waitFor({ state: "attached", timeout: 1400 });
+  await p.waitForSelector("#screen .screenPlay:visible");
+  await child.locator("video").dispatchEvent("canplay");
+  assert.equal(await child.locator("body").getAttribute("data-starts"), "1");
+  assert.equal(await p.locator(".loadFailure").count(), 0);
+});
+
+test("Server 1 explicitly reporting no video gives an immediate warning without reloading or opening an ad server", async (t) => {
+  const { p, docs } = await launch(t, "Android TV", {
+    playerScript: 'document.querySelector("#app-error").classList.remove("hidden")',
+  });
+  let loads = 0;
+  await p.route("https://playapi.cyou/embed/**", (r) => {
+    loads++;
+    return r.fulfill(embedResponse(preparedPage));
+  });
+  await p.evaluate((t) => embedPlayer(t), testMovie);
+  await p.waitForSelector(".loadFailure", { timeout: 2450 });
+  assert.match(await p.innerText(".loadFailure"), /No ad-free/i);
+  assert.match(await p.innerText(".loadFailure"), /third-party.*ads/i);
+  assert.ok(await p.isVisible(".loadFailure [data-backup]"));
+  assert.equal(loads, 1);
+  assert.equal(await p.locator("#screen iframe").count(), 0);
+  assert.ok(docs.every((url) => url.startsWith("https://hob32.github.io/MOV732/")));
+});
+
+test("A transient start failure automatically refreshes the same movie once, then leaves healthy playback alone", async (t) => {
+  const { p } = await launch(t, "Desktop", { playerScript: readyBeforeMenu });
+  const paths = [];
+  await p.route("https://playapi.cyou/embed/**", (r) => {
+    paths.push(new URL(r.request().url()).pathname);
+    return r.fulfill(embedResponse(preparedPage, paths.length === 1 ? 503 : 200));
+  });
+  await p.clock.install();
+  await p.evaluate((t) => embedPlayer(t), testMovie);
+  const viewer = p.frameLocator("#screen iframe").locator('body[data-starts="1"]');
+  await viewer.waitFor({ state: "attached" });
+  await p.clock.fastForward(24000);
+  assert.equal(await viewer.count(), 1);
+  assert.deepEqual(paths, ["/embed/movie/27205", "/embed/movie/27205"]);
+  assert.equal(await p.isVisible("#loadHelp"), false);
+  assert.equal(await p.locator(".loadFailure").count(), 0);
+});
+
+test("A silent Server 1 offers backups early, refreshes once and ends within one bounded start window", async (t) => {
+  const { p, docs } = await launch(t, "Android TV", {
+    playerScript: 'document.body.dataset.waiting="yes"',
+  });
+  let loads = 0;
+  await p.route("https://playapi.cyou/embed/**", (r) => {
+    loads++;
+    return r.fulfill(embedResponse(preparedPage));
+  });
+  await p.clock.install();
+  await p.evaluate((t) => embedPlayer(t), testMovie);
+  const loading = p.frameLocator("#screen iframe").locator('body[data-waiting="yes"]');
+  await loading.waitFor({ state: "attached" });
+  await p.clock.fastForward(3300);
+  assert.match(await p.innerText("#loadHelp"), /may show ads/i);
+  assert.ok(await p.isVisible("#loadHelp button"));
+  await p.clock.fastForward(3500);
+  await loading.waitFor({ state: "attached" });
+  assert.equal(loads, 2);
+  assert.match(await p.innerText("#loadHelp"), /retrying/i);
+  await p.clock.fastForward(6800);
+  assert.match(await p.innerText(".loadFailure"), /didn’t start in time/i);
+  await p.clock.fastForward(50000);
+  assert.equal(loads, 2);
+  assert.equal(await p.locator("#screen iframe").count(), 0);
+  assert.ok(docs.every((url) => url.startsWith("https://hob32.github.io/MOV732/")));
+});
+
+test("A manual stop cancels pending startup recovery and a stale error is ignored", async (t) => {
+  const { p, embeds } = await launch(t, "Tizen", {
+    playerScript: 'document.body.dataset.waiting="yes"',
+  });
+  await p.clock.install();
+  await p.evaluate((t) => embedPlayer(t), testMovie);
+  await p
+    .frameLocator("#screen iframe")
+    .locator('body[data-waiting="yes"]')
+    .waitFor({ state: "attached" });
+  await p.evaluate(() => {
+    const oldFrame = document.querySelector("#screen iframe");
+    document.querySelector("#shieldStop").click();
+    oldFrame.dispatchEvent(new Event("error"));
+  });
+  await p.clock.fastForward(30000);
+  assert.ok(await p.isVisible("#resumePlayer"));
+  assert.equal(await p.locator("#screen iframe,.loadFailure").count(), 0);
+  assert.equal(embeds.length, 1);
+});
+
+test("An unavailable episode offers disclosed phone backups on demand and keeps the same episode on return", async (t) => {
+  const { p } = await launch(t, "Android 14", { hasTouch: true });
+  await p.setViewportSize({ width: 360, height: 800 });
+  const paths = [],
+    thirdParty = [];
+  await p.route("https://playapi.cyou/embed/**", (r) => {
+    paths.push(new URL(r.request().url()).pathname);
+    return r.fulfill(paths.length === 1 ? embedResponse("", 404) : embedResponse(playerPage));
+  });
+  await p.route("https://cinesrc.st/**", (r) => {
+    thirdParty.push(r.request().url());
+    return r.fulfill(embedResponse("<body>Player</body>"));
+  });
+  const before = await p.evaluate(() => {
+    const item = { id: "t114472", title: "Test series", year: "2021", genres: ["Drama"] };
+    writePref(episodeKey(item), "2:2");
+    const pref = playbackPrefs().server;
+    embedPlayer(item);
+    return pref;
+  });
+  await p.waitForSelector(".loadFailure.withBackups");
+  assert.match(await p.innerText(".loadFailure strong"), /no ad-free video.*episode/i);
+  assert.match(
+    await p.innerText("#failureNotice"),
+    /third-party players may show their own ads.*WeeMovies doesn’t add them/i,
+  );
+  assert.equal(thirdParty.length, 0);
+  assert.equal(paths.length, 1);
+  await p.waitForFunction(() => {
+    const f = document.querySelector(".loadFailure");
+    return (
+      f.clientHeight >= f.scrollHeight - 1 &&
+      [...f.querySelectorAll("button")].every((b) => {
+        const r = b.getBoundingClientRect();
+        return (
+          !r.width || b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))
+        );
+      })
+    );
+  });
+  await p.tap('.loadFailure [data-backup="4"]');
+  await p.frameLocator("#screen iframe").getByText("Player", { exact: true }).waitFor();
+  assert.equal(thirdParty.length, 1);
+  const backup = new URL(thirdParty[0]);
+  assert.equal(backup.pathname, "/embed/tv/114472");
+  assert.equal(backup.searchParams.get("s"), "2");
+  assert.equal(backup.searchParams.get("e"), "2");
+  assert.equal(backup.searchParams.get("autonext"), "false");
+  assert.equal(
+    await p.getAttribute("#screen iframe", "sandbox"),
+    "allow-scripts allow-same-origin allow-presentation",
+  );
+  await p.tap(".screenSources");
+  assert.match(await p.innerText("#backupMenu"), /Server 2.*May show ads/i);
+  assert.match(await p.innerText(".serverWarning"), /third-party.*ads/i);
+  assert.equal(await p.evaluate(() => tvShield()), true);
+  assert.equal(await p.evaluate(() => playbackPrefs().server), before);
+  await p.tap("#returnShield");
+  await p.frameLocator("#screen iframe").locator("video[slot=screen]").waitFor();
+  assert.deepEqual(paths, ["/embed/tv/114472/2/2", "/embed/tv/114472/2/2"]);
+  assert.equal(await p.getAttribute("#screen iframe", "sandbox"), "allow-scripts");
+  assert.equal(await p.isVisible(".serverWarning"), false);
+});
+
+test("TV Back closes the backup menu first and choosing another player stays fullscreen without changing defaults", async (t) => {
+  const { p } = await launch(t, "Android TV");
+  await p.route("https://cinesrc.st/**", (r) => r.fulfill(embedResponse("<body>Player</body>")));
+  await p.evaluate((t) => embedPlayer(t), testMovie);
+  const video = p.frameLocator("#screen iframe").locator("video[slot=screen]");
+  await video.waitFor();
+  await video.evaluate((v) => (v.dataset.marker = "original"));
+  await p.click("#screen .screenFullscreen");
+  const fullscreen = () =>
+    p.evaluate(
+      () =>
+        !!(
+          document.fullscreenElement === document.querySelector("#screen") ||
+          document.querySelector("#screen.screenExpanded")
+        ),
+    );
+  await p.waitForFunction(
+    () =>
+      document.fullscreenElement === document.querySelector("#screen") ||
+      document.querySelector("#screen.screenExpanded"),
+  );
+  await p.focus("#backupMenu");
+  await p.keyboard.press("Enter");
+  await p.waitForSelector(".backupPicker");
+  assert.deepEqual(
+    await p
+      .locator(".backupPicker [data-backup]")
+      .evaluateAll((list) => list.map((b) => b.dataset.backup)),
+    ["3", "4", "2"],
+  );
+  assert.equal(await p.getAttribute(".backupPicker [aria-pressed=true]", "data-backup"), "3");
+  assert.equal(await p.evaluate(() => document.querySelector("#screen iframe").inert), true);
+  // WebKit consumes the OS Escape key itself in native fullscreen. Exercise
+  // the actual TV Back event delivered to the web player on both engines.
+  await p.evaluate(() =>
+    document.activeElement.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "GoBack",
+        keyCode: 10009,
+        bubbles: true,
+        cancelable: true,
+      }),
+    ),
+  );
+  await p.waitForSelector("#backupMenu:focus");
+  assert.equal(await fullscreen(), true);
+  assert.equal(await video.getAttribute("data-marker"), "original");
+  await p.keyboard.press("Enter");
+  await p.waitForSelector(".backupPicker");
+  await p.keyboard.press("ArrowRight");
+  await p.waitForSelector('.backupPicker [data-backup="4"]:focus');
+  await p.keyboard.press("Enter");
+  await p.frameLocator("#screen iframe").getByText("Player", { exact: true }).waitFor();
+  assert.equal(await fullscreen(), true);
+  assert.equal(await p.locator("#screen iframe").count(), 1);
+  assert.equal(await p.evaluate(() => tvShield()), true);
+  assert.ok(await p.isVisible("#returnShield"));
+  await p.evaluate(() => embedPlayer({ id: "155", year: "2008", title: "Other film" }));
+  await p.frameLocator("#screen iframe").locator("video[slot=screen]").waitFor();
+  assert.equal(await p.getAttribute("#screen iframe", "sandbox"), "allow-scripts");
+});
+
+test("Older app allowlists only expose sandboxed backups supported by that build", async (t) => {
+  const { p } = await launch(t, "Android TV");
+  await p.evaluate((t) => {
+    window.weeClient = {
+      platform: "tv",
+      videoShield: true,
+      playApi: true,
+      backupPlayers: false,
+      nativePlayback: true,
+    };
+    embedPlayer(t);
+  }, testMovie);
+  await p.frameLocator("#screen iframe").locator("video[slot=screen]").waitFor();
+  await p.click("#backupMenu");
+  assert.deepEqual(
+    await p
+      .locator(".backupPicker [data-backup]")
+      .evaluateAll((list) => list.map((b) => b.dataset.backup)),
+    ["3", "2"],
+  );
+});
+
+test("A populated menu without video also refreshes and keeps a viewer's open picker in place", async (t) => {
+  const { p } = await launch(t, "Android TV");
+  let loads = 0;
+  await p.route("https://playapi.cyou/js/main.js", (r) =>
+    r.fulfill({
+      headers: { "access-control-allow-origin": "*" },
+      contentType: "application/javascript",
+      body: ++loads === 1 ? 'document.body.dataset.hung="1"' : moduleCode,
+    }),
+  );
+  await p.clock.install();
+  await p.evaluate((t) => embedPlayer(t), testMovie);
+  await p
+    .frameLocator("#screen iframe")
+    .locator('body[data-hung="1"]')
+    .waitFor({ state: "attached" });
+  await p.waitForSelector('[data-tv-choice="0"]');
+  await p.click("#backupMenu");
+  await p.clock.fastForward(6800);
+  await p
+    .frameLocator("#screen iframe")
+    .locator("video[slot=screen]")
+    .waitFor({ state: "attached" });
+  assert.equal(loads, 2);
+  assert.equal(await p.isVisible(".backupPicker"), true);
+  await p.click(".backupBack");
+  assert.equal(await p.evaluate(() => document.querySelector("#screen iframe").inert), false);
+  await p.clock.fastForward(20000);
+  assert.equal(await p.isVisible(".loadFailure"), false);
+  assert.equal(loads, 2);
+});
+
+test("Offline options end promptly, while a brief menu rebuild and a hidden error are ignored", async (t) => {
+  const { p } = await launch(t, "Android TV", {
+    playerScript: `
+    const menu=document.querySelector("#ap-server-options");
+    menu.innerHTML='<button class="ap-menu-option active" disabled>Crown Original Audio Offline</button>';
+    if(location.search.includes("id=155")) {
+      setTimeout(()=>{menu.innerHTML=""},25);
+      setTimeout(()=>{${readyBeforeMenu}},220);
+    }
+  `,
+  });
+  await p.route("https://playapi.cyou/embed/**", (r) => r.fulfill(embedResponse(preparedPage)));
+  await p.evaluate((t) => embedPlayer(t), testMovie);
+  await p.waitForSelector(".loadFailure", { timeout: 2500 });
+  assert.match(await p.innerText(".loadFailure strong"), /No ad-free video/);
+  await p.evaluate(() => embedPlayer({ id: "155", title: "Second film", year: "2008" }));
+  await p
+    .frameLocator("#screen iframe")
+    .locator('body[data-starts="1"]')
+    .waitFor({ state: "attached" });
+  assert.equal(await p.isVisible(".loadFailure"), false);
+});
+
+test("A failing ad-supported backup waits for the viewer before contacting another provider", async (t) => {
+  const { p } = await launch(t, "Android TV");
+  const visits = [];
+  await p.route("https://playapi.cyou/embed/**", (r) => r.fulfill(embedResponse("", 410)));
+  await p.route(/https:\/\/(cinesrc\.st|embedwave\.|vidsrc\.|videasy\.|multiembed\.)/, (r) => {
+    visits.push(r.request().url());
+    return r.fulfill(
+      embedResponse('<script>parent.postMessage({type:"cinesrc:error"},"*")</script>'),
+    );
+  });
+  await p.evaluate((t) => embedPlayer(t), testMovie);
+  await p.click('.loadFailure [data-backup="4"]');
+  await p.waitForSelector(".adBackup .loadFailure .primary");
+  assert.match(await p.innerText(".loadFailure .primary"), /Try Server [3-6]/);
+  assert.match(await p.innerText(".serverWarning"), /their own ads/);
+  assert.equal(visits.length, 1);
+  assert.equal(await p.locator("#screen iframe").count(), 0);
+});
+
+test("An unverified episode stays hidden and a late compatible episode source can start", async (t) => {
+  const { p } = await launch(t, "Android TV", {
+    playerScript: `
+    const menu=document.querySelector("#ap-server-options"), video=document.querySelector("video");
+    menu.innerHTML='<button class="ap-menu-option active">🌟 Express Original Audio 480</button>';
+    if(location.search.includes("id=1396"))setTimeout(()=>{
+      const option=document.createElement("button");
+      option.className="ap-menu-option";
+      option.textContent="Swift Original Audio Auto";
+      option.onclick=()=>{
+        document.body.dataset.early=video.slot||"empty";
+        menu.firstChild.classList.remove("active");
+        option.classList.add("active");
+        Object.defineProperty(video,"readyState",{get:()=>4});
+        video.dispatchEvent(new Event("loadedmetadata"));
+        video.dispatchEvent(new Event("canplay"));
+      };
+      menu.append(option);
+    },50);
+  `,
+  });
+  await p.route("https://playapi.cyou/embed/**", (r) => r.fulfill(embedResponse(preparedPage)));
+  await p.evaluate(() => embedPlayer({ id: "t236235", title: "Test show" }));
+  await p.waitForSelector(".loadFailure strong", { timeout: 2500 });
+  assert.match(await p.innerText(".loadFailure strong"), /No matching ad-free video.*episode/i);
+  assert.equal(await p.locator("#screen iframe").count(), 0);
+  await p.evaluate(() => embedPlayer({ id: "t1396", title: "Next series" }));
+  const frame = p.frameLocator("#screen iframe");
+  await frame.locator("video[slot=screen]").waitFor();
+  assert.equal(await frame.locator("body").getAttribute("data-early"), "empty");
+  assert.match(await frame.locator(".ap-menu-option.active").textContent(), /Swift/);
+});
+
+test("The optional episode source needs a matching series, episode and catalogue runtime before display", async (t) => {
+  const { p } = await launch(t, "Android TV", {
+    playerScript: `
+    const video=document.querySelector("video");
+    Object.defineProperty(video,"readyState",{get:()=>4});
+    Object.defineProperty(video,"duration",{get:()=>Number(document.querySelector("#runtime").textContent)});
+    video.dispatchEvent(new Event("loadedmetadata"));
+    video.dispatchEvent(new Event("canplay"));
+  `,
+  });
+  const item = { id: "t236235", title: "The Gentlemen", year: "2024" };
+  let sourceTitle = "The Gentlemen S1 E1 - Test",
+    runtime = 4080;
+  await p.route("https://playapi.cyou/embed/**", (r) =>
+    r.fulfill(
+      embedResponse(
+        preparedPage.replace(
+          '<div id="ap-server-options"></div>',
+          '<div id="ap-server-options"><button class="ap-menu-option active">🌟 Express Original Audio 480</button></div>',
+        ) +
+          '<p id="ap-video-title">' +
+          sourceTitle +
+          '</p><span id="runtime">' +
+          runtime +
+          "</span>",
+      ),
+    ),
+  );
+  await p.evaluate((t) => embedPlayer(t), item);
+  await p.frameLocator("#screen iframe").locator("video[slot=screen]").waitFor();
+  await p.waitForSelector("#screen .screenPlay:visible");
+  for (const title of [
+    "Different Show S1 E1",
+    "The Gentlemen S1 E2",
+    "The Gentlemen S2 E1",
+    "The Gentlemen",
+  ]) {
+    sourceTitle = title;
+    await p.evaluate((t) => embedPlayer(t), item);
+    await p.waitForSelector(".loadFailure strong", { timeout: 2450 });
+    assert.match(await p.innerText(".loadFailure strong"), /No matching ad-free video/);
+    assert.equal(await p.locator("#screen iframe").count(), 0);
+  }
+  sourceTitle = "The Gentlemen S01 E01";
+  runtime = 6775;
+  await p.evaluate((t) => embedPlayer(t), item);
+  await p.waitForSelector(".loadFailure strong");
+  assert.match(await p.innerText(".loadFailure strong"), /didn’t match/);
+  assert.equal(await p.locator("#screen iframe").count(), 0);
+});
+
+test("A menu that never selects a server starts its first compatible video without a reload", async (t) => {
+  const { p } = await launch(t, "Android TV", {
+    playerScript: `
+    const menu=document.querySelector("#ap-server-options"), video=document.querySelector("video");
+    const option=document.createElement("button");
+    option.className="ap-menu-option";
+    option.textContent="Crown Original Audio 1080p";
+    let tries=0;
+    option.onclick=()=>{
+      document.body.dataset.tries=String(++tries);
+      option.classList.add("active");
+      Object.defineProperty(video,"readyState",{get:()=>4});
+      video.dispatchEvent(new Event("loadedmetadata"));
+      video.dispatchEvent(new Event("canplay"));
+    };
+    menu.append(option);
+  `,
+  });
+  let loads = 0;
+  await p.route("https://playapi.cyou/embed/**", (r) => {
+    loads++;
+    return r.fulfill(embedResponse(preparedPage));
+  });
+  await p.evaluate((t) => embedPlayer(t), testMovie);
+  const frame = p.frameLocator("#screen iframe");
+  await frame.locator("video[slot=screen]").waitFor({ timeout: 2900 });
+  assert.equal(await frame.locator("body").getAttribute("data-tries"), "1");
+  assert.equal(loads, 1);
+});
+
+test("An uninstrumented ad-supported frame exposes its own controls and the WeeMovies buttons can be restored", async (t) => {
+  const { p } = await launch(t, "Android 14", { hasTouch: true });
+  await p.setViewportSize({ width: 375, height: 812 });
+  await p.route("https://playapi.cyou/embed/**", (r) => r.fulfill(embedResponse("", 404)));
+  await p.route("https://cinesrc.st/**", (r) =>
+    r.fulfill(
+      embedResponse('<button style="position:fixed;bottom:4px;left:8px">Player controls</button>'),
+    ),
+  );
+  await p.clock.install();
+  await p.evaluate((t) => embedPlayer(t), testMovie);
+  await p.tap(".loadFailure [data-backup='4']");
+  const child = p.frameLocator("#screen iframe");
+  await child.getByText("Player controls").waitFor();
+  await p.clock.fastForward(7000);
+  await p.waitForSelector(".adBackup.controlsHidden .screenReveal");
+  await p.waitForSelector(".playerDeck", { state: "hidden" });
+  assert.equal(
+    await p.evaluate(() => {
+      const video = document.querySelector("#screen iframe");
+      const r = video.getBoundingClientRect();
+      return document.elementFromPoint(r.x + 35, r.bottom - 14) === video;
+    }),
+    true,
+  );
+  await p.tap(".screenReveal");
+  await p.tap(".screenSources");
+  await p.waitForSelector("#returnShield");
+  await p.clock.fastForward(4500);
+  assert.equal(await p.isVisible("#returnShield"), true);
+  assert.equal(await p.isVisible(".serverWarning"), true);
 });

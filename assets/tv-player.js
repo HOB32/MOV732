@@ -22,7 +22,7 @@
   const path = series ? "tv/" + [id, season, episode].join("/") : "movie/" + id;
   const notify = (payload) => parent.postMessage(payload, location.origin);
   let stopped = false;
-  let expectedSeconds = 0, releaseYear, recheck;
+  let expectedSeconds = 0, releaseYear, seriesTitle = "", recheck;
   // Ask the owner for a reference while this frame loads the player document.
   // Only the parent, for this exact title and episode, can supply it.
   const identity = new Promise(resolve => {
@@ -36,15 +36,26 @@
       clearTimeout(timeout);
       expectedSeconds = data.seconds;
       releaseYear = data.year;
+      if (series && typeof data.seriesTitle === "string") seriesTitle = data.seriesTitle.slice(0, 250);
       resolve();
       recheck?.();
     });
     notify({type:"wee:tv-check",path});
   });
-  function failed() {
+  // Both error panels also exist on healthy pages. Their messages are
+  // placeholders until the provider removes the hidden state.
+  function visibleError(root) {
+    return [...root.querySelectorAll("#app-error,#ap-overlay-error")].some(box => {
+      if (box.closest('[hidden],.hidden,[aria-hidden="true"]') ||
+          box.style.display === "none" || box.style.visibility === "hidden") return false;
+      const text = (box.querySelector("#app-error-msg,#ap-error-message") || box).textContent;
+      return /not available|unavailable|no (?:playable |available |working )?(?:sources?|streams?|servers?|video)|couldn[’']t find a playable source/i.test(text.slice(0,480));
+    });
+  }
+  function failed(reason = "blocked") {
     if (stopped) return;
     stopped = true;
-    notify({ type: "wee:tv-error" });
+    notify({ type: "wee:tv-error", path, reason });
     if (document.body)
       document.body.textContent = "This player is unavailable.";
   }
@@ -238,8 +249,19 @@
   const rejectedCopies = new Set();
   const copySlots = new WeakMap();
   const trackKey = ({ id, audio, key }) => [id, audio, key].join(":");
+  // Some episodes have only this alternate. Require the exact series name,
+  // season and episode before considering it, and a matching runtime below.
+  function matchesEpisode() {
+    if (!seriesTitle || !expectedSeconds) return false;
+    const label = document.getElementById("ap-video-title")?.textContent?.slice(0, 400) || "";
+    const tag = /\bS(?:eason)?\s*(\d{1,5})\s*[·.:–-]?\s*E(?:p(?:isode)?)?\s*(\d{1,5})\b/i.exec(label);
+    if (!tag || +tag[1] !== +season || +tag[2] !== +episode) return false;
+    const clean = value => value.trim().replace(/\s+/g, " ").toLowerCase();
+    return clean(label.slice(0, tag.index)) === clean(seriesTitle);
+  }
   function sourceMenu(menu) {
     const sources = new Map();
+    const checkSeries = series && !matchesEpisode();
     let selected;
     for (const button of menu.querySelectorAll(
       ":scope > button.ap-menu-option",
@@ -251,7 +273,7 @@
         /^(?:👑 |🌟 |✨ )?(Crown|Express|Swift) (Original Audio|English|Hindi|Tamil|Telugu|Malayalam|Kannada) (.+)$/.exec(
           label,
         );
-      if (!match || (series && match[1] === "Express")) continue;
+      if (!match || (checkSeries && match[1] === "Express")) continue;
       const id = families.indexOf(match[1]);
       const audio = match[2] === "Original Audio" ? "Original" : match[2];
       const quality = parseHeight(match[3]);
@@ -533,8 +555,41 @@
     findPanel();
     new MutationObserver(()=>{if(!panel?.isConnected)findPanel()}).observe(document.body,{subtree:true,childList:true});
     video.addEventListener("resize", () => updateQuality());
-    let lastChoice;
-    function reject(item, sources, type) {
+    let lastChoice, onReady, announced = false, checkEmpty, checkSelection;
+    function ready() {
+      if (announced || !onReady || !video.slot || stopped || switching) return;
+      announced = true;
+      onReady();
+    }
+    // A menu update and a media event may arrive in either order.
+    // Wait for a valid selection and usable video before telling the parent.
+    video.addEventListener("emptied", () => { announced = false; });
+    function missing() {
+      if (stopped || (video.slot && video.readyState >= 3 && !video.error)) return false;
+      if (visibleError(document)) return true;
+      const buttons = [...menu.querySelectorAll(":scope > button.ap-menu-option")];
+      return buttons.length > 0 && buttons.every(b => b.disabled ||
+        b.getAttribute("aria-disabled") === "true" || /\b(offline|unavailable)\b/i.test(b.textContent));
+    }
+    function checkAvailability() {
+      clearTimeout(checkEmpty);
+      if (!missing()) return;
+      // Re-check after rapid menu rebuilds. An empty loading menu and the
+      // permanently hidden template messages are not evidence of failure.
+      checkEmpty = setTimeout(() => {
+        if (!missing()) return;
+        const { sources, selected } = sourceMenu(menu);
+        const item = switching || selected;
+        if (!item || !sources.size) return failed("empty");
+        reject(item, sources, "wee:tv-unavailable");
+      }, 120);
+    }
+    const errors = new MutationObserver(checkAvailability);
+    for (const box of document.querySelectorAll("#app-error,#ap-overlay-error")) {
+      errors.observe(box, { attributes:true, attributeFilter:["class","hidden","aria-hidden","style"],
+        childList:true, characterData:true, subtree:true });
+    }
+    function reject(item, sources, type, reason) {
       const key = trackKey(item);
       display(false);
       video.pause();
@@ -547,25 +602,33 @@
       // On a connection error, try a duplicate or lower rendition, never
       // force a higher bitrate. A wrong title can be fixed at any quality.
       const more = !!next && (type === "wee:tv-mismatch" || order(next.quality) <= order(item.quality));
-      notify({ type, path, id:item.id, more });
+      notify({ type, path, id:item.id, more, reason });
     }
     function unavailable() {
       const { sources, selected } = sourceMenu(menu);
       const item = switching || selected || lastChoice;
-      if (item) reject(item, sources, "wee:tv-unavailable");
-      else notify({ type: "wee:tv-unavailable" });
+      const reason = video.error?.code === 2 ? "network" : "unavailable";
+      if (item) reject(item, sources, "wee:tv-unavailable", reason);
+      else if (missing()) failed("empty");
+      else notify({ type: "wee:tv-unavailable", path, reason });
     }
     function validate(selected, sources) {
       if (stopped || switching || !selected || video.readyState < 1) return false;
       const label = document.getElementById("ap-video-title")?.textContent || "";
       const copy = trackKey(selected);
-      if (!rejectedCopies.has(copy) &&
+      const verifiedLength = !series || selected.id !== 1 || (
+        Number.isFinite(video.duration) && video.duration > 0 &&
+        Math.abs(expectedSeconds - video.duration) <= Math.max(60, expectedSeconds * 0.05)
+      );
+      if (verifiedLength && !rejectedCopies.has(copy) &&
           !playerPlus.wrongMedia(path,{title:label},{year:releaseYear}) &&
           !playerPlus.wrongLength(expectedSeconds,video.duration)) return true;
       reject(selected, sources, "wee:tv-mismatch");
       return false;
     }
     function update() {
+      if (stopped) return;
+      clearTimeout(checkSelection);
       const { sources, selected } = sourceMenu(menu);
       if (!selected) {
         display(false);
@@ -577,7 +640,24 @@
             (active.disabled || active.getAttribute("aria-disabled") === "true" ||
              /\b(offline|unavailable)\b/i.test(active.textContent)))
           reject(item, sources, "wee:tv-unavailable");
-        else if (active && !switching) failed();
+        else if (active && !switching && sources.size === 0 &&
+                 (active.disabled || active.getAttribute("aria-disabled") === "true" ||
+                  /\b(offline|unavailable)\b/i.test(active.textContent))) checkAvailability();
+        else if (!switching && !lastChoice &&
+                 ((!active && sources.size) ||
+                  (active && series && /^(?:🌟\s+)?Express\s/.test(active.textContent.trim())))) {
+          // Some menus arrive without a selection or before an episode label.
+          // Let the provider finish, then pick an eligible source once.
+          if (active) video.pause();
+          checkSelection = setTimeout(() => {
+            if (stopped || switching || lastChoice) return;
+            const menuState = sourceMenu(menu);
+            if (menuState.selected) return update();
+            const first = menuState.sources.keys().next().value;
+            if (first === undefined) return failed("no-match");
+            choose(first, "Original");
+          }, active ? 250 : 600);
+        } else if (active && !switching) failed();
         return;
       }
       if (
@@ -633,6 +713,7 @@
       if (!switching && validate(selected, sources) && video.readyState >= 2) {
         display(true);
         updateQuality();
+        if (video.readyState >= 3) ready();
       }
     }
     recheck = update;
@@ -643,7 +724,10 @@
     video.addEventListener("playing", () => {
       if (!switching) update();
     });
-    const observer = new MutationObserver(update);
+    const observer = new MutationObserver(() => {
+      update();
+      checkAvailability();
+    });
     observer.observe(menu, {
       subtree: true,
       childList: true,
@@ -652,6 +736,7 @@
       attributeFilter: ["class", "disabled", "aria-disabled"],
     });
     video.addEventListener("loadedmetadata", () => {
+      announced = false;
       switching = null;
       restorePosition(true);
       update();
@@ -683,7 +768,10 @@
     }
     video.addEventListener("pointerdown", allowPlay);
     video.addEventListener("keydown", allowPlay);
-    video.addEventListener("canplay", update);
+    video.addEventListener("canplay", () => {
+      update();
+      ready();
+    });
     window.addEventListener("message", (event) => {
       if (
         event.source !== parent ||
@@ -710,7 +798,13 @@
       choose(id, audio, false, event.data.restart === true);
     });
     update();
-    return { setQuality, updateQuality, connectHls, allowPlay, unavailable };
+    checkAvailability();
+    return { setQuality, updateQuality, connectHls, allowPlay, unavailable,
+      whenReady(fn) {
+        onReady = fn;
+        if (video.readyState >= 3) ready();
+      }
+    };
   }
   function trackVideo(video, projection, sources) {
     const { offer, pickerFocused, useNativeControls } = projection;
@@ -975,11 +1069,9 @@
     });
     for (const event of ["playing", "pause", "ended", "emptied", "canplay"])
       video.addEventListener(event, () => clearTimeout(stalled));
-    video.addEventListener("canplay", () => {
-      if (!video.slot) return;
-      notify({ type: "wee:tv-ready" });
+    sources.whenReady(() => {
+      notify({ type: "wee:tv-ready", path });
       report();
-      sources.updateQuality();
       if (!tried && video.paused)
         video.play().catch(() => report({ playError: true }));
       tried = true;
@@ -1147,25 +1239,29 @@
   try {
     const response = await fetch(host + "/embed/" + path + "?autoplay=true", {
       credentials: "omit",
+      cache: "no-store",
       referrerPolicy: "no-referrer",
     });
     const destination = new URL(response.url);
-    if (!response.ok || destination.origin !== host ||
-        !response.headers.get("content-type")?.includes("text/html")) throw Error();
+    if (destination.origin !== host) return failed();
+    if ([204,404,410].includes(response.status)) return failed("empty");
+    if (!response.ok) return failed(response.status >= 500 || response.status === 408 ? "network" : "blocked");
+    if (!response.headers.get("content-type")?.includes("text/html")) return failed();
     if (destination.pathname.replace(/\/$/, "") !== "/embed/" + path) {
       if (/^\/embed\/(?:movie|tv)\//.test(destination.pathname))
         return notify({ type:"wee:tv-wrong-path", path });
-      throw Error();
+      return failed();
     }
     const template = document.createElement("template");
     template.innerHTML = await response.text();
     const tree = template.content;
+    if (visibleError(tree)) return failed("empty");
     if (
       !tree.querySelector('script[src="/js/main.js"]') ||
       tree.querySelectorAll("video").length !== 1 ||
       !tree.querySelector("#ap-server-options")
     )
-      throw Error();
+      return failed();
     // Nothing from the remote page runs during parsing. Attach only inert
     // controls and explicitly load the two player dependencies below.
     tree
@@ -1196,8 +1292,8 @@
     trackVideo(video, projection, sources);
     await Promise.all([identity, script("https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.min.js")]);
     sources.connectHls();
-    await script(host + "/js/main.js", true);
+    if (!stopped) await script(host + "/js/main.js", true);
   } catch {
-    failed();
+    failed("network");
   }
 })();
